@@ -68,8 +68,8 @@ const ENEMY_META = {
   glitch: { label: "故障蜂", icon: "./assets/img/enemy_glitch.png" },
   tank: { label: "熔岩重甲", icon: "./assets/img/enemy_tank.png" },
   insulator: { label: "绝缘甲虫", icon: "./assets/img/enemy_insulator.png" },
-  phase: { label: "相位幽灵", icon: "./assets/svg/enemy_phase.svg" },
-  disruptor: { label: "SP干扰塔", icon: "./assets/svg/enemy_disruptor.svg" },
+  phase: { label: "相位幽灵", icon: "./assets/img/enemy_phase.png" },
+  disruptor: { label: "SP干扰塔", icon: "./assets/img/enemy_disruptor.png" },
   splitter: { label: "裂变晶核", icon: "./assets/img/enemy_splitter.png" },
   boss: { label: "加密首领", icon: "./assets/img/enemy_boss.png" },
 };
@@ -388,7 +388,7 @@ const rimLight = new THREE.DirectionalLight(0xfacc15, 1.15);
 rimLight.position.set(8, 14, 10);
 scene.add(rimLight);
 
-// 纹理加载（Nano Banana 战场、重甲/晶虫/裂变/故障蜂/领主立绘 + 剩余高精 SVG）
+// 纹理加载（全套 7 种 Nano Banana 怪物立绘 + 战场底图 + 核心法阵 SVG）
 const texLoader = new THREE.TextureLoader();
 const arenaTex = texLoader.load("./assets/img/arena_bg.png");
 arenaTex.colorSpace = THREE.SRGBColorSpace;
@@ -398,9 +398,9 @@ const tankTex = texLoader.load("./assets/img/enemy_tank.png?v=20261209_v11");
 tankTex.colorSpace = THREE.SRGBColorSpace;
 const insulatorTex = texLoader.load("./assets/img/enemy_insulator.png?v=20261209_v11");
 insulatorTex.colorSpace = THREE.SRGBColorSpace;
-const phaseTex = texLoader.load("./assets/svg/enemy_phase.svg");
+const phaseTex = texLoader.load("./assets/img/enemy_phase.png?v=20261209_v14");
 phaseTex.colorSpace = THREE.SRGBColorSpace;
-const disruptorTex = texLoader.load("./assets/svg/enemy_disruptor.svg");
+const disruptorTex = texLoader.load("./assets/img/enemy_disruptor.png?v=20261209_v14");
 disruptorTex.colorSpace = THREE.SRGBColorSpace;
 const splitterTex = texLoader.load("./assets/img/enemy_splitter.png?v=20261209_v11");
 splitterTex.colorSpace = THREE.SRGBColorSpace;
@@ -1730,8 +1730,8 @@ function spawnEnemy(kind, customPos = null) {
     ringColor = 0xc084fc;
     uniforms = { uMap: { value: phaseTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
     const sp = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.95, 2.95),
-      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: ALPHA_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+      new THREE.PlaneGeometry(3.15, 3.15),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
     visualRoot.add(sp);
   } else if (kind === "disruptor") {
@@ -1744,8 +1744,8 @@ function spawnEnemy(kind, customPos = null) {
     ringColor = 0xe879f9;
     uniforms = { uMap: { value: disruptorTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
     const sp = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.85, 2.85),
-      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: ALPHA_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+      new THREE.PlaneGeometry(3.05, 3.05),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
     visualRoot.add(sp);
   } else if (kind === "splitter") {
