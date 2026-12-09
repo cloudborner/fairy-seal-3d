@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 FAIRY 结印防线 · 3D 次元裂隙 — 双 DeepSeek 通道后端 & 严格平衡裁判层
-- 蓝方通道 A (/api/agent/decide & /api/agent/forge_options): Fairy 战术副官（引力做球/破盾协同/受限技能锻造）
+- 蓝方通道 A (/api/agent/decide): Fairy 战术副官（引力做球/破盾协同）
 - 红方通道 B (/api/agent/enemy_director): Overlord 敌军导演（分析真人+蓝方弱点、从 7 兵种素材池保守挑兵调优）
 - 所有 AI 输出必须经过后端确定性 Guardrail Validator（怜悯锁 / 保守步进上限 / 有得必有失白名单 / 次数硬封顶）
 """
@@ -1159,11 +1159,6 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/agent/enemy_director":
             res = call_enemy_director(body)
-            self._send_json(res, 200)
-            return
-
-        if path == "/api/agent/forge_options":
-            res = call_forge_options(body)
             self._send_json(res, 200)
             return
 

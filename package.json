@@ -5,6 +5,8 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
+    "check": "node tools/checks/check_all.mjs",
+    "test": "npm run check",
     "dist:win": "electron-builder --win portable",
     "dist:win:zip": "electron-builder --win zip"
   },
