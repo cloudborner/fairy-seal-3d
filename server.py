@@ -11,11 +11,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import mimetypes
 import os
 import pathlib
+import re
 import sys
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
@@ -1074,7 +1077,8 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
             return None
 
     def do_GET(self) -> None:
-        if self.path.split("?")[0] == "/api/agent/status":
+        clean_path = self.path.split("?", 1)[0]
+        if clean_path == "/api/agent/status":
             self._send_json(
                 {
                     "ok": True,
@@ -1087,6 +1091,50 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
                 }
             )
             return
+
+        range_hdr = self.headers.get("Range")
+        if range_hdr and clean_path.lower().endswith(".mp4"):
+            rel = urllib.parse.unquote(clean_path).lstrip("/")
+            fs_path = (ROOT_DIR / rel).resolve()
+            if ROOT_DIR in fs_path.parents and fs_path.is_file():
+                size = fs_path.stat().st_size
+                m = re.match(r"bytes=(\d*)-(\d*)", range_hdr.strip())
+                if not m:
+                    self.send_error(416, "Invalid Range")
+                    return
+                s_str, e_str = m.groups()
+                if s_str == "" and e_str != "":
+                    suffix = min(size, int(e_str))
+                    start = max(0, size - suffix)
+                    end = size - 1
+                else:
+                    start = int(s_str) if s_str else 0
+                    end = int(e_str) if e_str else size - 1
+                end = min(end, size - 1)
+                if start >= size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                length = end - start + 1
+                ctype = mimetypes.guess_type(str(fs_path))[0] or "video/mp4"
+                self.send_response(206)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("Content-Length", str(length))
+                self.end_headers()
+                with fs_path.open("rb") as f:
+                    f.seek(start)
+                    rem = length
+                    while rem > 0:
+                        chunk = f.read(min(65536, rem))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        rem -= len(chunk)
+                return
+
         super().do_GET()
 
     def do_POST(self) -> None:

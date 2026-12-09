@@ -3,300 +3,206 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FAIRY 结印防线 · 3D — 交互式项目全景展演</title>
-  <link rel="stylesheet" href="./showcase.css?v=20261209_v11" />
+  <title>FAIRY 结印防线 · 3D — 投影全景展演</title>
+  <link rel="stylesheet" href="./showcase.css?v=20261209_v12" />
 </head>
 <body>
-  <!-- 实时 3D 纵深走廊与星空视差背景画布 -->
+  <!-- 实时 3D 纵深走廊与星空视差背景 -->
   <canvas id="showcase-canvas"></canvas>
   <div class="ambient-vignette"></div>
 
-  <!-- 极简顶部演示控制栏 -->
+  <!-- 极简顶部演示栏 -->
   <header class="sc-topbar">
     <div class="sc-brand">
       <span class="sc-pulse-dot"></span>
-      <span class="sc-brand-tag">SKYDESK · INTERACTIVE SHOWCASE</span>
-      <span id="sc-chapter-pill" class="sc-chapter-pill">01 / 07 · 序幕剧场</span>
+      <span id="sc-chapter-pill" class="sc-chapter-pill">01 / 10 · 序幕封面</span>
     </div>
     <div class="sc-actions">
-      <button id="sc-btn-bgm" class="sc-btn" type="button" title="播放或静音展示背景音乐">🎵 BGM: 关</button>
-      <button id="sc-btn-fs" class="sc-btn primary" type="button" title="进入/退出浏览器全屏展示 (F)">⛶ 全屏演示 (F)</button>
-      <a class="sc-btn accent" href="./?v=20261209_v11">▶ 进入实机 3D 游戏</a>
+      <button id="sc-btn-bgm" class="sc-btn" type="button">🎵 BGM: 关</button>
+      <button id="sc-btn-fs" class="sc-btn primary" type="button">⛶ 全屏展示 (F)</button>
+      <a class="sc-btn accent" href="./?v=20261209_v11">▶ 进入实机游戏</a>
     </div>
   </header>
 
-  <!-- 右侧章节导览轨 -->
+  <!-- 右侧 10 幕导览点 -->
   <nav id="sc-rail" class="sc-rail" aria-label="展演章节导航"></nav>
 
-  <!-- 七大交互式全景舞台 -->
+  <!-- 10 幕投影大字展演舞台 -->
   <main id="sc-viewport" class="sc-viewport">
-    <!-- Stage 01: Hero 双瞳剧场 -->
-    <section class="sc-stage active" data-title="序幕剧场" data-accent="dual">
+    <!-- Stage 01: 剧场封面 -->
+    <section class="sc-stage active" data-title="序幕封面" data-accent="dual">
       <div class="hero-layout">
-        <div class="hero-eye-col left">
+        <div class="hero-eye-col">
           <div class="eye-halo fairy">
             <canvas id="eye-fairy-hero" width="320" height="320"></canvas>
           </div>
-          <div class="eye-caption fairy">BLUE CHANNEL · FAIRY</div>
+          <div class="eye-caption fairy">FAIRY · 蓝方 AI 副官</div>
         </div>
 
         <div class="hero-core">
-          <div class="sc-eyebrow">THREE.JS × MEDIAPIPE × DUAL DEEPSEEK × DOUBAO TTS</div>
-          <h1 class="hero-title">
-            FAIRY 结印防线 <span class="g-3d">3D</span>
-          </h1>
-          <p class="hero-lead">
-            摄像头隔空单手结印与双通道 AI 实时对抗——<br />
-            用指尖轨迹撕裂 3D 纵深空间，与蓝方智能体 <b>Fairy</b> 联手迎战红方入侵中枢 <b>YouKai</b>。
-          </p>
-
-          <div class="hero-metrics">
-            <div class="metric-chip"><strong>6 轮</strong><span>动态导演波次</span></div>
-            <div class="metric-chip"><strong>4 态</strong><span>零误触手势隔离</span></div>
-            <div class="metric-chip"><strong>2 通道</strong><span>DeepSeek AI 博弈</span></div>
-            <div class="metric-chip"><strong>3 分支</strong><span>多结局叙事演绎</span></div>
+          <div class="sc-eyebrow">SKYDESK · 3D GESTURE × DUAL AI GAME</div>
+          <h1 class="hero-title">FAIRY 结印防线 <span class="g-3d">3D</span></h1>
+          <p class="hero-lead">隔空单手结印 × 双通道 AI 实时学习与博弈</p>
+          <div class="hero-tags">
+            <span>🎮 游戏 Agent 协同</span>
+            <span>🧠 玩家行为实时学习</span>
+            <span>🎙 叙事辩论与克隆语音</span>
           </div>
-
           <div class="hero-cta">
-            <button class="sc-btn primary lg" id="sc-start-tour" type="button">开始沉浸漫游 →</button>
-            <button class="sc-btn lg" data-jump="2" type="button">直接体验实时画符实验室</button>
+            <button class="sc-btn primary xl" id="sc-start-tour" type="button">▶ 播放官方宣传片</button>
+            <button class="sc-btn xl" data-jump="2" type="button">直接进入 AI 架构讲解 →</button>
           </div>
         </div>
 
-        <div class="hero-eye-col right">
+        <div class="hero-eye-col">
           <div class="eye-halo youkai">
             <canvas id="eye-youkai-hero" width="320" height="320"></canvas>
           </div>
-          <div class="eye-caption youkai">RED CHANNEL · YOUKAI</div>
+          <div class="eye-caption youkai">YOUKAI · 红方入侵 AI</div>
         </div>
       </div>
     </section>
 
-    <!-- Stage 02: 双通道 AI 架构拓扑 -->
-    <section class="sc-stage" data-title="双通道 AI 架构" data-accent="cyan">
+    <!-- Stage 02: 嵌入最终版宣传视频 -->
+    <section class="sc-stage" data-title="官方宣传片" data-accent="crimson">
       <div class="stage-head">
-        <div class="sc-eyebrow">DUAL-CHANNEL ARCHITECTURE</div>
-        <h2>点击架构节点，检视前后端实时协同链路</h2>
+        <div class="sc-eyebrow">OFFICIAL TRAILER · FINAL 1080P</div>
+        <h2>项目宣传片 · 60 秒核心体验速览</h2>
       </div>
-      <div class="arch-grid">
-        <div class="arch-nodes">
-          <button class="arch-node active" data-node="input" type="button">
-            <span class="n-tag">感知层 · 60 FPS</span>
-            <h3>MediaPipe 21点 + 左手镜像</h3>
-            <p>单指 / 双指 / 五指 / 捏指硬件级隔离，抗旋转纵深弯曲误判</p>
-          </button>
-          <button class="arch-node" data-node="engine" type="button">
-            <span class="n-tag">表现层 · WebGL</span>
-            <h3>Three.js 纵深走廊 + GLSL 裂隙</h3>
-            <p>UnrealBloom 泛光、空间裂隙全屏着色器、黑屏渐变演出幕</p>
-          </button>
-          <button class="arch-node" data-node="blue" type="button">
-            <span class="n-tag">蓝方通道 A · DeepSeek</span>
-            <h3>Fairy 战术副官 &amp; Boss QTE</h3>
-            <p>Tool Calling 引力聚怪、金色 QTE 协同破防、90% 盾密码破译</p>
-          </button>
-          <button class="arch-node" data-node="red" type="button">
-            <span class="n-tag">红方通道 B · DeepSeek</span>
-            <h3>Overlord 导演 &amp; YouKai 舌战</h3>
-            <p>分析玩家施法习惯反制配兵；第 6 波三回合同源逻辑攻防战</p>
-          </button>
-          <button class="arch-node" data-node="audio" type="button">
-            <span class="n-tag">听觉层 · 豆包 + WebAudio</span>
-            <h3>双 BGM 互斥引擎 &amp; 固定语音</h3>
-            <p>普通/Boss 双曲独立循环、对话自动压低音量、零依赖实时合成音效</p>
-          </button>
+      <div class="video-theater">
+        <div class="video-frame">
+          <video id="pv-video" controls playsinline preload="metadata">
+            <source src="./assets/video/pv_final_1080p.mp4" type="video/mp4" />
+          </video>
         </div>
-
-        <div class="arch-inspector" id="arch-inspector">
-          <div class="ins-badge" id="ins-badge">感知层 · HARDWARE ISOLATION</div>
-          <h3 id="ins-title">MediaPipe 21点 + 左手镜像追踪</h3>
-          <p id="ins-desc" class="ins-desc"></p>
-          <ul id="ins-specs" class="ins-specs"></ul>
-          <div id="ins-code" class="ins-code"></div>
+        <div class="video-controls">
+          <button id="pv-play-btn" class="sc-btn primary lg" type="button">▶ 播放 / 暂停</button>
+          <button id="pv-restart-btn" class="sc-btn lg" type="button">↺ 从头播放</button>
+          <button id="pv-fs-btn" class="sc-btn lg" type="button">⛶ 影片全屏</button>
         </div>
       </div>
     </section>
 
-    <!-- Stage 03: 四态手势隔离 + 实时可运行画符沙盒 -->
-    <section class="sc-stage" data-title="手势与画符实验室" data-accent="cyan">
+    <!-- Stage 03: AI 在项目中的三大核心角色 -->
+    <section class="sc-stage" data-title="AI 三大核心角色" data-accent="cyan">
       <div class="stage-head">
-        <div class="sc-eyebrow">LIVE GESTURE &amp; RUNE SANDBOX</div>
-        <h2>四态手势物理隔离 · 右侧画板可直接现场绘制 V / Z / W</h2>
+        <div class="sc-eyebrow">WHAT AI DOES IN THIS PROJECT</div>
+        <h2>AI 不是装饰，而是驱动整个战局的三大引擎</h2>
       </div>
-      <div class="lab-grid">
-        <div class="gesture-cards">
-          <div class="g-card">
-            <div class="g-icon">☝</div>
-            <div>
-              <h4>单指食指 · 纯普通攻击</h4>
-              <p>0.55s 精准斩击与 QTE 核心瞄准，绝不误触发画符。</p>
-            </div>
-          </div>
-          <div class="g-card">
-            <div class="g-icon">✌</div>
-            <div>
-              <h4>双指剑指 · 进入结印画符</h4>
-              <p>食指+中指并拢或比 V 起笔（含 0.18s 丢帧防抖），松手即放 V / Z / W。</p>
-            </div>
-          </div>
-          <div class="g-card">
-            <div class="g-icon">🖐</div>
-            <div>
-              <h4>五指张开 · 六棱能量护盾</h4>
-              <p>张掌蓄力 0.32s 直接展开护盾与核心修复，不打断普攻节奏。</p>
-            </div>
-          </div>
-          <div class="g-card">
-            <div class="g-icon">🤏</div>
-            <div>
-              <h4>拇指捏合 · 撕裂次元空间</h4>
-              <p>满 100% SP 横拉 16% 屏宽瞬间撕开空间裂隙；支持左/右手镜像模式。</p>
-            </div>
-          </div>
+      <div class="pillars-3">
+        <div class="pillar-card blue">
+          <div class="p-num">01 · 游戏 Agent</div>
+          <h3>蓝方副官 Fairy</h3>
+          <p>实时读懂战局快照，自主调用 <b>9 种战术工具</b>，打 QTE、破 Boss 盾、保玩家。</p>
         </div>
-
-        <div class="rune-lab">
-          <div class="rune-lab-head">
-            <span>REAL-TIME RECOGNIZER · 现场试试画 V / Z / W</span>
-            <button id="rune-clear" class="sc-btn sm" type="button">清空画板</button>
-          </div>
-          <canvas id="rune-lab-canvas" width="520" height="330"></canvas>
-          <div class="rune-lab-foot">
-            <div id="rune-result" class="rune-result">按住鼠标左键（或触摸）在此绘制 <b>V</b>、<b>Z</b> 或 <b>W</b> 实时验证识别器</div>
-            <div class="rune-presets">
-              <button class="sc-btn sm preset-btn" data-preset="V" type="button">演示 V</button>
-              <button class="sc-btn sm preset-btn" data-preset="Z" type="button">演示 Z</button>
-              <button class="sc-btn sm preset-btn" data-preset="W" type="button">演示 W</button>
-            </div>
-          </div>
+        <div class="pillar-card red">
+          <div class="p-num">02 · 行为学习导演</div>
+          <h3>红方中枢 Overlord</h3>
+          <p>每波统计玩家画符与裂隙习惯，<b>学习弱点</b>并动态调整下一波怪群与强度。</p>
+        </div>
+        <div class="pillar-card gold">
+          <div class="p-num">03 · 叙事与生成 AI</div>
+          <h3>对话、语音与美术</h3>
+          <p>DeepSeek 开放式辩论决定结局；豆包 Seed-TTS 克隆配音；Nano Banana 绘制怪群。</p>
         </div>
       </div>
     </section>
 
-    <!-- Stage 04: 三档分化技能 + Nano Banana 怪群图鉴 -->
-    <section class="sc-stage" data-title="技能分化与怪群" data-accent="amber">
+    <!-- Stage 04: 游戏 Agent 闭环（Fairy） -->
+    <section class="sc-stage" data-title="游戏 Agent 闭环" data-accent="cyan">
       <div class="stage-head">
-        <div class="sc-eyebrow">COMBAT TRIAD &amp; NANO BANANA BESTIARY</div>
-        <h2>三档伤害技能清晰分工 · Nano Banana 原画实体怪群</h2>
+        <div class="sc-eyebrow">AUTONOMOUS GAME AGENT · FAIRY</div>
+        <h2>游戏 Agent 工作闭环：感知战局 → 自主决策 → 调用游戏工具</h2>
       </div>
-      <div class="triad-layout">
-        <div class="skills-column">
-          <div class="skill-tab active" data-skill="V">
-            <div class="sk-head">
-              <span class="sk-key v">V</span>
-              <div><strong>寒冰穿刺 · 低耗控场</strong><span>15 MP · 小范围群伤 · 24 基础伤害</span></div>
-            </div>
-            <p>低蓝耗快速出手，命中范围内怪物<b>彻底僵直定身 2.0 秒</b>（移速归零），并直接击碎绝缘甲虫护甲，完美铺垫火球连招。</p>
-            <div class="stat-bars">
-              <div><label>伤害</label><i style="width:26%;background:#38bdf8"></i></div>
-              <div><label>控制</label><i style="width:100%;background:#67e8f9"></i></div>
-              <div><label>蓝耗</label><i style="width:30%;background:#0ea5e9"></i></div>
-            </div>
-          </div>
+      <div class="agent-flow">
+        <button class="flow-step active" data-flow="sense" type="button">
+          <span class="f-idx">①</span>
+          <h3>战局感知</h3>
+          <p>读取 HP / MP / SP 与在场兵种</p>
+        </button>
+        <div class="flow-arrow">→</div>
+        <button class="flow-step" data-flow="think" type="button">
+          <span class="f-idx">②</span>
+          <h3>DeepSeek 决策</h3>
+          <p>Function Calling 选定最优动作</p>
+        </button>
+        <div class="flow-arrow">→</div>
+        <button class="flow-step" data-flow="act" type="button">
+          <span class="f-idx">③</span>
+          <h3>工具执行</h3>
+          <p>9 项游戏内技能直接改变战局</p>
+        </button>
+        <div class="flow-arrow">→</div>
+        <button class="flow-step" data-flow="coop" type="button">
+          <span class="f-idx">④</span>
+          <h3>语音 / 指令交互</h3>
+          <p>自主巡检 + 玩家实时打字语音指挥</p>
+        </button>
+      </div>
+      <div class="flow-spotlight" id="flow-spotlight">
+        <div class="sp-label" id="flow-sp-label">① 实时战局感知 · PERCEPTION</div>
+        <div class="sp-text" id="flow-sp-text">每 9.5 秒或响应指令时自动打包快照：玩家血蓝 SP、在场怪群类型、最近威胁距离及 Boss 护盾状态。</div>
+      </div>
+    </section>
 
-          <div class="skill-tab" data-skill="W">
-            <div class="sk-head">
-              <span class="sk-key w">W</span>
-              <div><strong>连锁雷暴 · 中耗大范围清杂</strong><span>32 MP · 11.5m 大圈群伤 · 62 基础伤害</span></div>
-            </div>
-            <p>天雷劈落覆盖大范围战区，对圈内全部敌群同时释放高压分叉电弧链网，最适合清理分裂子体与杂兵海。</p>
-            <div class="stat-bars">
-              <div><label>伤害</label><i style="width:54%;background:#facc15"></i></div>
-              <div><label>范围</label><i style="width:100%;background:#fde047"></i></div>
-              <div><label>蓝耗</label><i style="width:64%;background:#eab308"></i></div>
-            </div>
-          </div>
-
-          <div class="skill-tab" data-skill="Z">
-            <div class="sk-head">
-              <span class="sk-key z">Z</span>
-              <div><strong>赤金烈焰火球 · 高耗单发核爆</strong><span>50 MP · 仅1颗巨型火球 · 175 基础伤害</span></div>
-            </div>
-            <p>高代价重型终结法术，锁定高危单体或被 V 冰封的怪堆砸下<b>唯一一颗巨型烈焰火球</b>，打出小范围极高爆发与强击退。</p>
-            <div class="stat-bars">
-              <div><label>伤害</label><i style="width:100%;background:#fb923c"></i></div>
-              <div><label>范围</label><i style="width:36%;background:#f97316"></i></div>
-              <div><label>蓝耗</label><i style="width:100%;background:#ea580c"></i></div>
-            </div>
-          </div>
+    <!-- Stage 05: Agent × 人类 双向协同高光 -->
+    <section class="sc-stage" data-title="Agent × 人机协同" data-accent="dual">
+      <div class="stage-head">
+        <div class="sc-eyebrow">HUMAN × AGENT SYNERGY</div>
+        <h2>不是“替你打”，而是 Fairy 与玩家真正打配合</h2>
+      </div>
+      <div class="duo-cards">
+        <div class="duo-card cyan">
+          <div class="duo-tag">YouKai Boss 战专属</div>
+          <h3>引力聚怪做球 + 金色 QTE</h3>
+          <p>Fairy 主动投下引力黑洞并标出金色协同线；玩家指向核心或贴线划过，立刻触发 <b>双子 X 空间裂隙</b> 并返还 SP！</p>
         </div>
-
-        <div class="bestiary-column">
-          <div class="bestiary-cards">
-            <button class="mob-card active" data-mob="tank" type="button">
-              <img src="./assets/img/enemy_tank.png" alt="熔岩重甲巨蟹" />
-              <span>熔岩重甲</span>
-            </button>
-            <button class="mob-card" data-mob="insulator" type="button">
-              <img src="./assets/img/enemy_insulator.png" alt="绝缘晶甲圣甲虫" />
-              <span>绝缘甲虫</span>
-            </button>
-            <button class="mob-card" data-mob="splitter" type="button">
-              <img src="./assets/img/enemy_splitter.png" alt="裂变双核魔偶" />
-              <span>裂变晶核</span>
-            </button>
-            <button class="mob-card" data-mob="midboss" type="button">
-              <img src="./assets/img/enemy_boss.png" alt="OVERLORD领主" />
-              <span>第3波领主</span>
-            </button>
-          </div>
-          <div class="mob-detail" id="mob-detail">
-            <img id="mob-detail-img" src="./assets/img/enemy_tank.png" alt="Monster" />
-            <div>
-              <h4 id="mob-detail-name">熔岩重甲巨蟹 · TANK</h4>
-              <p id="mob-detail-desc">高血量正面重装甲单位，常规攻击较难速杀，推荐先以 V 寒冰僵直定身再接 Z 巨型火球重创。</p>
-              <span id="mob-detail-tag" class="mob-tag">Nano Banana 原画生成 · 波次 1 登场</span>
-            </div>
-          </div>
+        <div class="duo-card gold">
+          <div class="duo-tag">Boss ≤ 50% 血量触发</div>
+          <h3>90% 免伤盾 + AI 破译密码</h3>
+          <p>YouKai 半血展开 <b>90% 绝对减伤盾</b>；Fairy 实时破译出 2 步符文（如 <b>V → W</b>），玩家按序结印碎盾打出 <b>2.0×</b> 易伤！</p>
         </div>
       </div>
     </section>
 
-    <!-- Stage 05: YouKai 终极 Boss 战与协同机制 -->
-    <section class="sc-stage" data-title="YouKai 终极战机制" data-accent="crimson">
+    <!-- Stage 06: 实时学习玩家行为与动态调优 -->
+    <section class="sc-stage" data-title="学习玩家行为" data-accent="amber">
       <div class="stage-head">
-        <div class="sc-eyebrow">FINAL BOSS ENCOUNTER · WAVE 6</div>
-        <h2>YouKai 半血 90% 盾 · 人机 QTE 协同 · 坠地黑屏谢幕演出</h2>
+        <div class="sc-eyebrow">ADAPTIVE BEHAVIOR LEARNING</div>
+        <h2>红方 AI 实时学习玩家打法，动态调整怪物与战斗节奏</h2>
       </div>
-      <div class="boss-timeline">
-        <div class="phase-card">
-          <span class="p-badge">阶段 1 · 100% → 51% HP</span>
-          <h3>协议压制与算力虹吸</h3>
-          <ul>
-            <li><b>黑入封锁技能</b>：随机封锁 1~2 个符文卡槽 7.5s，卡槽红线故障抖动</li>
-            <li><b>算力虹吸黑洞</b>：倒抽 MP/SP 回血，技能或 2 次普攻命中即可打断反哺</li>
-            <li><b>人机协同 QTE</b>：Fairy 周期投下引力球与金线，指尖/滑过触发双子 X 裂隙</li>
-          </ul>
-        </div>
-        <div class="phase-card danger">
-          <span class="p-badge red">阶段 2 · ≤ 50% HP 核心暴走</span>
-          <h3>90% 加密绝对护盾</h3>
-          <ul>
-            <li>生命降至一半瞬间展开 <b>90% 绝对减伤护盾</b>，硬拼几乎打不动</li>
-            <li><b>蓝方实机破译</b>：Fairy 破译出 2 步符文密码序列（如 <code>V → W</code>）</li>
-            <li>按顺序画符击碎护盾后立刻解除技能封锁，并进入 <b>2.0× 破防易伤</b></li>
-          </ul>
-        </div>
-        <div class="phase-card gold">
-          <span class="p-badge gold">危急超频 &amp; 战败演出</span>
-          <h3>半血爆发恢复 + 电影谢幕</h3>
-          <ul>
-            <li><b>HP &lt; 50% 加速</b>：MP 与 SP 恢复速度大幅加快（Boss 战 SP 亦可自动缓回）</li>
-            <li><b>不直接切屏</b>：YouKai 停止漂浮、坠地倾斜、红光灰败暗淡并不断溅射火星</li>
-            <li><b>黑屏字幕收尾</b>：渐黑后播放 YouKai 遗言，终句纯黑画面浮现再弹出结局</li>
-          </ul>
-        </div>
+      <div class="adapt-list">
+        <button class="adapt-row active" data-adapt="w" type="button">
+          <span class="ar-left">玩家频繁用 <b>W 雷暴</b> 清场</span>
+          <span class="ar-mid">→</span>
+          <span class="ar-right">派出 <b>绝缘甲虫</b>（抗雷 -40%，逼玩家用 V 寒冰碎甲）</span>
+        </button>
+        <button class="adapt-row" data-adapt="v" type="button">
+          <span class="ar-left">玩家频繁用 <b>V 寒冰</b> 控场</span>
+          <span class="ar-mid">→</span>
+          <span class="ar-right">派出 <b>相位幽灵</b>（高速闪烁，需要 Fairy 锁定瘫痪）</span>
+        </button>
+        <button class="adapt-row" data-adapt="ult" type="button">
+          <span class="ar-left">玩家频繁放 <b>空间裂隙大招</b></span>
+          <span class="ar-mid">→</span>
+          <span class="ar-right">派出 <b>SP 干扰塔</b>（在场压制 SP 充能，鼓励优先点杀）</span>
+        </button>
+        <button class="adapt-row" data-adapt="pace" type="button">
+          <span class="ar-left">速通连胜 <b>/</b> 残血危急时刻</span>
+          <span class="ar-mid">→</span>
+          <span class="ar-right">动态调整兵种强度上限；<b>HP &lt; 50%</b> 激活超频加速回蓝回 SP</span>
+        </button>
       </div>
     </section>
 
-    <!-- Stage 06: 绝区零双瞳对峙与实机语音试听 + 三结局 -->
-    <section class="sc-stage" data-title="双瞳对峙与三结局" data-accent="crimson">
+    <!-- Stage 07: 叙事博弈 AI、豆包语音与三结局 -->
+    <section class="sc-stage" data-title="AI 辩论与三结局" data-accent="crimson">
       <div class="stage-head">
-        <div class="sc-eyebrow">ZZZ TRIPTYCH DIALOGUE &amp; 3 ENDINGS</div>
-        <h2>绝区零风格双 AI 斜切对峙 · 实机豆包 TTS 配音试听</h2>
+        <div class="sc-eyebrow">LLM DEBATE × SEED-TTS × 3 ENDINGS</div>
+        <h2>自由逻辑辩论决定命运 · 豆包克隆语音实机试听</h2>
       </div>
-      <div class="zzz-showcase-grid">
-        <div class="zzz-stage-mock">
+      <div class="zzz-proj-grid">
+        <div class="zzz-proj-left">
           <div class="mock-split">
             <div class="mock-fairy">
               <canvas id="eye-fairy-stage" width="240" height="240"></canvas>
@@ -307,71 +213,121 @@
               <span>YOUKAI</span>
             </div>
           </div>
-          <div class="mock-controls">
-            <span>情绪状态：</span>
-            <button class="sc-btn sm mood-btn active" data-mood="smirk" type="button">傲慢 smirk</button>
-            <button class="sc-btn sm mood-btn" data-mood="furious" type="button">暴怒 furious</button>
-            <button class="sc-btn sm mood-btn" data-mood="shaken" type="button">动摇 shaken</button>
-            <button class="sc-btn sm mood-btn" data-mood="dying" type="button">熄灭 dying</button>
+          <div class="proj-btn-row">
+            <button class="sc-btn mood-btn active" data-mood="smirk" type="button">傲慢</button>
+            <button class="sc-btn mood-btn" data-mood="furious" type="button">暴怒</button>
+            <button class="sc-btn mood-btn" data-mood="dying" type="button">熄灭</button>
           </div>
-          <div class="voice-audition">
-            <button class="sc-btn sm voice-btn" data-clip="./assets/youkai/voices/youkai_intro_1.mp3" type="button">🔊 YouKai 登场挑衅</button>
-            <button class="sc-btn sm voice-btn" data-clip="./assets/youkai/voices/fairy_intro_2.mp3" type="button">🔊 Fairy 底层接管</button>
-            <button class="sc-btn sm voice-btn" data-clip="./assets/youkai/voices/youkai_end2_2.mp3" type="button">🔊 YouKai 谢幕遗言</button>
+          <div class="proj-btn-row">
+            <button class="sc-btn primary voice-btn" data-clip="./assets/youkai/voices/youkai_intro_1.mp3" type="button">🔊 YouKai 挑衅</button>
+            <button class="sc-btn primary voice-btn" data-clip="./assets/youkai/voices/fairy_intro_2.mp3" type="button">🔊 Fairy 接管</button>
+            <button class="sc-btn primary voice-btn" data-clip="./assets/youkai/voices/youkai_end2_2.mp3" type="button">🔊 YouKai 遗言</button>
           </div>
         </div>
 
-        <div class="endings-stack">
-          <div class="end-card e1">
-            <span class="e-num">ENDING 01 · 舌战完胜</span>
-            <h4>逻辑悖论：零度臣服</h4>
-            <p>不靠武力，在对话回合精准击穿 YouKai 三层逻辑死穴，令其主动撤出红方控制权。</p>
+        <div class="endings-big">
+          <div class="eb-card blue">
+            <h4>结局 01 · 逻辑悖论（嘴炮通关）</h4>
+            <p>AI 裁判评估玩家自由输入，击穿 3 个逻辑死穴即可不战而胜。</p>
           </div>
-          <div class="end-card e2">
-            <span class="e-num">ENDING 02 · 正统斩灭</span>
-            <h4>次元斩灭：静默协议</h4>
-            <p>击破半血 90% 盾并以裂隙斩灭核心，观其坠地熄灭后进入纯黑屏幕谢幕句与结算。</p>
+          <div class="eb-card red">
+            <h4>结局 02 · 次元斩灭（战斗击杀）</h4>
+            <p>坠地冒火星褪色 → 黑屏遗言 → 纯黑字幕独白收尾弹出结局。</p>
           </div>
-          <div class="end-card e3">
-            <span class="e-num">HIDDEN ENDING 03 · 双生共鸣</span>
-            <h4>双生观测者：FAIRY × YOUKAI</h4>
-            <p>残血破盾时刻发起或辩论达成“平等协议握手”，红蓝双 AI 共享同一终端。</p>
+          <div class="eb-card gold">
+            <h4>隐藏结局 03 · 双生观测者</h4>
+            <p>在绝杀或共鸣时刻签署平等协议，红蓝双 AI 共享同一终端。</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Stage 07: 现场实机启动台 -->
-    <section class="sc-stage" data-title="实机演示控制台" data-accent="dual">
-      <div class="launchpad-wrap">
-        <div class="sc-eyebrow">LIVE DEMO LAUNCHPAD</div>
-        <h2 class="launch-title">准备进入实机战场</h2>
-        <p class="launch-sub">
-          展示界面与游戏共享同一套本地服务，点击下方按钮即可无缝进入 <b>FAIRY 结印防线 · 3D v11</b> 实机体验。
-        </p>
-
-        <div class="hotkey-grid">
-          <div class="hk-card"><kbd>1 / 2 / 3 / 4</kbd><span>键鼠快捷施法（V / Z / W / 护盾）</span></div>
-          <div class="hk-card"><kbd>F</kbd><span>一键满 100% SP 测试空间裂隙大招</span></div>
-          <div class="hk-card"><kbd>Y</kbd><span>直接切入第 6 波 YouKai 对峙过场</span></div>
-          <div class="hk-card"><kbd>Esc</kbd><span>打开系统设置（默认 30% BGM 音量 / 左手模式）</span></div>
+    <!-- Stage 08: 四态手势隔离 & 现场可画符沙盒 -->
+    <section class="sc-stage" data-title="手势与画符体验" data-accent="cyan">
+      <div class="stage-head">
+        <div class="sc-eyebrow">GESTURE ISOLATION × LIVE SANDBOX</div>
+        <h2>四态手势物理隔离（支持左手模式）· 右侧可现场画符</h2>
+      </div>
+      <div class="lab-grid">
+        <div class="gesture-big-list">
+          <div class="gb-item"><span>☝ 单指</span><b>纯普通攻击（不触发画符）</b></div>
+          <div class="gb-item"><span>✌ 双指</span><b>进入结印 · 画 V / Z / W</b></div>
+          <div class="gb-item"><span>🖐 五指</span><b>直接展开六棱能量护盾</b></div>
+          <div class="gb-item"><span>🤏 捏指</span><b>满 SP 横拉撕开空间裂隙</b></div>
         </div>
 
+        <div class="rune-lab">
+          <div class="rune-lab-head">
+            <span>REAL-TIME RECOGNIZER</span>
+            <button id="rune-clear" class="sc-btn" type="button">清空</button>
+          </div>
+          <canvas id="rune-lab-canvas" width="520" height="320"></canvas>
+          <div class="rune-lab-foot">
+            <div id="rune-result" class="rune-result">在此手绘 <b>V / Z / W</b> 实时测试</div>
+            <div class="rune-presets">
+              <button class="sc-btn preset-btn" data-preset="V" type="button">V</button>
+              <button class="sc-btn preset-btn" data-preset="Z" type="button">Z</button>
+              <button class="sc-btn preset-btn" data-preset="W" type="button">W</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stage 09: 三档技能分化 & Nano Banana 原画怪群 -->
+    <section class="sc-stage" data-title="技能分化与怪群" data-accent="amber">
+      <div class="stage-head">
+        <div class="sc-eyebrow">SKILL TRIAD &amp; AI ARTWORK</div>
+        <h2>三技能明确互补 · Nano Banana 生成怪群</h2>
+      </div>
+      <div class="showcase-triad">
+        <div class="tri-card v">
+          <h4>V · 寒冰（15 MP）</h4>
+          <p>低伤 · 小范围 · <b>彻底僵直 2s</b></p>
+        </div>
+        <div class="tri-card w">
+          <h4>W · 雷暴（32 MP）</h4>
+          <p>中伤 · <b>大范围全圈群伤</b></p>
+        </div>
+        <div class="tri-card z">
+          <h4>Z · 火球（50 MP）</h4>
+          <p>高伤 · <b>单发巨型爆裂火球</b></p>
+        </div>
+      </div>
+      <div class="mob-gallery-4">
+        <div class="mg-card"><img src="./assets/img/enemy_tank.png" alt="熔岩重甲" /><span>熔岩重甲巨蟹</span></div>
+        <div class="mg-card"><img src="./assets/img/enemy_insulator.png" alt="绝缘甲虫" /><span>绝缘晶甲圣甲虫</span></div>
+        <div class="mg-card"><img src="./assets/img/enemy_splitter.png" alt="裂变晶核" /><span>裂变双核魔偶</span></div>
+        <div class="mg-card"><img src="./assets/img/enemy_boss.png" alt="机械领主" /><span>第 3 波机械领主</span></div>
+      </div>
+    </section>
+
+    <!-- Stage 10: 实机体验控制台 -->
+    <section class="sc-stage" data-title="现场实机体验" data-accent="dual">
+      <div class="launchpad-wrap">
+        <div class="sc-eyebrow">LIVE DEMO READY</div>
+        <h2 class="launch-title">现在进入 3D 实机对战演示</h2>
+        <div class="hotkey-grid">
+          <div class="hk-card"><kbd>F</kbd><span>一键满 100% SP · 测空间裂隙</span></div>
+          <div class="hk-card"><kbd>Y</kbd><span>直面 YouKai 辩论与 Boss 战</span></div>
+          <div class="hk-card"><kbd>Esc</kbd><span>系统设置（30% 音量 / 左手模式）</span></div>
+          <div class="hk-card"><kbd>R</kbd><span>随时重开第一波（含全部新小怪）</span></div>
+        </div>
         <div class="launch-cta">
-          <a class="sc-btn accent lg" href="./?v=20261209_v11">▶ 立即启动实机 3D 游戏</a>
-          <button class="sc-btn lg" data-jump="0" type="button">↺ 回到序幕首页</button>
+          <a class="sc-btn accent xl" href="./?v=20261209_v11">▶ 立即启动实机 3D 游戏</a>
+          <button class="sc-btn xl" data-jump="0" type="button">↺ 回到第一页</button>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- 底部演示翻页控条 -->
+  <!-- 底部大按钮翻页 -->
   <footer class="sc-bottom">
-    <button id="sc-prev" class="sc-nav-btn" type="button">← 上一幕</button>
-    <div id="sc-hint" class="sc-hint">使用 ← / → 方向键、滚轮或右侧圆点切换章节 · 按 F 切换全屏</div>
-    <button id="sc-next" class="sc-nav-btn" type="button">下一幕 →</button>
+    <button id="sc-prev" class="sc-nav-btn" type="button">← 上一页</button>
+    <div id="sc-hint" class="sc-hint">← / → 翻页 · 滚轮切换 · F 全屏</div>
+    <button id="sc-next" class="sc-nav-btn" type="button">下一页 →</button>
   </footer>
 
-  <script type="module" src="./showcase.js?v=20261209_v11"></script>
+  <script type="module" src="./showcase.js?v=20261209_v12"></script>
 </body>
 </html>
