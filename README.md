@@ -15,7 +15,7 @@
   - **Z 赤金烈焰火球**（50 MP · 高伤单发巨型火球，小范围爆裂重创 Boss/精英）
 - **双 BGM 循环与设置面板**：普通关卡 BGM 与 YouKai Boss 战 BGM 严格互斥独立循环（默认柔和音量 30%，对话自动压低），支持顶部快捷开关及 **系统设置**（`Esc` 或点击 `⚙ 设置`）。
 - **Boss 机制与电影级过场**：6 轮攻势（第 3 轮 OVERLORD 机械领主、第 6 轮 YouKai 终极战——半血 50% 展开 90% 加密盾、Agent+人机 QTE、HP<50% 加速恢复与坠地冒火星接纯黑屏字幕谢幕）。
-- **交互式全屏展演页**：内置 `showcase.html`（双击 `启动_全屏项目展示.bat`），含 7 幕沉浸式演示、实时 AI 双瞳与可现场绘制 V/Z/W 的画符沙盒。
+- **交互式全屏展演页**：内置 `showcase.html`（双击 `启动_全屏项目展示.bat`），含 10 幕投影大字展演页、实时 AI 双瞳与可现场绘制 V/Z/W 的画符沙盒。
 
 ## 快速启动
 1. 确保已安装 Python 3.10+。
@@ -24,3 +24,13 @@
    ```bash
    python server.py 8765 --open
    ```
+
+## 纯游戏桌面版（Electron 打包）
+- **纯游戏独立版**：打包自动排除宣传片视频（`assets/video/`）、展演页（`showcase.*`）、`.env` 密钥与 Python 运行时，内置 Node 本地服务与离线双 AI 战术兜底引擎，双击即可游玩。
+- **本地构建**：
+  ```bash
+  npm install
+  npm run dist:win
+  ```
+  构建产物位于 `dist_electron/FAIRY_Seal_3D_Portable_1.0.0.exe`。
+- **直接下载**：也可在 GitHub Releases 页面直接下载预编译好的便携可执行文件。

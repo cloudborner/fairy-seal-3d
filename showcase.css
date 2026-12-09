@@ -32,17 +32,65 @@ html, body {
     linear-gradient(180deg, rgba(2, 5, 14, 0.72) 0%, rgba(2, 5, 14, 0.06) 18%, rgba(2, 5, 14, 0.06) 82%, rgba(2, 5, 14, 0.78) 100%);
 }
 
-/* 顶部极简演示栏 */
+/* 顶部极简演示栏 + 右上可收起控制抽屉（默认收起到最右侧仅露向内箭头 ◀） */
 .sc-topbar {
   position: fixed;
   top: 18px;
   left: 28px;
-  right: 28px;
   z-index: 20;
+  pointer-events: none;
+}
+
+.sc-topbar .sc-brand {
+  pointer-events: auto;
+}
+
+.sc-drawer {
+  position: fixed;
+  top: 18px;
+  right: 0;
+  z-index: 25;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sc-drawer.collapsed {
+  transform: translateX(calc(100% - 42px));
+}
+
+.sc-drawer-tab {
+  width: 42px;
+  height: 44px;
+  border: 2px solid rgba(56, 189, 248, 0.68);
+  border-right: none;
+  border-radius: 12px 0 0 12px;
+  background: rgba(8, 16, 34, 0.94);
+  color: #67e8f9;
+  font-size: 20px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: -4px 6px 18px rgba(0, 0, 0, 0.55);
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.sc-drawer-tab:hover {
+  background: rgba(14, 116, 144, 0.9);
+  color: #ffffff;
+}
+
+.sc-drawer-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 10px;
+  background: rgba(6, 12, 26, 0.94);
+  border: 2px solid rgba(56, 189, 248, 0.48);
+  border-right: none;
+  backdrop-filter: blur(10px);
 }
 
 .sc-brand {
@@ -321,26 +369,21 @@ html, body {
   gap: 16px;
 }
 
-/* Stage 02: 宣传视频剧场 */
-.video-theater {
-  max-width: 1060px;
-  width: 100%;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
+/* Stage 02: 满屏纯享宣传片（无多余标题与按钮） */
+.stage-video {
   align-items: center;
-  gap: 18px;
+  justify-content: center;
 }
 
-.video-frame {
-  width: 100%;
-  max-height: 62vh;
-  aspect-ratio: 16 / 9;
-  border-radius: 18px;
+.video-theater-full {
+  width: 94vw;
+  max-width: 1700px;
+  height: 82vh;
+  border-radius: 16px;
   overflow: hidden;
   border: 3px solid rgba(244, 63, 94, 0.72);
   background: #000000;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75), 0 0 42px rgba(244, 63, 94, 0.25);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85), 0 0 46px rgba(244, 63, 94, 0.25);
 }
 
 #pv-video {
@@ -349,11 +392,6 @@ html, body {
   display: block;
   object-fit: contain;
   background: #000000;
-}
-
-.video-controls {
-  display: flex;
-  gap: 14px;
 }
 
 /* Stage 03: 三大 AI 支柱 */
@@ -622,22 +660,39 @@ html, body {
   justify-content: center;
 }
 
-.endings-big {
+.endings-titles-only {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
-.eb-card {
-  background: rgba(6, 12, 26, 0.92);
-  border-radius: 16px;
-  padding: 20px 24px;
-  border: 2px solid #38bdf8;
+.et-head {
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 900;
+  color: #e2e8f0;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
 }
-.eb-card.red { border-color: #f43f5e; }
-.eb-card.gold { border-color: #facc15; }
-.eb-card h4 { font-size: clamp(22px, 1.9vw, 27px); margin-bottom: 6px; }
-.eb-card p { font-size: clamp(18px, 1.5vw, 22px); line-height: 1.6; color: #e2e8f0; }
+
+.et-item {
+  background: rgba(6, 12, 26, 0.94);
+  border-radius: 18px;
+  padding: 26px 30px;
+  font-size: clamp(23px, 2.1vw, 30px);
+  font-weight: 900;
+  border: 2px solid #38bdf8;
+  color: #bae6fd;
+}
+
+.et-item.red {
+  border-color: #f43f5e;
+  color: #fecdd3;
+}
+
+.et-item.gold {
+  border-color: #facc15;
+  color: #fef08a;
+}
 
 /* Stage 08: 手势与实时画符 */
 .lab-grid {

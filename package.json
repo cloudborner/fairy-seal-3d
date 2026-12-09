@@ -1,0 +1,55 @@
+{
+  "name": "fairy-seal-3d",
+  "version": "1.0.0",
+  "description": "FAIRY 结印防线 3D - Cyber-Arcane Hand-Gesture & Dual-AI 3D Defense Game",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable",
+    "dist:win:zip": "electron-builder --win zip"
+  },
+  "author": "云生",
+  "license": "MIT",
+  "build": {
+    "appId": "com.skydesk.fairyseal3d",
+    "productName": "FAIRY 结印防线 3D",
+    "directories": {
+      "output": "dist_electron"
+    },
+    "files": [
+      "electron/**/*",
+      "index.html",
+      "style.css",
+      "game3d.js",
+      "recognizer.js",
+      "audio.js",
+      "ai_eye.js",
+      "assets/img/**/*",
+      "assets/svg/**/*",
+      "assets/music/**/*",
+      "assets/youkai/voices/**/*",
+      "assets/youkai/*.png",
+      "assets/youkai/*.mp4",
+      "assets/youkai/*.mp3",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/icon.ico"
+    },
+    "portable": {
+      "artifactName": "FAIRY_Seal_3D_Portable_${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
+  }
+}

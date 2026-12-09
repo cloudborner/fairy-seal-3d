@@ -9,6 +9,16 @@ const btnNext = document.getElementById("sc-next");
 const btnFs = document.getElementById("sc-btn-fs");
 const btnBgm = document.getElementById("sc-btn-bgm");
 const pvVideo = document.getElementById("pv-video");
+const scDrawer = document.getElementById("sc-drawer");
+const scDrawerToggle = document.getElementById("sc-drawer-toggle");
+
+if (scDrawer && scDrawerToggle) {
+  scDrawerToggle.addEventListener("click", () => {
+    const collapsed = scDrawer.classList.toggle("collapsed");
+    scDrawerToggle.textContent = collapsed ? "◀" : "▶";
+    scDrawerToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  });
+}
 
 let curIdx = 0;
 let wheelLock = 0;
@@ -49,15 +59,18 @@ goStage(0);
 
 btnPrev.addEventListener("click", () => goStage(curIdx - 1));
 btnNext.addEventListener("click", () => goStage(curIdx + 1));
-document.getElementById("sc-start-tour").addEventListener("click", () => {
-  goStage(1);
-  if (pvVideo) pvVideo.play().catch(() => {});
-});
+const startTourBtn = document.getElementById("sc-start-tour");
+if (startTourBtn) {
+  startTourBtn.addEventListener("click", () => {
+    goStage(1);
+    if (pvVideo) pvVideo.play().catch(() => {});
+  });
+}
 document.querySelectorAll("[data-jump]").forEach((btn) => {
   btn.addEventListener("click", () => goStage(Number(btn.dataset.jump || 0)));
 });
 
-// Stage 02 官方宣传片控制（播放影片时自动静音展演背景音乐）
+// Stage 02 官方宣传片（播放影片时自动静音展演背景音乐）
 if (pvVideo) {
   pvVideo.addEventListener("play", () => {
     if (showcaseBgm && !showcaseBgm.paused) {
@@ -66,17 +79,6 @@ if (pvVideo) {
       btnBgm.textContent = "🎵 BGM: 关";
       btnBgm.classList.remove("active");
     }
-  });
-  document.getElementById("pv-play-btn").addEventListener("click", () => {
-    if (pvVideo.paused) pvVideo.play().catch(() => {});
-    else pvVideo.pause();
-  });
-  document.getElementById("pv-restart-btn").addEventListener("click", () => {
-    pvVideo.currentTime = 0;
-    pvVideo.play().catch(() => {});
-  });
-  document.getElementById("pv-fs-btn").addEventListener("click", () => {
-    pvVideo.requestFullscreen?.().catch(() => {});
   });
 }
 

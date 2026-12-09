@@ -5,6 +5,8 @@ __pycache__/
 *.pyc
 animations/
 assets/tts_cache/
+node_modules/
+dist_electron/
 *.log
 .DS_Store
 Thumbs.db

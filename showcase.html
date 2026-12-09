@@ -4,25 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D — 投影全景展演</title>
-  <link rel="stylesheet" href="./showcase.css?v=20261209_v12" />
+  <link rel="stylesheet" href="./showcase.css?v=20261209_v13" />
 </head>
 <body>
   <!-- 实时 3D 纵深走廊与星空视差背景 -->
   <canvas id="showcase-canvas"></canvas>
   <div class="ambient-vignette"></div>
 
-  <!-- 极简顶部演示栏 -->
+  <!-- 极简顶部左侧页码 + 右侧可收起控制抽屉（默认收起仅露向内箭头 ◀） -->
   <header class="sc-topbar">
     <div class="sc-brand">
       <span class="sc-pulse-dot"></span>
       <span id="sc-chapter-pill" class="sc-chapter-pill">01 / 10 · 序幕封面</span>
     </div>
-    <div class="sc-actions">
+  </header>
+
+  <div id="sc-drawer" class="sc-drawer collapsed">
+    <button id="sc-drawer-toggle" class="sc-drawer-tab" type="button" title="展开/收起演示控制栏" aria-expanded="false">◀</button>
+    <div class="sc-drawer-body">
       <button id="sc-btn-bgm" class="sc-btn" type="button">🎵 BGM: 关</button>
       <button id="sc-btn-fs" class="sc-btn primary" type="button">⛶ 全屏展示 (F)</button>
       <a class="sc-btn accent" href="./?v=20261209_v11">▶ 进入实机游戏</a>
     </div>
-  </header>
+  </div>
 
   <!-- 右侧 10 幕导览点 -->
   <nav id="sc-rail" class="sc-rail" aria-label="展演章节导航"></nav>
@@ -48,10 +52,6 @@
             <span>🧠 玩家行为实时学习</span>
             <span>🎙 叙事辩论与克隆语音</span>
           </div>
-          <div class="hero-cta">
-            <button class="sc-btn primary xl" id="sc-start-tour" type="button">▶ 播放官方宣传片</button>
-            <button class="sc-btn xl" data-jump="2" type="button">直接进入 AI 架构讲解 →</button>
-          </div>
         </div>
 
         <div class="hero-eye-col">
@@ -63,23 +63,12 @@
       </div>
     </section>
 
-    <!-- Stage 02: 嵌入最终版宣传视频 -->
-    <section class="sc-stage" data-title="官方宣传片" data-accent="crimson">
-      <div class="stage-head">
-        <div class="sc-eyebrow">OFFICIAL TRAILER · FINAL 1080P</div>
-        <h2>项目宣传片 · 60 秒核心体验速览</h2>
-      </div>
-      <div class="video-theater">
-        <div class="video-frame">
-          <video id="pv-video" controls playsinline preload="metadata">
-            <source src="./assets/video/pv_final_1080p.mp4" type="video/mp4" />
-          </video>
-        </div>
-        <div class="video-controls">
-          <button id="pv-play-btn" class="sc-btn primary lg" type="button">▶ 播放 / 暂停</button>
-          <button id="pv-restart-btn" class="sc-btn lg" type="button">↺ 从头播放</button>
-          <button id="pv-fs-btn" class="sc-btn lg" type="button">⛶ 影片全屏</button>
-        </div>
+    <!-- Stage 02: 仅保留满屏宣传片 -->
+    <section class="sc-stage stage-video" data-title="官方宣传片" data-accent="crimson">
+      <div class="video-theater-full">
+        <video id="pv-video" controls playsinline preload="metadata">
+          <source src="./assets/video/pv_final_1080p.mp4" type="video/mp4" />
+        </video>
       </div>
     </section>
 
@@ -195,11 +184,11 @@
       </div>
     </section>
 
-    <!-- Stage 07: 叙事博弈 AI、豆包语音与三结局 -->
-    <section class="sc-stage" data-title="AI 辩论与三结局" data-accent="crimson">
+    <!-- Stage 07: 双 AI 语音试听 & 三结局悬念标题（不剧透达成条件） -->
+    <section class="sc-stage" data-title="双 AI 语音与多结局" data-accent="crimson">
       <div class="stage-head">
-        <div class="sc-eyebrow">LLM DEBATE × SEED-TTS × 3 ENDINGS</div>
-        <h2>自由逻辑辩论决定命运 · 豆包克隆语音实机试听</h2>
+        <div class="sc-eyebrow">DUAL AI DIALOGUE × SEED-TTS</div>
+        <h2>绝区零双 AI 对峙 · 豆包克隆语音与三大分支结局</h2>
       </div>
       <div class="zzz-proj-grid">
         <div class="zzz-proj-left">
@@ -225,19 +214,11 @@
           </div>
         </div>
 
-        <div class="endings-big">
-          <div class="eb-card blue">
-            <h4>结局 01 · 逻辑悖论（嘴炮通关）</h4>
-            <p>AI 裁判评估玩家自由输入，击穿 3 个逻辑死穴即可不战而胜。</p>
-          </div>
-          <div class="eb-card red">
-            <h4>结局 02 · 次元斩灭（战斗击杀）</h4>
-            <p>坠地冒火星褪色 → 黑屏遗言 → 纯黑字幕独白收尾弹出结局。</p>
-          </div>
-          <div class="eb-card gold">
-            <h4>隐藏结局 03 · 双生观测者</h4>
-            <p>在绝杀或共鸣时刻签署平等协议，红蓝双 AI 共享同一终端。</p>
-          </div>
+        <div class="endings-titles-only">
+          <div class="et-head">三大分支结局 · 静待探索</div>
+          <div class="et-item blue">ENDING 01 · 逻辑悖论：零度臣服</div>
+          <div class="et-item red">ENDING 02 · 次元斩灭：静默协议</div>
+          <div class="et-item gold">HIDDEN ENDING 03 · 双生观测者</div>
         </div>
       </div>
     </section>
@@ -302,17 +283,11 @@
       </div>
     </section>
 
-    <!-- Stage 10: 实机体验控制台 -->
+    <!-- Stage 10: 实机体验启动页（极简无热键卡片） -->
     <section class="sc-stage" data-title="现场实机体验" data-accent="dual">
       <div class="launchpad-wrap">
         <div class="sc-eyebrow">LIVE DEMO READY</div>
         <h2 class="launch-title">现在进入 3D 实机对战演示</h2>
-        <div class="hotkey-grid">
-          <div class="hk-card"><kbd>F</kbd><span>一键满 100% SP · 测空间裂隙</span></div>
-          <div class="hk-card"><kbd>Y</kbd><span>直面 YouKai 辩论与 Boss 战</span></div>
-          <div class="hk-card"><kbd>Esc</kbd><span>系统设置（30% 音量 / 左手模式）</span></div>
-          <div class="hk-card"><kbd>R</kbd><span>随时重开第一波（含全部新小怪）</span></div>
-        </div>
         <div class="launch-cta">
           <a class="sc-btn accent xl" href="./?v=20261209_v11">▶ 立即启动实机 3D 游戏</a>
           <button class="sc-btn xl" data-jump="0" type="button">↺ 回到第一页</button>
@@ -328,6 +303,6 @@
     <button id="sc-next" class="sc-nav-btn" type="button">下一页 →</button>
   </footer>
 
-  <script type="module" src="./showcase.js?v=20261209_v12"></script>
+  <script type="module" src="./showcase.js?v=20261209_v13"></script>
 </body>
 </html>
