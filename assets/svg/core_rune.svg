@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
+  <circle cx="160" cy="160" r="146" fill="none" stroke="#22D3EE" stroke-width="2.5" stroke-opacity="0.78"/>
+  <circle cx="160" cy="160" r="134" fill="none" stroke="#FACC15" stroke-width="1.6" stroke-opacity="0.65"/>
+  <circle cx="160" cy="160" r="102" fill="none" stroke="#22D3EE" stroke-width="2.0" stroke-opacity="0.58"/>
+  <polygon points="160,24 278,92 278,228 160,296 42,228 42,92" fill="none" stroke="#22D3EE" stroke-width="2.0" stroke-opacity="0.55"/>
+  <polygon points="160,44 260,218 60,218" fill="none" stroke="#FACC15" stroke-width="1.8" stroke-opacity="0.62"/>
+  <polygon points="160,276 260,102 60,102" fill="none" stroke="#FACC15" stroke-width="1.8" stroke-opacity="0.62"/>
+  <line x1="160" y1="6" x2="160" y2="28" stroke="#FACC15" stroke-width="3" stroke-opacity="0.9"/>
+  <line x1="160" y1="292" x2="160" y2="314" stroke="#FACC15" stroke-width="3" stroke-opacity="0.9"/>
+  <line x1="6" y1="160" x2="28" y2="160" stroke="#FACC15" stroke-width="3" stroke-opacity="0.9"/>
+  <line x1="292" y1="160" x2="314" y2="160" stroke="#FACC15" stroke-width="3" stroke-opacity="0.9"/>
+  <line x1="51" y1="51" x2="67" y2="67" stroke="#22D3EE" stroke-width="2.5" stroke-opacity="0.85"/>
+  <line x1="269" y1="51" x2="253" y2="67" stroke="#22D3EE" stroke-width="2.5" stroke-opacity="0.85"/>
+  <line x1="51" y1="269" x2="67" y2="253" stroke="#22D3EE" stroke-width="2.5" stroke-opacity="0.85"/>
+  <line x1="269" y1="269" x2="253" y2="253" stroke="#22D3EE" stroke-width="2.5" stroke-opacity="0.85"/>
+  <polygon points="160,14 166,24 160,34 154,24" fill="#FACC15" fill-opacity="0.9"/>
+  <polygon points="160,286 166,296 160,306 154,296" fill="#FACC15" fill-opacity="0.9"/>
+  <polygon points="14,160 24,154 34,160 24,166" fill="#22D3EE" fill-opacity="0.9"/>
+  <polygon points="286,160 296,154 306,160 296,166" fill="#22D3EE" fill-opacity="0.9"/>
+</svg>

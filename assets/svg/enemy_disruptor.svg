@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="dsGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f0abfc" stop-opacity="0.85"/>
+      <stop offset="55%" stop-color="#a21caf" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#2e1065" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glowM" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <circle cx="256" cy="256" r="220" fill="url(#dsGlow)"/>
+  <!-- 双层干扰电磁波纹环 -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#e879f9" stroke-width="5" stroke-dasharray="28 16" opacity="0.85"/>
+  <circle cx="256" cy="256" r="148" fill="none" stroke="#f0abfc" stroke-width="3.5" stroke-dasharray="14 10" opacity="0.7"/>
+  <!-- 三瓣展开式机械干扰发射翼 -->
+  <g fill="#2e1065" stroke="#f0abfc" stroke-width="6" stroke-linejoin="round" filter="url(#glowM)">
+    <polygon points="256,32 296,134 256,168 216,134"/>
+    <polygon points="452,368 344,344 328,292 384,274"/>
+    <polygon points="60,368 168,344 184,292 128,274"/>
+  </g>
+  <!-- 中央干扰塔机械底座与魔眼 -->
+  <polygon points="256,144 352,200 352,312 256,368 160,312 160,200" fill="#1e1b4b" stroke="#d946ef" stroke-width="7"/>
+  <circle cx="256" cy="256" r="56" fill="#090218" stroke="#f5d0fe" stroke-width="5" filter="url(#glowM)"/>
+  <circle cx="256" cy="256" r="26" fill="#fde047" filter="url(#glowM)"/>
+  <circle cx="256" cy="256" r="11" fill="#be123c"/>
+  <!-- 干扰电弧 -->
+  <path d="M256 168 L244 198 L266 204 M328 294 L298 278 M184 294 L214 278" stroke="#fef08a" stroke-width="5" stroke-linecap="round" fill="none"/>
+</svg>

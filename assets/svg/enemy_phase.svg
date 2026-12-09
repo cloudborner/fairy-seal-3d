@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="phCore" cx="50%" cy="42%" r="52%">
+      <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#a855f7" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="phCloak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="48%" stop-color="#7e22ce"/>
+      <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0.2"/>
+    </linearGradient>
+    <filter id="glowP" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <circle cx="256" cy="236" r="200" fill="url(#phCore)"/>
+  <!-- 左右全息相位残影翼 -->
+  <path d="M180 180 L64 112 L104 252 L60 356 L176 310 Z" fill="#38bdf8" opacity="0.28" stroke="#67e8f9" stroke-width="3"/>
+  <path d="M332 180 L448 112 L408 252 L452 356 L336 310 Z" fill="#e879f9" opacity="0.28" stroke="#f0abfc" stroke-width="3"/>
+  <!-- 双能量镰刀光刃 -->
+  <path d="M168 238 C92 214 68 136 122 72 C108 136 138 184 192 204 Z" fill="#67e8f9" filter="url(#glowP)"/>
+  <path d="M344 238 C420 214 444 136 390 72 C404 136 374 184 320 204 Z" fill="#f0abfc" filter="url(#glowP)"/>
+  <!-- 幽灵能量斗篷躯干 -->
+  <path d="M256 126 L342 208 L314 398 L276 346 L256 446 L236 346 L198 398 L170 208 Z" fill="url(#phCloak)" stroke="#e9d5ff" stroke-width="5"/>
+  <!-- 尖锐结晶幽灵头冠与面具 -->
+  <polygon points="256,64 312,138 292,208 256,232 220,208 200,138" fill="#0f172a" stroke="#67e8f9" stroke-width="6" filter="url(#glowP)"/>
+  <!-- 霓虹发光面罩裂眼 -->
+  <path d="M218 152 L248 166 L224 176 Z" fill="#fde047" filter="url(#glowP)"/>
+  <path d="M294 152 L264 166 L288 176 Z" fill="#fde047" filter="url(#glowP)"/>
+  <!-- 胸口相位棱核 -->
+  <polygon points="256,246 282,286 256,326 230,286" fill="#ecfeff" stroke="#e879f9" stroke-width="4" filter="url(#glowP)"/>
+</svg>

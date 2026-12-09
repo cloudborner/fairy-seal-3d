@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="tkCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbeb"/>
+      <stop offset="35%" stop-color="#fde047"/>
+      <stop offset="70%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#7c2d12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tkArmor" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="45%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="tkLava" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="55%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </linearGradient>
+    <filter id="glowO" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- 熔岩能量底光 -->
+  <circle cx="256" cy="264" r="175" fill="url(#tkCore)" opacity="0.52"/>
+  <!-- 六足机械装甲节肢 -->
+  <g stroke="#fb923c" stroke-width="5" fill="#1e293b" stroke-linejoin="round">
+    <path d="M135 190 L66 142 L44 198 L98 228 Z"/>
+    <path d="M377 190 L446 142 L468 198 L414 228 Z"/>
+    <path d="M122 268 L42 268 L52 322 L120 302 Z"/>
+    <path d="M390 268 L470 268 L460 322 L392 302 Z"/>
+    <path d="M148 344 L86 406 L122 436 L176 372 Z"/>
+    <path d="M364 344 L426 406 L390 436 L336 372 Z"/>
+  </g>
+  <!-- 前方双巨型熔岩破城螯钳 -->
+  <g filter="url(#glowO)">
+    <path d="M182 146 L118 68 L168 54 L218 118 Z" fill="url(#tkArmor)" stroke="#fde047" stroke-width="5"/>
+    <path d="M330 146 L394 68 L344 54 L294 118 Z" fill="url(#tkArmor)" stroke="#fde047" stroke-width="5"/>
+    <path d="M142 74 L176 116" stroke="url(#tkLava)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M370 74 L336 116" stroke="url(#tkLava)" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <!-- 重型六边形主装甲背甲 -->
+  <polygon points="256,102 368,162 392,292 332,398 180,398 120,292 144,162" fill="url(#tkArmor)" stroke="#f97316" stroke-width="7"/>
+  <!-- 分层护板与熔岩散热裂口 -->
+  <polygon points="256,136 340,184 354,284 256,356 158,284 172,184" fill="#0f172a" stroke="#fb923c" stroke-width="4"/>
+  <path d="M174 218 L224 238 M338 218 L288 238 M168 278 L222 278 M344 278 L290 278" stroke="url(#tkLava)" stroke-width="10" stroke-linecap="round" filter="url(#glowO)"/>
+  <!-- 中央熔岩反应炉核心 -->
+  <polygon points="256,188 308,224 294,296 256,322 218,296 204,224" fill="url(#tkLava)" stroke="#fef08a" stroke-width="5" filter="url(#glowO)"/>
+  <circle cx="256" cy="256" r="28" fill="#fffbeb"/>
+  <!-- 尾部双喷射口 -->
+  <rect x="206" y="396" width="32" height="34" rx="8" fill="#f97316" filter="url(#glowO)"/>
+  <rect x="274" y="396" width="32" height="34" rx="8" fill="#f97316" filter="url(#glowO)"/>
+  <!-- 头部猩红光学传感眼 -->
+  <polygon points="222,126 256,144 290,126 256,112" fill="#ef4444" stroke="#fef08a" stroke-width="3" filter="url(#glowO)"/>
+</svg>

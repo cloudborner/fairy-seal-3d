@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+animations/
+assets/tts_cache/
+*.log
+.DS_Store
+Thumbs.db

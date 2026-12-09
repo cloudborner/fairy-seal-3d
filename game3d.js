@@ -1,0 +1,5601 @@
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { HAND_STATE, classifyHand21, recognizeGlyph } from "./recognizer.js?v=20261209_v10";
+import { ArcaneAudio } from "./audio.js?v=20261209_v10";
+import { DynamicAiEye } from "./ai_eye.js?v=20261209_v10";
+
+// ==================== 技能与资源数值表（三伤害技能清晰分化 + 可受蓝方受限锻造） ====================
+const BASE_SKILLS = {
+  V: { name: "寒冰穿刺", mp: 15, color: "#38bdf8", hex: 0x38bdf8, sub: "低耗小圈控场 · 僵直 2s" },
+  Z: { name: "赤金烈焰火球", mp: 50, color: "#fb923c", hex: 0xfb923c, sub: "高耗单发巨型火球" },
+  W: { name: "连锁雷暴", mp: 32, color: "#facc15", hex: 0xfacc15, sub: "中耗大范围群伤" },
+  O: { name: "六棱护盾", mp: 30, color: "#34d399", hex: 0x34d399, sub: "核心护盾 + 修复" },
+};
+let SKILLS = JSON.parse(JSON.stringify(BASE_SKILLS));
+
+// 模式差异化平衡：纯手势小削弱，纯鼠标大削弱；空间裂隙改为高伤重斩而非无脑全屏秒杀
+const MODE_BALANCE = {
+  gesture: {
+    label: "纯手势",
+    slashMult: 0.72,
+    spellMult: 0.82,
+    mpExtra: 0,
+    wChains: 6,
+    shieldGain: 36,
+    healGain: 12,
+    riftMobDmg: 115,
+    bossRiftDmg: 165,
+    coopSpRefund: 12,
+    mpRegen: 2.6,
+    spRegen: 0.14,
+  },
+  mouse: {
+    label: "纯鼠标",
+    slashMult: 0.50,
+    spellMult: 0.58,
+    mpExtra: 4,
+    wChains: 5,
+    shieldGain: 25,
+    healGain: 8,
+    riftMobDmg: 78,
+    bossRiftDmg: 115,
+    coopSpRefund: 8,
+    mpRegen: 2.1,
+    spRegen: 0.08,
+  },
+};
+
+function getModeBal() {
+  return MODE_BALANCE[game.controlMode] || MODE_BALANCE.gesture;
+}
+
+function getEffectiveMp(glyph) {
+  return (SKILLS[glyph] ? SKILLS[glyph].mp : 30) + getModeBal().mpExtra;
+}
+
+function refreshSkillCostUI() {
+  for (const g of ["V", "Z", "W", "O"]) {
+    const card = $(`card-${g}`);
+    if (!card) continue;
+    const costEl = card.querySelector(".sk-cost");
+    const isForged = game.forgedSkills.includes(g);
+    if (costEl) costEl.textContent = `${getEffectiveMp(g)} MP${isForged ? " · 锻" : ""}`;
+  }
+}
+
+const ENEMY_META = {
+  glitch: { label: "故障蜂", icon: "./assets/img/enemy_glitch.png" },
+  tank: { label: "熔岩重甲", icon: "./assets/img/enemy_tank.png" },
+  insulator: { label: "绝缘甲虫", icon: "./assets/img/enemy_insulator.png" },
+  phase: { label: "相位幽灵", icon: "./assets/svg/enemy_phase.svg" },
+  disruptor: { label: "SP干扰塔", icon: "./assets/svg/enemy_disruptor.svg" },
+  splitter: { label: "裂变晶核", icon: "./assets/img/enemy_splitter.png" },
+  boss: { label: "加密首领", icon: "./assets/img/enemy_boss.png" },
+};
+
+// ==================== GLSL 着色器：纯黑底发光精灵 & 3D 动态空间裂隙 ====================
+const DARK_SPRITE_VERT = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const DARK_SPRITE_FRAG = `
+  uniform sampler2D uMap;
+  uniform float uHitFlash;
+  uniform float uFrozen;
+  varying vec2 vUv;
+  void main() {
+    vec4 tex = texture2D(uMap, vUv);
+    float lum = max(tex.r, max(tex.g, tex.b));
+    float alpha = smoothstep(0.055, 0.20, lum);
+    if (alpha < 0.02) discard;
+    vec3 col = tex.rgb * 1.15;
+    if (uFrozen > 0.5) {
+      col = mix(col, vec3(0.35, 0.88, 1.0), 0.52);
+    }
+    col = mix(col, vec3(1.0, 0.96, 0.85), uHitFlash * 0.85);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+// 原生透明贴图精灵着色器（用于高精细立绘怪物，支持受击闪白与冰冻覆霜）
+const ALPHA_SPRITE_FRAG = `
+  uniform sampler2D uMap;
+  uniform float uHitFlash;
+  uniform float uFrozen;
+  varying vec2 vUv;
+  void main() {
+    vec4 tex = texture2D(uMap, vUv);
+    if (tex.a < 0.04) discard;
+    vec3 col = tex.rgb * 1.12;
+    if (uFrozen > 0.5) {
+      col = mix(col, vec3(0.35, 0.88, 1.0), 0.52);
+    }
+    col = mix(col, vec3(1.0, 0.96, 0.85), uHitFlash * 0.85);
+    gl_FragColor = vec4(col, tex.a);
+  }
+`;
+
+// YouKai 终极 Boss 圆形动态视频贴图着色器（含死亡熄灭 uDeadDim 灰暗褪色通道）
+const YOUKAI_ORB_FRAG = `
+  uniform sampler2D uMap;
+  uniform float uHitFlash;
+  uniform float uFrozen;
+  uniform float uDeadDim;
+  varying vec2 vUv;
+  void main() {
+    vec2 centered = vUv - vec2(0.5);
+    float r = length(centered);
+    if (r > 0.495) discard;
+    float edgeMask = 1.0 - smoothstep(0.455, 0.495, r);
+    float rim = smoothstep(0.40, 0.475, r) * edgeMask * (1.0 - uDeadDim * 0.92);
+    vec4 tex = texture2D(uMap, vUv);
+    vec3 col = tex.rgb * 1.18 + vec3(0.98, 0.25, 0.55) * rim * 1.25;
+    if (uFrozen > 0.5) {
+      col = mix(col, vec3(0.35, 0.88, 1.0), 0.48);
+    }
+    col = mix(col, vec3(1.0, 0.96, 0.90), uHitFlash * 0.88);
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 deadTone = mix(vec3(lum * 0.30), vec3(0.26, 0.05, 0.09), 0.48);
+    col = mix(col, deadTone, clamp(uDeadDim, 0.0, 1.0));
+    gl_FragColor = vec4(col, edgeMask);
+  }
+`;
+
+const RIFT_VERT = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy * 2.0, -0.99, 1.0);
+  }
+`;
+
+const RIFT_FRAG = `
+  uniform float uTime;
+  uniform float uOpen;       // 0..1 裂隙撕开宽度与亮度
+  uniform float uCharge;     // 0..1 拖拽蓄力预览强度
+  uniform vec2 uP0;          // 归一化屏幕起点 (0..1)
+  uniform vec2 uP1;          // 归一化屏幕终点 (0..1)
+  uniform float uAspect;
+  varying vec2 vUv;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p *= 2.05;
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    float active = max(uOpen, uCharge);
+    if (active < 0.01) discard;
+
+    vec2 uv = vUv;
+    vec2 p = vec2(uv.x * uAspect, uv.y);
+    vec2 a = vec2(uP0.x * uAspect, uP0.y);
+    vec2 b = vec2(uP1.x * uAspect, uP1.y);
+    vec2 ab = b - a;
+    float len = max(0.001, length(ab));
+    vec2 dir = ab / len;
+    vec2 nrm = vec2(-dir.y, dir.x);
+
+    // 当裂隙正式爆发 (uOpen > 0) 时向两端延伸贯通全屏
+    float extend = uOpen * 1.4;
+    vec2 aExt = a - dir * extend;
+    vec2 bExt = b + dir * extend;
+    vec2 pa = p - aExt;
+    vec2 ba = bExt - aExt;
+    float h = clamp(dot(pa, ba) / max(0.0001, dot(ba, ba)), 0.0, 1.0);
+    vec2 closest = aExt + ba * h;
+    float signedD = dot(p - closest, nrm);
+    float endFade = smoothstep(0.0, 0.06, h) * smoothstep(1.0, 0.94, h);
+
+    // 锯齿状撕裂扭曲
+    float along = dot(p - a, dir);
+    float jag = (fbm(vec2(along * 14.0, uTime * 3.5)) - 0.5) * (0.042 + uOpen * 0.035);
+    float d = abs(signedD + jag);
+
+    // 裂隙内部深空星云宽度
+    float halfWidth = (0.006 + uCharge * 0.014 + uOpen * 0.095) * (0.45 + 0.55 * sin(h * 3.14159));
+    float voidMask = (1.0 - smoothstep(halfWidth * 0.65, halfWidth, d)) * endFade;
+
+    // 裂隙边缘电弧灼烧与紫金光晕
+    float rim = exp(-abs(d - halfWidth) * (58.0 - uOpen * 26.0)) * endFade;
+    float coreGlow = exp(-d * (18.0 - uOpen * 8.0)) * endFade;
+
+    // 内部宇宙虚空星云（深邃漆黑撕裂 + 璀璨星尘）
+    float neb = fbm(p * 8.0 + vec2(uTime * 1.2, -uTime * 0.9));
+    float stars = pow(hash(floor(p * 210.0)), 20.0) * 2.8;
+    vec3 voidCol = mix(vec3(0.02, 0.005, 0.06), vec3(0.32, 0.04, 0.58), neb) + vec3(0.95, 0.90, 1.0) * stars;
+
+    // 外缘亮白+洋红+黄金撕裂电弧
+    vec3 edgeCol = mix(vec3(0.92, 0.22, 0.98), vec3(1.0, 0.88, 0.45), rim) * (1.35 + uOpen * 1.15);
+    vec3 flashCol = vec3(1.0, 0.98, 1.0) * rim * (1.1 + uOpen * 1.6);
+
+    vec3 glowPart = edgeCol * coreGlow * active + flashCol * active;
+    vec3 finalCol = mix(glowPart, voidCol, voidMask * 0.92) + flashCol * 0.85 * active;
+    float alpha = clamp(voidMask * 0.98 + coreGlow * 0.72 * active + rim * 0.95 * active, 0.0, 1.0);
+    gl_FragColor = vec4(finalCol, alpha);
+  }
+`;
+
+// ==================== DOM 引用 ====================
+const $ = (id) => document.getElementById(id);
+const ui = {
+  wrap: $("canvas-wrap"),
+  overlay: $("overlay-canvas"),
+  hpVal: $("hp-val"),
+  hpFill: $("hp-fill"),
+  shieldFill: $("shield-fill"),
+  mpVal: $("mp-val"),
+  mpFill: $("mp-fill"),
+  spRow: $("sp-row"),
+  spVal: $("sp-val"),
+  spFill: $("sp-fill"),
+  waveVal: $("wave-val"),
+  scoreVal: $("score-val"),
+  comboVal: $("combo-val"),
+  remainVal: $("remain-val"),
+  bossWrap: $("boss-bar-wrap"),
+  bossFill: $("boss-fill"),
+  bossShieldRow: $("boss-shield-row"),
+  btnBossSymbiosis: $("btn-boss-symbiosis"),
+  duelBanner: $("duel-banner"),
+  duelRedTxt: $("duel-red-txt"),
+  duelBlueTxt: $("duel-blue-txt"),
+  spellBanner: $("spell-banner"),
+  spellTitle: $("spell-banner-title"),
+  spellSub: $("spell-banner-sub"),
+  spReadyBanner: $("sp-ready-banner"),
+  btnMode: $("btn-mode"),
+  btnBgm: $("btn-bgm"),
+  btnSettings: $("btn-settings"),
+  btnFullscreenDraw: $("btn-fullscreen-draw"),
+  btnLeftHand: $("btn-left-hand"),
+  btnVoice: $("btn-voice"),
+  btnSfx: $("btn-sfx"),
+  settingsScreen: $("screen-settings"),
+  btnSettingsClose: $("btn-settings-close"),
+  btnSetYoukai: $("btn-set-youkai"),
+  chkSetBgm: $("chk-set-bgm"),
+  rngBgmVol: $("rng-bgm-vol"),
+  bgmVolVal: $("bgm-vol-val"),
+  chkSetSfx: $("chk-set-sfx"),
+  chkSetFullscreenDraw: $("chk-set-fullscreen-draw"),
+  chkSetLeftHand: $("chk-set-left-hand"),
+  chkSetCamFeed: $("chk-set-cam-feed"),
+  chkSetVoice: $("chk-set-voice"),
+  cinematicFade: $("cinematic-fade"),
+  airDeck: $("air-canvas-deck"),
+  btnCamFeed: $("btn-cam-feed"),
+  airGlyphBadge: $("air-glyph-badge"),
+  airModeHint: $("air-mode-hint"),
+  camPip: $("cam-pip"),
+  webcam: $("webcam"),
+  handCanvas: $("hand-canvas"),
+  camLabel: $("cam-label"),
+  titleScreen: $("screen-title"),
+  forgeScreen: $("screen-forge"),
+  forgeSubtitle: $("forge-subtitle"),
+  forgeGrid: $("forge-grid"),
+  btnForgeSkip: $("btn-forge-skip"),
+  goScreen: $("screen-gameover"),
+  goStats: $("go-stats"),
+  goQuote: $("go-fairy-line"),
+  cardUlt: $("card-ULT"),
+  agentPanel: $("agent-panel"),
+  agentLed: $("agent-led"),
+  agentBadge: $("agent-mode-badge"),
+  agentBrief: $("agent-brief"),
+  btnQuickWell: $("btn-quick-well"),
+  btnAgentToggle: $("btn-agent-toggle"),
+  btnTriggerYoukai: $("btn-trigger-youkai"),
+  agentAuto: $("chk-agent-auto"),
+  agentLog: $("agent-log"),
+  agentForm: $("agent-form"),
+  agentInput: $("agent-input"),
+  startVoiceChk: $("chk-start-voice"),
+  chkLeftHand: $("chk-left-hand"),
+  // 1:1 《绝区零》三者对话界面 & 三结局结算引用
+  zzzDialogue: $("zzz-dialogue"),
+  zzzHudBar: $("zzz-hud-bar"),
+  zzzTurnTxt: $("zzz-turn-txt"),
+  btnZzzFight: $("btn-zzz-fight"),
+  colYoukai: $("col-youkai"),
+  colFairy: $("col-fairy"),
+  canvasYoukaiEye: $("canvas-youkai-eye"),
+  canvasFairyEye: $("canvas-fairy-eye"),
+  zzzInteract: $("zzz-interact"),
+  zzzChoices: $("zzz-choices"),
+  zzzDebateForm: $("zzz-debate-form"),
+  zzzDebateInput: $("zzz-debate-input"),
+  zzzTextbox: $("zzz-textbox"),
+  zzzSpeaker: $("zzz-speaker"),
+  zzzText: $("zzz-text"),
+  zzzNextArrow: $("zzz-next-arrow"),
+  endingScreen: $("screen-ending"),
+  endBadge: $("end-badge"),
+  endTitle: $("end-title"),
+  endDesc: $("end-desc"),
+  endStats: $("end-stats"),
+  endQuote: $("end-quote"),
+  btnEndReplay: $("btn-end-replay"),
+};
+
+// ==================== Three.js 3D 场景初始化（低机位精致纵深全息战线） ====================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030714);
+scene.fog = new THREE.FogExp2(0x030714, 0.0165);
+
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 140);
+const BASE_CAM_POS = new THREE.Vector3(0, 6.7, 17.8);
+const BASE_CAM_LOOK = new THREE.Vector3(0, 1.35, -7.2);
+const CORE_POS = new THREE.Vector3(0, 0.95, 7.6);
+camera.position.copy(BASE_CAM_POS);
+camera.lookAt(BASE_CAM_LOOK);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.14;
+ui.wrap.appendChild(renderer.domElement);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.76,  // 克制精致的泛光强度
+  0.42,  // radius
+  0.25   // threshold
+);
+composer.addPass(bloomPass);
+
+// 灯光（前景冷蓝核心光 + 远端地平线琥珀/紫红逆光 + 环境柔光）
+scene.add(new THREE.AmbientLight(0x88b4e8, 0.85));
+const coreLight = new THREE.PointLight(0x38bdf8, 5.2, 24);
+coreLight.position.set(CORE_POS.x, 3.2, CORE_POS.z + 1.0);
+scene.add(coreLight);
+const horizonLight = new THREE.PointLight(0x6366f1, 4.0, 48);
+horizonLight.position.set(0, 6.5, -28);
+scene.add(horizonLight);
+const rimLight = new THREE.DirectionalLight(0xfacc15, 1.15);
+rimLight.position.set(8, 14, 10);
+scene.add(rimLight);
+
+// 纹理加载（Nano Banana 战场、重甲/晶虫/裂变/故障蜂/领主立绘 + 剩余高精 SVG）
+const texLoader = new THREE.TextureLoader();
+const arenaTex = texLoader.load("./assets/img/arena_bg.png");
+arenaTex.colorSpace = THREE.SRGBColorSpace;
+const glitchTex = texLoader.load("./assets/img/enemy_glitch.png?v=20261209_v10");
+glitchTex.colorSpace = THREE.SRGBColorSpace;
+const tankTex = texLoader.load("./assets/img/enemy_tank.png?v=20261209_v10");
+tankTex.colorSpace = THREE.SRGBColorSpace;
+const insulatorTex = texLoader.load("./assets/img/enemy_insulator.png?v=20261209_v10");
+insulatorTex.colorSpace = THREE.SRGBColorSpace;
+const phaseTex = texLoader.load("./assets/svg/enemy_phase.svg");
+phaseTex.colorSpace = THREE.SRGBColorSpace;
+const disruptorTex = texLoader.load("./assets/svg/enemy_disruptor.svg");
+disruptorTex.colorSpace = THREE.SRGBColorSpace;
+const splitterTex = texLoader.load("./assets/img/enemy_splitter.png?v=20261209_v10");
+splitterTex.colorSpace = THREE.SRGBColorSpace;
+const midBossTex = texLoader.load("./assets/img/enemy_boss.png?v=20261209_v10");
+midBossTex.colorSpace = THREE.SRGBColorSpace;
+const coreRuneTex = texLoader.load("./assets/svg/core_rune.svg");
+
+// 60FPS 同源动态 AI 瞳引擎（三者对话左右双瞳 + 3D 终极 Boss YouKai 实时 CanvasTexture）
+const youkaiDlgEye = new DynamicAiEye(ui.canvasYoukaiEye, "youkai");
+const fairyDlgEye = new DynamicAiEye(ui.canvasFairyEye, "fairy");
+
+const youkaiBossCanvas = document.createElement("canvas");
+youkaiBossCanvas.width = 512;
+youkaiBossCanvas.height = 512;
+const youkaiBossEye = new DynamicAiEye(youkaiBossCanvas, "youkai");
+youkaiBossEye.render(0, 0.016);
+const youkaiBossTex = new THREE.CanvasTexture(youkaiBossCanvas);
+youkaiBossTex.colorSpace = THREE.SRGBColorSpace;
+
+// 1. 精致 3D 全息纵深战线地面（暗黑黑曜石底板 + 赛博底纹 + 青金透视光轨 + 滚动脉冲横线 + 两侧光柱阵 + 远端地平线裂口穹门）
+const arenaDeckGroup = new THREE.Group();
+scene.add(arenaDeckGroup);
+
+const obsidianFloor = new THREE.Mesh(
+  new THREE.PlaneGeometry(54, 66),
+  new THREE.MeshStandardMaterial({ color: 0x050b1b, metalness: 0.72, roughness: 0.35 })
+);
+obsidianFloor.rotation.x = -Math.PI / 2;
+obsidianFloor.position.set(0, -0.09, -12);
+arenaDeckGroup.add(obsidianFloor);
+
+const arenaPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(38, 48),
+  new THREE.MeshBasicMaterial({
+    map: arenaTex,
+    color: 0x5c9bd6,
+    transparent: true,
+    opacity: 0.34,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+);
+arenaPlane.rotation.x = -Math.PI / 2;
+arenaPlane.position.set(0, -0.04, -10);
+arenaDeckGroup.add(arenaPlane);
+
+// 透视纵向青色光轨 + 琥珀金边轨
+const gridLinePts = [];
+const goldLinePts = [];
+for (let i = -9; i <= 9; i++) {
+  const x = i * 2.1;
+  if (Math.abs(i) === 4 || Math.abs(i) === 7) {
+    goldLinePts.push(x, 0.02, -38, x, 0.02, 13);
+  } else {
+    gridLinePts.push(x, 0.015, -38, x, 0.015, 13);
+  }
+}
+// 静态横向刻度参考线
+for (let z = -36; z <= 12; z += 4) {
+  gridLinePts.push(-19, 0.012, z, 19, 0.012, z);
+}
+const cyanGridGeo = new THREE.BufferGeometry();
+cyanGridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridLinePts, 3));
+arenaDeckGroup.add(new THREE.LineSegments(
+  cyanGridGeo,
+  new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.28 })
+));
+const goldGridGeo = new THREE.BufferGeometry();
+goldGridGeo.setAttribute("position", new THREE.Float32BufferAttribute(goldLinePts, 3));
+arenaDeckGroup.add(new THREE.LineSegments(
+  goldGridGeo,
+  new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.34 })
+));
+
+// 动态从远端地平线向前滚动的脉冲光条
+const floorPulseBars = [];
+for (let i = 0; i < 10; i++) {
+  const isGold = i % 3 === 0;
+  const bar = new THREE.Mesh(
+    new THREE.PlaneGeometry(34, isGold ? 0.14 : 0.08),
+    new THREE.MeshBasicMaterial({
+      color: isGold ? 0xfacc15 : 0x38bdf8,
+      transparent: true,
+      opacity: isGold ? 0.34 : 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  bar.rotation.x = -Math.PI / 2;
+  bar.position.set(0, 0.025, -38 + i * 5.0);
+  arenaDeckGroup.add(bar);
+  floorPulseBars.push({ mesh: bar, phase: i / 10, isGold });
+}
+
+// 两侧赛博全息光柱阵（6 对 = 12 根，构建立体纵深走廊）
+const corridorPylons = [];
+const pylonBodyMat = new THREE.MeshStandardMaterial({ color: 0x0c1933, metalness: 0.82, roughness: 0.25 });
+const pylonStripMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82 });
+const pylonGoldMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.72 });
+for (const zPos of [-30, -22, -14, -6, 2, 9.5]) {
+  for (const side of [-1, 1]) {
+    const pg = new THREE.Group();
+    pg.position.set(side * 15.8, 0, zPos);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 4.8, 0.46), pylonBodyMat);
+    body.position.y = 2.4;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 4.2, 0.5), pylonStripMat);
+    strip.position.set(-side * 0.22, 2.4, 0);
+    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.038, 8, 24), pylonGoldMat);
+    crownRing.rotation.x = Math.PI / 2;
+    crownRing.position.y = 4.95;
+    const baseGlow = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.82, 20),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending })
+    );
+    baseGlow.rotation.x = -Math.PI / 2;
+    baseGlow.position.y = 0.03;
+    pg.add(body, strip, crownRing, baseGlow);
+    arenaDeckGroup.add(pg);
+    corridorPylons.push({ group: pg, crownRing, zPos, side });
+  }
+}
+
+// 远端地平线赛博穹门与柔光星雾光晕（用径向渐变贴图消除矩形硬边）
+const horizonGroup = new THREE.Group();
+horizonGroup.position.set(0, 0, -35.5);
+const auroraCanvas = document.createElement("canvas");
+auroraCanvas.width = 512;
+auroraCanvas.height = 256;
+const aCtx = auroraCanvas.getContext("2d");
+const aGrad = aCtx.createRadialGradient(256, 238, 16, 256, 238, 250);
+aGrad.addColorStop(0.0, "rgba(56, 189, 248, 0.55)");
+aGrad.addColorStop(0.38, "rgba(99, 102, 241, 0.30)");
+aGrad.addColorStop(0.72, "rgba(30, 58, 138, 0.10)");
+aGrad.addColorStop(1.0, "rgba(3, 7, 20, 0.0)");
+aCtx.fillStyle = aGrad;
+aCtx.fillRect(0, 0, 512, 256);
+const auroraTex = new THREE.CanvasTexture(auroraCanvas);
+auroraTex.colorSpace = THREE.SRGBColorSpace;
+
+const horizonGlow = new THREE.Mesh(
+  new THREE.PlaneGeometry(54, 20),
+  new THREE.MeshBasicMaterial({
+    map: auroraTex,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+);
+horizonGlow.position.y = 8.5;
+const horizonArchOuter = new THREE.Mesh(
+  new THREE.TorusGeometry(15.5, 0.08, 10, 80, Math.PI),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending })
+);
+const horizonArchInner = new THREE.Mesh(
+  new THREE.TorusGeometry(12.8, 0.055, 8, 72, Math.PI),
+  new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending })
+);
+horizonGroup.add(horizonGlow, horizonArchOuter, horizonArchInner);
+arenaDeckGroup.add(horizonGroup);
+
+// 2. 漂浮 3D 深空星空与上升以太微尘
+const starCount = 620;
+const starPos = new Float32Array(starCount * 3);
+for (let i = 0; i < starCount; i++) {
+  starPos[i * 3] = (Math.random() - 0.5) * 76;
+  starPos[i * 3 + 1] = 0.6 + Math.random() * 26;
+  starPos[i * 3 + 2] = -46 + Math.random() * 58;
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+const starPoints = new THREE.Points(
+  starGeo,
+  new THREE.PointsMaterial({ color: 0x67e8f9, size: 0.13, transparent: true, opacity: 0.68 })
+);
+scene.add(starPoints);
+
+// 3. 前景 3D Fairy 防线核心（坐落中下前景，平铺法阵 + 双层立体机械环 + 水晶核心 + 六棱能量护盾）
+const fairyCoreGroup = new THREE.Group();
+fairyCoreGroup.position.copy(CORE_POS);
+scene.add(fairyCoreGroup);
+
+const runePlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(6.8, 6.8),
+  new THREE.MeshBasicMaterial({ map: coreRuneTex, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+runePlane.rotation.x = -Math.PI / 2;
+runePlane.position.y = -CORE_POS.y + 0.05;
+fairyCoreGroup.add(runePlane);
+
+const coreFloorHalo = new THREE.Mesh(
+  new THREE.TorusGeometry(3.45, 0.045, 10, 64),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending })
+);
+coreFloorHalo.rotation.x = Math.PI / 2;
+coreFloorHalo.position.y = -CORE_POS.y + 0.07;
+fairyCoreGroup.add(coreFloorHalo);
+
+const outerGear = new THREE.Mesh(
+  new THREE.TorusGeometry(1.72, 0.065, 12, 64),
+  new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x22d3ee, emissiveIntensity: 1.55, metalness: 0.82, roughness: 0.18 })
+);
+outerGear.position.y = 0.35;
+fairyCoreGroup.add(outerGear);
+
+const innerGear = new THREE.Mesh(
+  new THREE.TorusGeometry(1.18, 0.055, 10, 48),
+  new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xfacc15, emissiveIntensity: 1.45, metalness: 0.72, roughness: 0.2 })
+);
+innerGear.position.y = 0.35;
+fairyCoreGroup.add(innerGear);
+
+const coreOrb = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(0.72, 2),
+  new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 2.1, roughness: 0.08 })
+);
+coreOrb.position.y = 0.35;
+fairyCoreGroup.add(coreOrb);
+
+const shieldDome = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(2.55, 1),
+  new THREE.MeshBasicMaterial({ color: 0x34d399, wireframe: true, transparent: true, opacity: 0.0 })
+);
+shieldDome.position.y = 0.3;
+fairyCoreGroup.add(shieldDome);
+
+// 4. 3D 剑指光标球体（默认隐藏，仅开启「全屏画符」或捏指裂隙时现身）
+const cursorMesh = new THREE.Mesh(
+  new THREE.OctahedronGeometry(0.32, 0),
+  new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
+);
+cursorMesh.visible = false;
+scene.add(cursorMesh);
+
+const cursorRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.48, 0.62, 32),
+  new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+);
+cursorRing.rotation.x = -Math.PI / 2;
+cursorRing.visible = false;
+scene.add(cursorRing);
+
+// 5. 全屏 3D 动态空间裂隙平面（紧贴相机前方，自定义 GLSL 撕裂特效）
+const riftUniforms = {
+  uTime: { value: 0 },
+  uOpen: { value: 0 },
+  uCharge: { value: 0 },
+  uP0: { value: new THREE.Vector2(0.18, 0.5) },
+  uP1: { value: new THREE.Vector2(0.82, 0.5) },
+  uAspect: { value: window.innerWidth / window.innerHeight },
+};
+const riftMat = new THREE.ShaderMaterial({
+  vertexShader: RIFT_VERT,
+  fragmentShader: RIFT_FRAG,
+  uniforms: riftUniforms,
+  transparent: true,
+  depthTest: false,
+  depthWrite: false,
+  blending: THREE.NormalBlending,
+});
+const riftPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), riftMat);
+riftPlane.frustumCulled = false;
+riftPlane.renderOrder = 999;
+scene.add(riftPlane);
+
+// 3D 动态容器
+const enemiesGroup = new THREE.Group();
+const vfxGroup = new THREE.Group();
+scene.add(enemiesGroup);
+scene.add(vfxGroup);
+
+// 6. 蓝方 Fairy 3D 引力聚怪黑洞模型（协同做球）
+const gravityWellGroup = new THREE.Group();
+gravityWellGroup.visible = false;
+const gwCore = new THREE.Mesh(
+  new THREE.SphereGeometry(0.65, 20, 20),
+  new THREE.MeshBasicMaterial({ color: 0x090218 })
+);
+const gwRing1 = new THREE.Mesh(
+  new THREE.TorusGeometry(1.45, 0.06, 10, 48),
+  new THREE.MeshBasicMaterial({ color: 0xe879f9 })
+);
+const gwRing2 = new THREE.Mesh(
+  new THREE.TorusGeometry(2.35, 0.04, 10, 48),
+  new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.8 })
+);
+gravityWellGroup.add(gwCore, gwRing1, gwRing2);
+scene.add(gravityWellGroup);
+
+// 7. YouKai Boss 专属「算力虹吸黑洞」3D 实体模型（血红吸积盘 + 暗黑奇点 + 反向能量抽离丝束）
+const youkaiSiphonGroup = new THREE.Group();
+youkaiSiphonGroup.visible = false;
+const siphonSingularity = new THREE.Mesh(
+  new THREE.SphereGeometry(0.95, 24, 24),
+  new THREE.MeshBasicMaterial({ color: 0x09000c })
+);
+const siphonRing1 = new THREE.Mesh(
+  new THREE.TorusGeometry(2.15, 0.095, 12, 56),
+  new THREE.MeshBasicMaterial({ color: 0xff2a6d })
+);
+const siphonRing2 = new THREE.Mesh(
+  new THREE.TorusGeometry(3.15, 0.06, 10, 56),
+  new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.85 })
+);
+const siphonHalo = new THREE.Mesh(
+  new THREE.RingGeometry(1.1, 3.6, 48),
+  new THREE.MeshBasicMaterial({ color: 0x9f1239, side: THREE.DoubleSide, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+youkaiSiphonGroup.add(siphonSingularity, siphonRing1, siphonRing2, siphonHalo);
+scene.add(youkaiSiphonGroup);
+
+// Raycaster: 屏幕像素 (sx, sy) -> 3D 纵深地面 y=0 坐标
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const tmpNdc = new THREE.Vector2();
+function screenToWorld(sx, sy) {
+  tmpNdc.x = (sx / window.innerWidth) * 2 - 1;
+  tmpNdc.y = -(sy / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(tmpNdc, camera);
+  const hit = new THREE.Vector3();
+  const ok = raycaster.ray.intersectPlane(groundPlane, hit);
+  if (!ok || hit.z > 13 || hit.z < -42) {
+    hit.set(THREE.MathUtils.clamp(tmpNdc.x * 13, -14, 14), 0.9, -12);
+  } else {
+    hit.x = THREE.MathUtils.clamp(hit.x, -16, 16);
+    hit.z = THREE.MathUtils.clamp(hit.z, -34, 11);
+    hit.y = 0.9;
+  }
+  return hit;
+}
+
+function worldToScreen(vec3) {
+  const v = vec3.clone().project(camera);
+  return {
+    x: (v.x * 0.5 + 0.5) * window.innerWidth,
+    y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+  };
+}
+
+// ==================== 2D 叠加画布（极速无延迟发光符文笔迹与漂浮字） ====================
+const oCtx = ui.overlay.getContext("2d");
+function resizeAll() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+  ui.overlay.width = w;
+  ui.overlay.height = h;
+  riftUniforms.uAspect.value = w / h;
+}
+window.addEventListener("resize", resizeAll);
+resizeAll();
+
+// ==================== 游戏核心状态 ====================
+const audio = new ArcaneAudio();
+
+const game = {
+  state: "title", // title | playing | gameover
+  hp: 100,
+  maxHp: 100,
+  shield: 0,
+  mp: 100,
+  maxMp: 100,
+  sp: 0,
+  maxSp: 100,
+  score: 0,
+  combo: 0,
+  maxCombo: 0,
+  comboUntil: 0,
+  wave: 1,
+  waveKills: 0,
+  waveNeed: 10,
+  waveSpawned: 0,
+  waveBossSpawned: false,
+  nextSpawnAt: 0,
+  totalKills: 0,
+  spellsCast: 0,
+  riftsUsed: 0,
+
+  enemies: [],
+  particles3d: [],
+  vfx3d: [],
+  floatTexts: [],
+  shake: 0,
+  hitstop: 0,
+  bannerUntil: 0,
+
+  // 空间裂隙爆发动画状态（支持单道 & 人机协同 X 型双子交叉裂隙）
+  riftAnim: {
+    active: false,
+    t: 0,
+    dur: 1.75,
+    p0: { x: 0.08, y: 0.34 },
+    p1: { x: 0.92, y: 0.66 },
+    s0: { x: 80, y: 360 },
+    s1: { x: 1180, y: 260 },
+    jagsTop: [],
+    jagsBot: [],
+    stars: [],
+    branches: [],
+    shards: [],
+  },
+  riftSecondary: null,
+
+  // 蓝方引力聚怪做球 + 仅 YouKai Boss 战开启的 QTE 协同线与核心充能
+  gravityWell: { active: false, qteEnabled: false, pos3D: new THREE.Vector3(), until: 0, p0Scr: null, p1Scr: null, hoverCharge: 0 },
+  slashFx: [],
+  lightningFx2D: [],
+
+  // Boss 加密绝对护盾（必须靠蓝方破译 + 人类按顺序画符破盾）
+  bossShield: { active: false, decrypted: false, decryptAt: 0, seq: ["V", "W"], step: 0, brokenUntil: 0 },
+
+  // 红方敌军导演状态（保守累计上限锁死）
+  director: {
+    busy: false,
+    roster: ["tank", "insulator", "splitter", "tank", "insulator", "splitter", "glitch", "glitch"],
+    hpMult: 1.0,
+    speedMult: 1.0,
+    dmgMult: 1.0,
+    affix: "none",
+    duelUntil: 0,
+  },
+
+  // 蓝方受限技能锻造状态（整局上限 3 次、单技能最多 1 次）
+  upgradesUsed: 0,
+  forgedSkills: [],
+  forgedMods: {},
+  mpPauseUntil: 0,
+  pendingWavePlan: null,
+
+  // 每波遥测统计 + 连续速通与连败追踪（连败静默存 localStorage，不在界面展示怜悯）
+  telemetry: { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: 100, waveStartAt: 0, riftsThisWave: 0 },
+  fastClearStreak: 0,
+  lossStreak: Number(localStorage.getItem("fairy3d_loss_streak") || "0") || 0,
+  controlMode: "gesture", // "gesture" (纯手势) | "mouse" (纯鼠标)
+
+  // AI Agent 与可选语音状态
+  agentBusy: false,
+  nextAgentTickAt: 0,
+  voiceEnabled: false,
+  voiceRec: null,
+  ttsReady: { fairy: false, youkai: false },
+  youkaiTriggered: false,
+  isFinalBossFight: false,
+
+  // 光标与手势追踪
+  cursor: { x: window.innerWidth * 0.65, y: window.innerHeight * 0.5, prevX: 0, prevY: 0, speed: 0 },
+  trail: [],         // 剑指发光短尾迹
+  drawStroke: [],    // 当前正在画的符文轨迹
+  drawLastMoveAt: 0,
+  sealLastSeenAt: 0,
+  isDrawing: false,
+  liveGlyph: null,
+  lastCastAt: 0,
+
+  // 捏指平移大招状态
+  pinchActive: false,
+  pinchLastSeenAt: 0,
+  pinchStart: null,
+  pinchCur: null,
+  pinchFiredThisHold: false,
+
+  // 鼠标控制与画符显示模式状态
+  mouseLeftDown: false,
+  mouseRightDown: false,
+  camActive: false,
+  handState: HAND_STATE.NONE,
+  leftHandMode: localStorage.getItem("fairy3d_left_hand") === "1",
+  fullscreenDraw: true,  // 默认开启全屏画符叠加（可随时切换回仅右上 AIR CANVAS 模式）
+  showCamFeed: false,    // 默认关闭实拍摄像头底图，仅显示 21 点赛博手骨
+  lastHandLms: null,
+  drawOrigin: null,
+  airCastFx: { active: false, glyph: null, color: "#67e8f9", t: 0, dur: 0.72 },
+  lastNormalAttackAt: 0,
+  fiveHold: 0,
+  fiveCooldownUntil: 0,
+  prevHandState: HAND_STATE.NONE,
+  youkaiLowHpVoiced: false,
+  cinematicToken: 0,
+  pausedPrevState: null,
+  omen: null,
+  bossDeath: null,
+  lockedSkills: {},      // { V|Z|W|O: unlockAtSec } YouKai 黑入封锁的技能
+  youkaiSkill: {
+    nextAt: 0,
+    telegraph: null,
+    cycleIdx: 0,
+    siphon: { active: false, startAt: 0, until: 0, hits: 0 },
+  },
+};
+
+// ==================== 双 BGM 互斥循环播放器（普通关卡 vs YouKai Boss 战，绝不混播） ====================
+const BGM_TRACKS = {
+  normal: "./assets/music/bgm_normal.mp3",
+  boss: "./assets/music/bgm_youkai_boss.mp3",
+};
+
+class BgmManager {
+  constructor() {
+    this.enabled = localStorage.getItem("fairy3d_bgm_enabled") !== "0";
+    const savedVol = Number(localStorage.getItem("fairy3d_bgm_vol"));
+    this.baseVolume = Number.isFinite(savedVol) ? Math.min(1, Math.max(0, savedVol)) : 0.24;
+    this.ducked = false;
+    this.currentKey = null;
+    this.audio = null;
+    this.opToken = 0;
+    this.rafId = 0;
+  }
+
+  _targetVol() {
+    if (!this.enabled) return 0;
+    return this.baseVolume * (this.ducked ? 0.25 : 1.0);
+  }
+
+  _cancelFade() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  _stopAudioImmediate() {
+    this._cancelFade();
+    if (this.audio) {
+      try {
+        this.audio.pause();
+        this.audio.currentTime = 0;
+        this.audio.src = "";
+      } catch (_) {}
+      this.audio = null;
+    }
+  }
+
+  _rampTo(targetVol, durationMs, onDone = null) {
+    this._cancelFade();
+    const a = this.audio;
+    if (!a) {
+      if (onDone) onDone();
+      return;
+    }
+    const token = this.opToken;
+    const startVol = a.volume;
+    const dur = Math.max(16, durationMs);
+    const t0 = performance.now();
+    const step = (now) => {
+      if (token !== this.opToken || this.audio !== a) return;
+      const u = Math.min(1, (now - t0) / dur);
+      a.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * u));
+      if (u < 1) {
+        this.rafId = requestAnimationFrame(step);
+      } else {
+        this.rafId = 0;
+        if (onDone) onDone();
+      }
+    };
+    this.rafId = requestAnimationFrame(step);
+  }
+
+  play(trackKey, { ducked = false, fadeMs = 600 } = {}) {
+    if (!BGM_TRACKS[trackKey]) return;
+    this.ducked = Boolean(ducked);
+    if (!this.enabled) {
+      this.currentKey = trackKey;
+      this.opToken += 1;
+      this._stopAudioImmediate();
+      return;
+    }
+    if (this.currentKey === trackKey && this.audio) {
+      if (this.audio.paused) {
+        this.audio.play().catch(() => {});
+      }
+      this.opToken += 1;
+      this._rampTo(this._targetVol(), fadeMs);
+      return;
+    }
+    // 严格互斥：立即终止旧曲并重置进度，绝不与新曲混播
+    this.opToken += 1;
+    this._stopAudioImmediate();
+    this.currentKey = trackKey;
+    try {
+      const a = new Audio(BGM_TRACKS[trackKey]);
+      a.loop = true;
+      a.volume = 0;
+      this.audio = a;
+      a.play().catch(() => {});
+      this._rampTo(this._targetVol(), fadeMs);
+    } catch (_) {}
+  }
+
+  setDucked(ducked, fadeMs = 450) {
+    this.ducked = Boolean(ducked);
+    if (!this.audio || !this.enabled) return;
+    this.opToken += 1;
+    this._rampTo(this._targetVol(), fadeMs);
+  }
+
+  fadeOutStop(fadeMs = 900) {
+    this.opToken += 1;
+    this.currentKey = null;
+    if (!this.audio) return;
+    this._rampTo(0, fadeMs, () => this._stopAudioImmediate());
+  }
+
+  setEnabled(on) {
+    this.enabled = Boolean(on);
+    try { localStorage.setItem("fairy3d_bgm_enabled", this.enabled ? "1" : "0"); } catch (_) {}
+    if (!this.enabled) {
+      this.opToken += 1;
+      this._stopAudioImmediate();
+    } else {
+      const key = this.currentKey || (game.isFinalBossFight ? "boss" : "normal");
+      if (game.state === "playing" || game.state === "dialogue" || game.state === "forging") {
+        this.play(key, { ducked: game.state === "dialogue", fadeMs: 450 });
+      }
+    }
+  }
+
+  setVolume(vol01) {
+    this.baseVolume = Math.min(1, Math.max(0, Number(vol01) || 0));
+    try { localStorage.setItem("fairy3d_bgm_vol", String(this.baseVolume)); } catch (_) {}
+    if (this.audio && this.enabled) {
+      this.opToken += 1;
+      this._cancelFade();
+      this.audio.volume = this._targetVol();
+    }
+  }
+}
+
+const bgm = new BgmManager();
+
+function hasYoukaiBoss() {
+  return game.enemies.some((e) => e.kind === "boss" && e.hp > 0);
+}
+
+let currentBattleVoiceAudio = null;
+function stopBattleVoice() {
+  if (currentBattleVoiceAudio) {
+    try {
+      currentBattleVoiceAudio.pause();
+      currentBattleVoiceAudio.currentTime = 0;
+      currentBattleVoiceAudio.src = "";
+    } catch (_) {}
+    currentBattleVoiceAudio = null;
+  }
+}
+
+function playBattleVoice(filename) {
+  if (!audio.enabled || game.state !== "playing" || !filename) return;
+  stopBattleVoice();
+  try {
+    const a = new Audio(`./assets/youkai/voices/${filename}`);
+    a.volume = 0.86;
+    currentBattleVoiceAudio = a;
+    a.onended = () => {
+      if (currentBattleVoiceAudio === a) currentBattleVoiceAudio = null;
+    };
+    a.play().catch(() => {});
+  } catch (_) {}
+}
+
+const MAX_WAVES = 6;
+const WAVE_QUOTAS = [0, 8, 9, 9, 10, 11, 6];
+
+function resetGame(startNow = true) {
+  stopAllDialogueAudio();
+  stopBattleVoice();
+  for (const e of game.enemies) enemiesGroup.remove(e.mesh);
+  for (const p of game.particles3d) vfxGroup.remove(p.mesh);
+  for (const v of game.vfx3d) vfxGroup.remove(v.mesh);
+  game.enemies = [];
+  game.particles3d = [];
+  game.vfx3d = [];
+  game.floatTexts = [];
+  game.slashFx = [];
+  game.lightningFx2D = [];
+  game.drawStroke = [];
+  game.trail = [];
+  game.sealLastSeenAt = 0;
+  game.pinchLastSeenAt = 0;
+  game.lastNormalAttackAt = 0;
+  game.fiveHold = 0;
+  game.fiveCooldownUntil = 0;
+  game.prevHandState = HAND_STATE.NONE;
+  game.youkaiLowHpVoiced = false;
+  game.cinematicToken += 1;
+  game.pausedPrevState = null;
+  game.omen = null;
+  game.bossDeath = null;
+  if (ui.cinematicFade) {
+    ui.cinematicFade.style.transition = "none";
+    ui.cinematicFade.style.opacity = "0";
+    ui.cinematicFade.classList.remove("blocking");
+  }
+  if (ui.settingsScreen) ui.settingsScreen.classList.add("hidden");
+  camera.position.copy(BASE_CAM_POS);
+  camera.lookAt(BASE_CAM_LOOK);
+  pylonStripMat.color.setHex(0x38bdf8);
+  game.lockedSkills = {};
+  game.youkaiSkill = {
+    nextAt: 0,
+    telegraph: null,
+    cycleIdx: 0,
+    siphon: { active: false, startAt: 0, until: 0, hits: 0 },
+  };
+  youkaiSiphonGroup.visible = false;
+  if (startNow) {
+    bgm.play("normal", { ducked: false, fadeMs: 500 });
+    setTimeout(() => playBattleVoice("fairy_battle_start.mp3"), 380);
+  } else {
+    bgm.fadeOutStop(300);
+  }
+
+  game.state = startNow ? "playing" : "title";
+  game.hp = 100;
+  game.shield = 0;
+  game.mp = 100;
+  game.sp = 0;
+  game.score = 0;
+  game.combo = 0;
+  game.maxCombo = 0;
+  game.wave = 1;
+  game.waveKills = 0;
+  game.waveNeed = WAVE_QUOTAS[1];
+  game.waveSpawned = 0;
+  game.waveBossSpawned = false;
+  const nowSec = performance.now() * 0.001;
+  game.nextSpawnAt = nowSec + 0.9;
+  game.nextAgentTickAt = nowSec + 5.0;
+  game.totalKills = 0;
+  game.spellsCast = 0;
+  game.riftsUsed = 0;
+  game.shake = 0;
+  game.hitstop = 0;
+  game.riftAnim.active = false;
+  game.riftSecondary = null;
+  riftUniforms.uOpen.value = 0;
+  riftUniforms.uCharge.value = 0;
+
+  // 重置蓝方改装、引力球、Boss 护盾、红方导演与遥测
+  SKILLS = JSON.parse(JSON.stringify(BASE_SKILLS));
+  game.upgradesUsed = 0;
+  game.forgedSkills = [];
+  game.forgedMods = {};
+  game.mpPauseUntil = 0;
+  game.pendingWavePlan = null;
+  for (const id of ["card-V", "card-Z", "card-W", "card-O", "card-ULT"]) {
+    const el = $(id);
+    if (el) el.classList.remove("forged");
+  }
+  game.gravityWell.active = false;
+  gravityWellGroup.visible = false;
+  game.bossShield = { active: false, decrypted: false, decryptAt: 0, seq: ["V", "W"], step: 0, brokenUntil: 0 };
+  game.director = {
+    busy: false,
+    roster: ["tank", "insulator", "splitter", "tank", "insulator", "splitter", "glitch", "glitch"],
+    hpMult: 1.0,
+    speedMult: 1.0,
+    dmgMult: 1.0,
+    affix: "none",
+    duelUntil: 0,
+  };
+  game.telemetry = { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: 100, waveStartAt: nowSec, riftsThisWave: 0 };
+  game.fastClearStreak = 0;
+  refreshSkillCostUI();
+
+  ui.titleScreen.classList.toggle("hidden", startNow);
+  ui.forgeScreen.classList.add("hidden");
+  ui.duelBanner.classList.add("hidden");
+  ui.goScreen.classList.add("hidden");
+  if (ui.zzzDialogue) ui.zzzDialogue.classList.add("hidden");
+  if (ui.endingScreen) ui.endingScreen.classList.add("hidden");
+  if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.add("hidden");
+  game.youkaiTriggered = false;
+  game.isFinalBossFight = false;
+  showBanner(`WAVE 1 · ${getModeBal().label}模式`, "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾 · 第 6 波决战 YouKai", 2.0);
+}
+
+function showBanner(title, sub, dur = 2.1) {
+  ui.spellTitle.textContent = title;
+  ui.spellSub.textContent = sub;
+  ui.spellBanner.classList.remove("hidden");
+  game.bannerUntil = performance.now() * 0.001 + dur;
+}
+
+function flashCard(id) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 480);
+}
+
+function addFloatText(sx, sy, text, color = "#67e8f9", size = 18) {
+  game.floatTexts.push({ x: sx, y: sy, text, color, size, life: 0.9, maxLife: 0.9 });
+}
+
+// ==================== 3D 敌人与粒子工厂 ====================
+const particleGeo = new THREE.OctahedronGeometry(0.12, 0);
+function spawnParticles3D(pos, colorHex, count = 18, speed = 8.5, scale = 1.0) {
+  for (let i = 0; i < count; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1.0 });
+    const m = new THREE.Mesh(particleGeo, mat);
+    m.position.copy(pos);
+    m.scale.setScalar(scale * (0.5 + Math.random() * 0.9));
+    const theta = Math.random() * Math.PI * 2;
+    const spd = speed * (0.35 + Math.random() * 0.85);
+    const vel = new THREE.Vector3(Math.cos(theta) * spd, Math.sin(theta) * spd, (Math.random() - 0.25) * 4.5);
+    vfxGroup.add(m);
+    game.particles3d.push({ mesh: m, vel, life: 0.35 + Math.random() * 0.45, maxLife: 0.8 });
+  }
+}
+
+function spawnGroundSparks3D(pos, count = 7) {
+  const palette = [0xff4500, 0xfb923c, 0xfde047, 0xf43f5e];
+  for (let i = 0; i < count; i++) {
+    const col = palette[Math.floor(Math.random() * palette.length)];
+    const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1.0 });
+    const m = new THREE.Mesh(particleGeo, mat);
+    m.position.set(
+      pos.x + (Math.random() - 0.5) * 2.8,
+      Math.max(0.14, pos.y + (Math.random() - 0.3) * 0.7),
+      pos.z + (Math.random() - 0.5) * 1.9
+    );
+    m.scale.setScalar(0.45 + Math.random() * 0.75);
+    const ang = Math.random() * Math.PI * 2;
+    const hSpd = 1.6 + Math.random() * 4.8;
+    const vel = new THREE.Vector3(Math.cos(ang) * hSpd, 2.2 + Math.random() * 4.2, Math.sin(ang) * hSpd);
+    vfxGroup.add(m);
+    game.particles3d.push({
+      mesh: m,
+      vel,
+      gravity: 13.5,
+      floorY: 0.08,
+      life: 0.45 + Math.random() * 0.55,
+      maxLife: 1.0,
+    });
+  }
+}
+
+function runBlackFadeTransition(fadeOutMs, holdMs, fadeInMs, onDark) {
+  const fadeEl = ui.cinematicFade;
+  const tok = game.cinematicToken;
+  if (!fadeEl) {
+    if (typeof onDark === "function") onDark();
+    return;
+  }
+  fadeEl.classList.add("blocking");
+  fadeEl.style.transition = `opacity ${fadeOutMs}ms ease-in-out`;
+  void fadeEl.offsetWidth;
+  fadeEl.style.opacity = "1";
+  setTimeout(() => {
+    if (tok !== game.cinematicToken) return;
+    if (typeof onDark === "function") {
+      try { onDark(); } catch (_) {}
+    }
+    setTimeout(() => {
+      if (tok !== game.cinematicToken) return;
+      fadeEl.style.transition = `opacity ${fadeInMs}ms ease-in-out`;
+      fadeEl.style.opacity = "0";
+      setTimeout(() => {
+        if (tok !== game.cinematicToken) return;
+        fadeEl.classList.remove("blocking");
+      }, fadeInMs + 40);
+    }, holdMs);
+  }, fadeOutMs + 20);
+}
+
+function spawnShockRing3D(pos, colorHex, maxScale = 7.0, dur = 0.48) {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.88, 0.97, 64),
+    new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(pos.x, 0.08, pos.z);
+  vfxGroup.add(mesh);
+  game.vfx3d.push({ kind: "ring", mesh, life: dur, maxLife: dur, maxScale });
+}
+
+function spawnBeam3D(p0, p1, colorHex = 0x38bdf8, radius = 0.16, dur = 0.34) {
+  const dir = new THREE.Vector3().subVectors(p1, p0);
+  const len = Math.max(0.1, dir.length());
+  const geo = new THREE.CylinderGeometry(radius * 0.45, radius, len, 10, 1, true);
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(p0).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  vfxGroup.add(mesh);
+  game.vfx3d.push({ kind: "beam", mesh, life: dur, maxLife: dur });
+}
+
+function spawnLightning3D(p0, p1, colorHex = 0xfef08a, dur = 0.38, thickness = 0.085) {
+  // 真实 3D 粗体等离子雷柱（替代 Windows WebGL 仅 1px 的细线）+ 同步 2D 分叉高压电弧
+  const grp = new THREE.Group();
+  const segs = 7;
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const jitter = i === 0 || i === segs ? 0 : 0.85;
+    pts.push(new THREE.Vector3(
+      THREE.MathUtils.lerp(p0.x, p1.x, u) + (Math.random() - 0.5) * jitter,
+      THREE.MathUtils.lerp(p0.y, p1.y, u) + (Math.random() - 0.5) * jitter * 0.75 + Math.sin(u * Math.PI) * 0.6,
+      THREE.MathUtils.lerp(p0.z, p1.z, u) + (Math.random() - 0.5) * jitter
+    ));
+  }
+  const up = new THREE.Vector3(0, 1, 0);
+  const boltMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (let i = 0; i < segs; i++) {
+    const d = new THREE.Vector3().subVectors(pts[i + 1], pts[i]);
+    const len = Math.max(0.05, d.length());
+    const segMesh = new THREE.Mesh(new THREE.CylinderGeometry(thickness * 0.7, thickness, len, 6, 1, true), boltMat);
+    segMesh.position.copy(pts[i]).addScaledVector(d, 0.5);
+    segMesh.quaternion.setFromUnitVectors(up, d.normalize());
+    grp.add(segMesh);
+  }
+  vfxGroup.add(grp);
+  game.vfx3d.push({ kind: "group_fade", mesh: grp, mats: [boltMat], life: dur, maxLife: dur });
+  game.lightningFx2D.push({
+    p0: p0.clone(),
+    p1: p1.clone(),
+    color: colorHex === 0x38bdf8 ? "#67e8f9" : (colorHex === 0xff2a6d ? "#ff2a6d" : "#fef08a"),
+    seed: Math.random() * 100,
+    life: dur,
+    maxLife: dur,
+  });
+}
+
+// V 技能具象 3D 冰晶长枪（实体菱形冰矛高速穿刺飞向目标，命中时爆发地面冰刺丛林！）
+function spawnIceLance3D(startPos, targetPos, onImpact = null) {
+  const grp = new THREE.Group();
+  const outerMat = new THREE.MeshStandardMaterial({
+    color: 0xbae6fd,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 1.5,
+    metalness: 0.35,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+  const spear = new THREE.Mesh(new THREE.ConeGeometry(0.46, 3.6, 6), outerMat);
+  const core = new THREE.Mesh(new THREE.ConeGeometry(0.20, 2.7, 5), coreMat);
+  const finRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.44, 0.05, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85 })
+  );
+  finRing.rotation.x = Math.PI / 2;
+  finRing.position.y = -1.1;
+  grp.add(spear, core, finRing);
+
+  const dir = new THREE.Vector3().subVectors(targetPos, startPos).normalize();
+  grp.position.copy(startPos);
+  grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  vfxGroup.add(grp);
+  game.vfx3d.push({
+    kind: "projectile",
+    mesh: grp,
+    start: startPos.clone(),
+    end: targetPos.clone(),
+    trailColor: 0x67e8f9,
+    life: 0.24,
+    maxLife: 0.24,
+    onImpact,
+  });
+}
+
+function spawnIceSpikes3D(centerPos, radius = 5.5) {
+  const grp = new THREE.Group();
+  grp.position.set(centerPos.x, 0.02, centerPos.z);
+  const mats = [];
+  const spikeMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    emissive: 0x0284c7,
+    emissiveIntensity: 1.35,
+    metalness: 0.25,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.9,
+  });
+  mats.push(spikeMat);
+  // 中心主冰柱 + 外圈 7 根斜刺冰晶丛
+  const mainSpike = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.4, 6), spikeMat);
+  mainSpike.position.y = 2.0;
+  grp.add(mainSpike);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + Math.random() * 0.25;
+    const dist = 1.4 + Math.random() * Math.min(3.6, radius * 0.45);
+    const h = 2.0 + Math.random() * 2.1;
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.36 + Math.random() * 0.24, h, 5), spikeMat);
+    sp.position.set(Math.cos(a) * dist, h * 0.44, Math.sin(a) * dist);
+    sp.rotation.z = -Math.cos(a) * 0.34;
+    sp.rotation.x = Math.sin(a) * 0.34;
+    grp.add(sp);
+  }
+  // 地面冰霜六边形法印
+  const hexFrost = new THREE.Mesh(
+    new THREE.RingGeometry(radius * 0.45, radius * 0.56, 6),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, side: THREE.DoubleSide, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  hexFrost.rotation.x = -Math.PI / 2;
+  hexFrost.position.y = 0.08;
+  mats.push(hexFrost.material);
+  grp.add(hexFrost);
+
+  vfxGroup.add(grp);
+  game.vfx3d.push({ kind: "ice_cluster", mesh: grp, mats, life: 1.25, maxLife: 1.25 });
+}
+
+// Z 技能具象 3D 巨型烈焰火球（高耗高伤单发火球精准陨落 -> 炸出熔岩焦坑与半球火浪冲击波！）
+function spawnMeteor3D(targetPos, blastRadius = 4.6, scaleMult = 1.38) {
+  const skyStart = new THREE.Vector3(targetPos.x + 4.4, 21.0, targetPos.z - 4.0);
+  const groundHit = new THREE.Vector3(targetPos.x, 0.35, targetPos.z);
+
+  const grp = new THREE.Group();
+  grp.scale.setScalar(scaleMult);
+  const rock = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(1.15, 1),
+    new THREE.MeshStandardMaterial({ color: 0x29150b, emissive: 0xea580c, emissiveIntensity: 1.4, roughness: 0.65, metalness: 0.3 })
+  );
+  const magmaCrust = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(1.22, 1),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, wireframe: true, transparent: true, opacity: 0.85 })
+  );
+  const fireShell = new THREE.Mesh(
+    new THREE.SphereGeometry(1.55, 16, 14),
+    new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  const tail = new THREE.Mesh(
+    new THREE.ConeGeometry(1.35, 6.2, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })
+  );
+  tail.position.y = 3.2;
+  grp.add(rock, magmaCrust, fireShell, tail);
+
+  const fallDir = new THREE.Vector3().subVectors(groundHit, skyStart).normalize();
+  grp.position.copy(skyStart);
+  grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), fallDir);
+  vfxGroup.add(grp);
+
+  game.vfx3d.push({
+    kind: "projectile",
+    mesh: grp,
+    start: skyStart,
+    end: groundHit,
+    spin: true,
+    trailColor: 0xfb923c,
+    life: 0.34,
+    maxLife: 0.34,
+    onImpact: () => {
+      // 陨石砸地：熔岩焦坑 + 炽烈半球冲击穹顶 + 双层地面火环 + 飞溅熔岩碎块
+      const craterGrp = new THREE.Group();
+      craterGrp.position.set(groundHit.x, 0.05, groundHit.z);
+      const lavaDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(blastRadius * 0.48, 28),
+        new THREE.MeshBasicMaterial({ color: 0xea580c, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      lavaDisc.rotation.x = -Math.PI / 2;
+      const lavaRim = new THREE.Mesh(
+        new THREE.RingGeometry(blastRadius * 0.44, blastRadius * 0.56, 28),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      lavaRim.rotation.x = -Math.PI / 2;
+      lavaRim.position.y = 0.03;
+      craterGrp.add(lavaDisc, lavaRim);
+      vfxGroup.add(craterGrp);
+      game.vfx3d.push({ kind: "group_fade", mesh: craterGrp, mats: [lavaDisc.material, lavaRim.material], life: 1.45, maxLife: 1.45 });
+
+      const domeMat = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(1.0, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
+      dome.position.set(groundHit.x, 0.05, groundHit.z);
+      vfxGroup.add(dome);
+      game.vfx3d.push({ kind: "ring", mesh: dome, life: 0.44, maxLife: 0.44, maxScale: blastRadius * 0.92 });
+
+      spawnShockRing3D(groundHit, 0xfb923c, blastRadius + 2.2, 0.54);
+      spawnShockRing3D(groundHit, 0xfde047, blastRadius * 0.85, 0.38);
+      spawnParticles3D(groundHit, 0xfb923c, 36, 13.5, 1.35);
+      spawnParticles3D(groundHit, 0xfde047, 18, 10.0, 0.95);
+      game.shake = Math.max(game.shake, 0.88);
+    },
+  });
+}
+
+// O 五指护盾具象 3D 六棱能量壁垒
+function spawnHexBarrier3D() {
+  const grp = new THREE.Group();
+  grp.position.set(CORE_POS.x, 1.6, CORE_POS.z - 2.3);
+  const mats = [];
+  for (let i = -2; i <= 2; i++) {
+    const hex = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 0.92, 6),
+      new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    hex.position.set(i * 1.45, Math.abs(i) === 1 ? 0.55 : 0, Math.abs(i) * 0.38);
+    hex.rotation.y = -i * 0.22;
+    mats.push(hex.material);
+    grp.add(hex);
+  }
+  vfxGroup.add(grp);
+  game.vfx3d.push({ kind: "group_fade", mesh: grp, mats, life: 1.05, maxLife: 1.05 });
+}
+
+function addEnemyGroundAnchor(grp, hoverY, ringColor, ringRadius) {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(ringRadius * 0.78, ringRadius, 32),
+    new THREE.MeshBasicMaterial({
+      color: ringColor,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = -hoverY + 0.05;
+  grp.add(ring);
+
+  const tetherGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, -hoverY + 0.07, 0),
+    new THREE.Vector3(0, -0.35, 0),
+  ]);
+  const tether = new THREE.Line(
+    tetherGeo,
+    new THREE.LineBasicMaterial({ color: ringColor, transparent: true, opacity: 0.28 })
+  );
+  grp.add(tether);
+  return ring;
+}
+
+function spawnEnemy(kind, customPos = null) {
+  const isBossKind = kind === "boss" || kind === "mid_boss";
+  const hoverY = isBossKind ? 4.4 : (kind === "tank" ? 1.9 : (kind === "mini_glitch" ? 1.15 : 1.55));
+  let pos;
+  if (customPos) {
+    pos = customPos.clone();
+    pos.y = hoverY;
+  } else if (isBossKind) {
+    pos = new THREE.Vector3(0, hoverY, -23.5);
+  } else {
+    const laneX = (Math.random() - 0.5) * 21.5;
+    const spawnZ = -23.5 - Math.random() * 5.5;
+    pos = new THREE.Vector3(laneX, hoverY, spawnZ);
+  }
+
+  const grp = new THREE.Group();
+  grp.position.copy(pos);
+  const visualRoot = new THREE.Group();
+  grp.add(visualRoot);
+
+  let uniforms = null;
+  let hp, radius, speed, scoreVal, spGain, dmg;
+  let ringColor = 0x38bdf8;
+  let extra = { armorBroken: false, nextBlinkAt: performance.now() * 0.001 + 3.8, shieldRing: null, isMini: false, hoverY, visualRoot, swaySeed: Math.random() * 6.28 };
+
+  const hm = game.director.hpMult || 1.0;
+  const sm = (game.director.speedMult || 1.0) * 1.32;
+  const dm = game.director.dmgMult || 1.0;
+
+  if (kind === "mid_boss") {
+    // 第 3 轮中段首领：最初的经典 OVERLORD 机械领主 Boss（enemy_boss.png）
+    hp = Math.round((340 + game.wave * 40) * hm);
+    radius = 2.45;
+    speed = 0.78 * sm;
+    scoreVal = 1200;
+    spGain = 30;
+    dmg = Math.round(18 * dm);
+    ringColor = 0xf59e0b;
+    uniforms = { uMap: { value: midBossTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.2, 5.2),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    sp.position.z = 0.25;
+    visualRoot.add(sp);
+
+    const yOuterGear = new THREE.Mesh(
+      new THREE.TorusGeometry(2.75, 0.08, 12, 64),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xea580c, emissiveIntensity: 1.5, metalness: 0.85, roughness: 0.2 })
+    );
+    yOuterGear.position.z = 0.18;
+    visualRoot.add(yOuterGear);
+
+    const yInnerGear = new THREE.Mesh(
+      new THREE.TorusGeometry(2.05, 0.055, 10, 48),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 1.35, metalness: 0.75, roughness: 0.25 })
+    );
+    yInnerGear.position.z = 0.34;
+    visualRoot.add(yInnerGear);
+    extra.yOuterGear = yOuterGear;
+    extra.yInnerGear = yInnerGear;
+
+    const shieldRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.35, 0.085, 10, 48),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9 })
+    );
+    shieldRing.position.z = 0.4;
+    visualRoot.add(shieldRing);
+    extra.shieldRing = shieldRing;
+
+    const pairs = [["V", "W"], ["V", "Z"], ["W", "Z"]];
+    const pick = pairs[Math.floor(Math.random() * pairs.length)];
+    const nowSec = performance.now() * 0.001;
+    game.bossShield = { active: true, decrypted: false, decryptAt: nowSec + 1.6, seq: pick, step: 0, brokenUntil: 0 };
+    showBanner("⚠ 第 3 轮首领 · OVERLORD 领主降临", "击碎加密护盾并击败初始领主，挺进下半场！", 2.6);
+    appendAgentLog(`🔐 第 3 轮初始领主展开加密护盾！Fairy 正在紧急破译…`, "tool");
+    playBattleVoice("fairy_wave3_midboss.mp3");
+  } else if (kind === "boss") {
+    hp = Math.round((860 + game.wave * 75) * hm);
+    radius = 2.65;
+    speed = 0.72 * sm;
+    scoreVal = 2000;
+    spGain = 35;
+    dmg = Math.round(22 * dm);
+    ringColor = 0xff2a6d;
+    uniforms = { uMap: { value: youkaiBossTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 }, uDeadDim: { value: 0 } };
+    const disc = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.2, 5.2),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: YOUKAI_ORB_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    disc.position.z = 0.28;
+    visualRoot.add(disc);
+
+    const yOuterGear = new THREE.Mesh(
+      new THREE.TorusGeometry(2.85, 0.085, 12, 64),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xff2a6d, emissiveIntensity: 1.65, metalness: 0.82, roughness: 0.18 })
+    );
+    yOuterGear.position.z = 0.22;
+    visualRoot.add(yOuterGear);
+
+    const yInnerGear = new THREE.Mesh(
+      new THREE.TorusGeometry(2.15, 0.06, 10, 48),
+      new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xd946ef, emissiveIntensity: 1.45, metalness: 0.72, roughness: 0.2 })
+    );
+    yInnerGear.position.z = 0.36;
+    visualRoot.add(yInnerGear);
+
+    const crownGroup = new THREE.Group();
+    crownGroup.position.z = 0.3;
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0xff2e7a, emissive: 0xe11d48, emissiveIntensity: 1.45, metalness: 0.65, roughness: 0.2 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.88, 4), bladeMat);
+      blade.position.set(Math.cos(a) * 3.15, Math.sin(a) * 3.15, 0);
+      blade.rotation.z = a - Math.PI / 2;
+      crownGroup.add(blade);
+    }
+    visualRoot.add(crownGroup);
+    extra.yOuterGear = yOuterGear;
+    extra.yInnerGear = yInnerGear;
+    extra.crownGroup = crownGroup;
+
+    const shieldRing = new THREE.Mesh(
+      new THREE.TorusGeometry(3.6, 0.095, 10, 48),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 })
+    );
+    shieldRing.position.z = 0.42;
+    visualRoot.add(shieldRing);
+    extra.shieldRing = shieldRing;
+
+    const pairs = [["V", "W"], ["V", "Z"], ["W", "Z"], ["Z", "V"]];
+    const pick = pairs[Math.floor(Math.random() * pairs.length)];
+    const nowSec = performance.now() * 0.001;
+    game.bossShield = { active: true, decrypted: false, decryptAt: nowSec + 1.8, seq: pick, step: 0, brokenUntil: 0 };
+    appendAgentLog(`🔐 YouKai 展开加密绝对护盾（减伤 85%）！Fairy 正在紧急破译…`, "tool");
+  } else if (kind === "tank") {
+    hp = Math.round((74 + game.wave * 10) * hm);
+    radius = 1.45;
+    speed = (1.02 + game.wave * 0.04) * sm;
+    scoreVal = 240;
+    spGain = 17;
+    dmg = Math.round(12 * dm);
+    ringColor = 0xfb923c;
+    uniforms = { uMap: { value: tankTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.65, 3.65),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    visualRoot.add(sp);
+  } else if (kind === "insulator") {
+    hp = Math.round((56 + game.wave * 8) * hm);
+    radius = 1.3;
+    speed = (1.32 + game.wave * 0.05) * sm;
+    scoreVal = 220;
+    spGain = 15;
+    dmg = Math.round(10 * dm);
+    ringColor = 0x818cf8;
+    uniforms = { uMap: { value: insulatorTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.25, 3.25),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    const shell = new THREE.Mesh(
+      new THREE.TorusGeometry(1.45, 0.06, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0x818cf8 })
+    );
+    shell.position.z = 0.14;
+    visualRoot.add(sp, shell);
+    extra.shieldRing = shell;
+  } else if (kind === "phase") {
+    hp = Math.round((34 + game.wave * 5) * hm);
+    radius = 1.18;
+    speed = (1.72 + game.wave * 0.06) * sm;
+    scoreVal = 210;
+    spGain = 14;
+    dmg = Math.round(9 * dm);
+    ringColor = 0xc084fc;
+    uniforms = { uMap: { value: phaseTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.95, 2.95),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: ALPHA_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    visualRoot.add(sp);
+  } else if (kind === "disruptor") {
+    hp = 18;
+    radius = 1.18;
+    speed = 0.88 * sm;
+    scoreVal = 260;
+    spGain = 16;
+    dmg = Math.round(8 * dm);
+    ringColor = 0xe879f9;
+    uniforms = { uMap: { value: disruptorTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.85, 2.85),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: ALPHA_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    visualRoot.add(sp);
+  } else if (kind === "splitter") {
+    hp = Math.round((46 + game.wave * 6) * hm);
+    radius = 1.25;
+    speed = (1.38 + game.wave * 0.05) * sm;
+    scoreVal = 230;
+    spGain = 13;
+    dmg = Math.round(10 * dm);
+    ringColor = 0xf59e0b;
+    uniforms = { uMap: { value: splitterTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.35, 3.35),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    visualRoot.add(sp);
+  } else if (kind === "mini_glitch") {
+    hp = 10;
+    radius = 0.78;
+    speed = 2.05 * sm;
+    scoreVal = 60;
+    spGain = 5;
+    dmg = 5;
+    ringColor = 0xf43f5e;
+    extra.isMini = true;
+    uniforms = { uMap: { value: glitchTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.75, 1.75),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    visualRoot.add(sp);
+  } else {
+    hp = Math.round((22 + game.wave * 3) * hm);
+    radius = 1.0;
+    speed = (1.82 + game.wave * 0.07) * sm;
+    scoreVal = 100;
+    spGain = 10;
+    dmg = Math.round(7 * dm);
+    ringColor = 0xff2a6d;
+    uniforms = { uMap: { value: glitchTex }, uHitFlash: { value: 0 }, uFrozen: { value: 0 } };
+    const sp = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.5, 2.5),
+      new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
+    );
+    visualRoot.add(sp);
+  }
+
+  extra.groundRing = addEnemyGroundAnchor(grp, hoverY, ringColor, (kind === "boss" || kind === "mid_boss") ? 3.2 : radius * 1.05);
+  visualRoot.lookAt(camera.position);
+  enemiesGroup.add(grp);
+  game.enemies.push({
+    kind, mesh: grp, uniforms, hp, maxHp: hp, radius, speed,
+    scoreVal, spGain, dmg, hitFlash: 0, frozenUntil: 0, markedUntil: 0,
+    pushVel: new THREE.Vector3(), ...extra,
+  });
+}
+
+function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null) {
+  const nowSec = performance.now() * 0.001;
+  let mult = nowSec < (e.markedUntil || 0) ? 2.0 : 1.0;
+
+  // Boss 加密绝对护盾：未破盾减伤 85%，破盾眩晕期间 2.0x 易伤（适用于第 3 轮初始领主与第 6 轮 YouKai）
+  if (e.kind === "boss" || e.kind === "mid_boss") {
+    if (game.bossShield.active) {
+      mult *= 0.15;
+      if (Math.random() < 0.35) {
+        const scr = worldToScreen(e.mesh.position);
+        addFloatText(scr.x, scr.y - 44, "加密盾减伤 -85%!", "#fde047", 13);
+      }
+    } else if (nowSec < game.bossShield.brokenUntil) {
+      mult *= 2.0;
+    }
+  }
+
+  // 绝缘甲虫：抗 W 雷暴 -40%，被 V 寒冰击碎后 1.5x 易伤！
+  if (e.kind === "insulator") {
+    if (!e.armorBroken && spellGlyph === "W") {
+      mult *= 0.6;
+      const scr = worldToScreen(e.mesh.position);
+      addFloatText(scr.x, scr.y - 26, "绝缘抗雷 -40%", "#a5b4fc", 13);
+    } else if (e.armorBroken) {
+      mult *= 1.5;
+    }
+  }
+
+  e.hp -= dmg * mult;
+  e.hitFlash = 1.0;
+
+  // 若 YouKai 正在引导「算力虹吸黑洞」，玩家用技能/QTE/裂隙（1 次）或普攻（2 次）命中即可强势打断！
+  if (e.kind === "boss" && game.youkaiSkill.siphon && game.youkaiSkill.siphon.active) {
+    const sip = game.youkaiSkill.siphon;
+    sip.hits += (source === "sword" ? 1 : 2);
+    if (sip.hits >= 2) {
+      sip.active = false;
+      youkaiSiphonGroup.visible = false;
+      e.frozenUntil = Math.max(e.frozenUntil, nowSec + 2.4);
+      game.mp = Math.min(game.maxMp, game.mp + 14);
+      game.sp = Math.min(game.maxSp, game.sp + 8);
+      game.shake = Math.max(game.shake, 0.85);
+      spawnShockRing3D(e.mesh.position, 0x38bdf8, 10.5, 0.55);
+      spawnParticles3D(e.mesh.position, 0x67e8f9, 34, 12.0, 1.15);
+      showBanner("💥 算力虹吸黑洞已打断！", "反哺 +14 MP / +8% SP · YouKai 陷入 2.4s 僵直！", 2.2);
+      appendAgentLog("💥 你成功打断了 YouKai 的【算力虹吸黑洞】，能量已反哺核心！", "tool");
+      playBattleVoice("fairy_siphon_broken.mp3");
+    } else {
+      const scr = worldToScreen(e.mesh.position);
+      addFloatText(scr.x, scr.y - 64, "再打中 1 次打断虹吸!", "#fde047", 15);
+    }
+  }
+  if (pushForce > 0) {
+    const away = new THREE.Vector3(e.mesh.position.x - CORE_POS.x, 0, e.mesh.position.z - CORE_POS.z);
+    if (away.lengthSq() < 0.01) away.set(0, 0, -1);
+    else away.normalize();
+    e.pushVel.addScaledVector(away, pushForce);
+  }
+  if (e.hp <= 0) {
+    const now = performance.now() * 0.001;
+    game.combo = now < game.comboUntil ? game.combo + 1 : 1;
+    game.maxCombo = Math.max(game.maxCombo, game.combo);
+    game.comboUntil = now + 2.8;
+
+    const pts = Math.round(e.scoreVal * (1 + Math.min(2.0, game.combo * 0.08)));
+    game.score += pts;
+    if (!e.isMini) game.waveKills += 1;
+    game.totalKills += 1;
+
+    // 干扰塔在场压制 SP 充能，但击杀干扰塔本身会立刻反哺 +28% SP！
+    const hasJammer = game.enemies.some((x) => x !== e && x.kind === "disruptor" && x.hp > 0);
+    if (source !== "rift") {
+      const jamFactor = hasJammer && e.kind !== "disruptor" ? 0.50 : 1.0;
+      const spAdd = e.spGain * 0.50 * jamFactor * (1 + Math.min(0.20, game.combo * 0.012));
+      const wasFull = game.sp >= game.maxSp;
+      game.sp = Math.min(game.maxSp, game.sp + spAdd);
+      if (!wasFull && game.sp >= game.maxSp) {
+        showBanner("⚡ SP 充能 100%！", "单手捏指平移划过屏幕 · 撕开空间裂隙斩杀全屏！", 2.5);
+      }
+    }
+    if (e.kind === "disruptor") {
+      const scr = worldToScreen(e.mesh.position);
+      addFloatText(scr.x, scr.y - 28, "干扰解除 +SP!", "#f0abfc", 16);
+    }
+    if (source === "sword") {
+      game.mp = Math.min(game.maxMp, game.mp + 1.5);
+    }
+
+    // 裂变晶核被非裂隙手段击杀时，分裂出 2 只极脆迷你子体（裂隙直接彻底蒸发！）
+    if (e.kind === "splitter" && source !== "rift") {
+      const p = e.mesh.position;
+      spawnEnemy("mini_glitch", new THREE.Vector3(p.x - 1.5, 1.15, p.z + 0.7));
+      spawnEnemy("mini_glitch", new THREE.Vector3(p.x + 1.5, 1.15, p.z + 0.7));
+    }
+
+    const col = (e.kind === "boss" || e.kind === "mid_boss") ? 0xfacc15 : (e.kind === "insulator" ? 0x818cf8 : (e.kind === "disruptor" ? 0xe879f9 : 0xff2a6d));
+    spawnParticles3D(e.mesh.position, col, (e.kind === "boss" || e.kind === "mid_boss") ? 55 : 22, (e.kind === "boss" || e.kind === "mid_boss") ? 13 : 9, (e.kind === "boss" || e.kind === "mid_boss") ? 1.5 : 1.0);
+    if (e.kind === "mid_boss") {
+      game.bossShield.active = false;
+      spawnShockRing3D(e.mesh.position, 0xfacc15, 11, 0.65);
+      game.shake = Math.max(game.shake, 1.0);
+      showBanner("💥 OVERLORD 机械领主已击破！", `第 3 轮首领讨伐成功 (+${pts} 分)`, 2.4);
+    } else if (e.kind === "boss") {
+      game.bossShield.active = false;
+      game.lockedSkills = {};
+      game.youkaiSkill.telegraph = null;
+      if (game.youkaiSkill.siphon) game.youkaiSkill.siphon.active = false;
+      youkaiSiphonGroup.visible = false;
+      if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.add("hidden");
+      spawnShockRing3D(e.mesh.position, 0xff2a6d, 11, 0.65);
+      game.shake = Math.max(game.shake, 1.15);
+      if (game.isFinalBossFight) {
+        // 终极 Boss 战败演出：不立刻切走，保留 YouKai 在战场停止移动并坠地、红光暗淡、地面冒火星，再黑屏渐变进结局对话！
+        e.hp = 0;
+        e.hitFlash = 0;
+        e.frozenUntil = 0;
+        for (const other of game.enemies) {
+          if (other !== e) enemiesGroup.remove(other.mesh);
+        }
+        game.enemies = [e];
+        game.state = "boss_dying";
+        game.bossDeath = { boss: e, t: 0, dur: 2.75, nextSparkAt: 0, fadeStarted: false };
+        bgm.fadeOutStop(1500);
+        stopBattleVoice();
+        audio.playBossPowerDown();
+        showBanner("YOUKAI 核心失压崩溃…", `+${pts} 分 · 算力节点正在坠落熄灭`, 2.6);
+        const scrDie = worldToScreen(e.mesh.position);
+        addFloatText(scrDie.x, scrDie.y - 14, `+${pts}`, "#fde047", 24);
+        return false;
+      }
+      showBanner("YOUKAI 核心斩灭！", `+${pts} 分`, 2.2);
+    }
+    const scr = worldToScreen(e.mesh.position);
+    addFloatText(scr.x, scr.y - 12, `+${pts}`, e.kind === "boss" ? "#fde047" : "#67e8f9", e.kind === "boss" ? 24 : 16);
+    if (source !== "rift") audio.playKill();
+    enemiesGroup.remove(e.mesh);
+    return true;
+  }
+  return false;
+}
+
+// ==================== 施放普通蓝条画符技能（V / Z / W / O + 蓝方破盾协同 + 受限锻造词条） ====================
+function castGlyphSpell(glyph, strokePts = []) {
+  if (game.state !== "playing") return;
+  const cfg = SKILLS[glyph];
+  if (!cfg) return;
+  const now = performance.now() * 0.001;
+  if (now - game.lastCastAt < 0.35) return;
+
+  // 检查是否被 YouKai 协议劫持黑入封锁！
+  const lockUntil = game.lockedSkills[glyph] || 0;
+  if (now < lockUntil) {
+    const rem = (lockUntil - now).toFixed(1);
+    showBanner(`⛔ [${glyph === "O" ? "○" : glyph}] 已被 YouKai 黑入封锁！`, `无法施放该技能（剩余 ${rem}s，破盾可提前清除封锁）`, 1.4);
+    addFloatText(window.innerWidth * 0.5, window.innerHeight * 0.45, `🔒 技能被黑入 (${rem}s)`, "#ff2a6d", 18);
+    return;
+  }
+
+  const mpCost = getEffectiveMp(glyph);
+  if (game.mp < mpCost) {
+    showBanner("蓝条不足", `需要 ${mpCost} MP（当前 ${Math.floor(game.mp)}）`, 1.2);
+    return;
+  }
+  game.mp -= mpCost;
+  const hasJammer = game.enemies.some((x) => x.kind === "disruptor" && x.hp > 0);
+  game.sp = Math.min(game.maxSp, game.sp + (hasJammer ? 0.5 : 1.0));
+  game.lastCastAt = now;
+  game.spellsCast += 1;
+  game.telemetry.spellCounts[glyph] = (game.telemetry.spellCounts[glyph] || 0) + 1;
+
+  // 检查 Boss 加密护盾 2 步破译序列（蓝方破译 -> 人类按顺序结印破盾！）
+  if (game.bossShield.active && game.bossShield.decrypted) {
+    const expected = game.bossShield.seq[game.bossShield.step];
+    if (glyph === expected) {
+      game.bossShield.step += 1;
+      if (game.bossShield.step >= game.bossShield.seq.length) {
+        game.bossShield.active = false;
+        game.bossShield.brokenUntil = now + 7.5;
+        game.lockedSkills = {}; // 破盾同时反制清除 YouKai 全部技能黑入封锁！
+        game.sp = Math.min(game.maxSp, game.sp + 10);
+        game.shake = Math.max(game.shake, 1.0);
+        const boss = game.enemies.find((e) => e.kind === "boss" || e.kind === "mid_boss");
+        if (boss) {
+          boss.frozenUntil = Math.max(boss.frozenUntil, now + 6.5);
+          spawnShockRing3D(boss.mesh.position, 0x34d399, 9.0, 0.6);
+          spawnParticles3D(boss.mesh.position, 0xfde047, 40, 12.0, 1.25);
+        }
+        showBanner("💥 Boss 加密护盾已粉碎！", "人机破译成功 · 眩晕 6.5s、清除黑入封锁且 2.0x 易伤（+10% SP）！", 2.8);
+        appendAgentLog("💥 蓝方破译 + 人类结印配合完美！Boss 加密盾已碎裂并清除技能封锁！", "tool");
+        playBattleVoice("fairy_boss_shield_broken.mp3");
+      } else {
+        addFloatText(window.innerWidth / 2, 128, `破盾节点 1/2 已击穿！请画 [${game.bossShield.seq[1]}]`, "#6ee7b7", 18);
+      }
+    }
+  }
+
+  audio.playSpell(glyph);
+  flashCard(`card-${glyph}`);
+  game.airCastFx = { active: true, glyph, color: cfg.color, t: 0, dur: 0.72 };
+
+  // 纵深战场智能索敌（优先锁定 Fairy 弱点标记 -> 引力聚怪中心 -> 最逼近前景核心的威胁）
+  const distToCoreXZ = (p) => Math.hypot(p.x - CORE_POS.x, p.z - CORE_POS.z);
+  const pickSmartCenter = () => {
+    const marked = game.enemies.find((e) => now < (e.markedUntil || 0));
+    if (marked) return marked.mesh.position.clone();
+    if (game.gravityWell.active && now < game.gravityWell.until) return game.gravityWell.pos3D.clone();
+    if (game.enemies.length > 0) {
+      const nearest = [...game.enemies].sort((a, b) => distToCoreXZ(a.mesh.position) - distToCoreXZ(b.mesh.position))[0];
+      return nearest.mesh.position.clone();
+    }
+    return new THREE.Vector3(0, 1.4, -10.5);
+  };
+
+  let center3D = pickSmartCenter();
+  if (game.fullscreenDraw && strokePts && strokePts.length > 0 && game.enemies.length === 0) {
+    let sx = 0, sy = 0;
+    for (const p of strokePts) { sx += p.x; sy += p.y; }
+    center3D = screenToWorld(sx / strokePts.length, sy / strokePts.length);
+  }
+  const fMod = game.forgedMods[glyph] || {};
+  const mBal = getModeBal();
+  const coreOrigin = new THREE.Vector3(CORE_POS.x, CORE_POS.y + 0.4, CORE_POS.z - 0.4);
+
+  const survivors = [];
+  if (glyph === "V") {
+    // 寒冰穿刺：低蓝耗(15) · 低伤害 · 小范围群伤 · 彻底僵直定身 2s（破绝缘甲）
+    const rad = 4.8 * (fMod.radius_mult || 1.0);
+    const dmg = Math.round(24 * mBal.spellMult * (fMod.dmg_mult || 1.0));
+    const push = 1.6 + (fMod.push_bonus || 0);
+    const tgtA = center3D.clone();
+    spawnIceLance3D(coreOrigin, tgtA, () => {
+      spawnIceSpikes3D(tgtA, rad);
+      spawnShockRing3D(tgtA, 0x38bdf8, rad + 0.6, 0.5);
+      spawnParticles3D(tgtA, 0xbae6fd, 26, 9.0, 1.05);
+    });
+    for (const e of game.enemies) {
+      const dXZ = Math.hypot(e.mesh.position.x - center3D.x, e.mesh.position.z - center3D.z);
+      if (dXZ <= rad) {
+        e.frozenUntil = Math.max(e.frozenUntil, now + 2.0);
+        if (e.kind === "insulator" && !e.armorBroken) {
+          e.armorBroken = true;
+          if (e.shieldRing) e.shieldRing.visible = false;
+          const scr = worldToScreen(e.mesh.position);
+          addFloatText(scr.x, scr.y - 30, "碎甲 1.5x!", "#67e8f9", 15);
+        }
+        const scr = worldToScreen(e.mesh.position);
+        addFloatText(scr.x, scr.y - 18, "❄ 僵直 2.0s", "#67e8f9", 13);
+        spawnParticles3D(e.mesh.position, 0x67e8f9, 10, 5.5, 0.8);
+        if (!damageEnemy(e, dmg, "spell", push, "V")) survivors.push(e);
+      } else {
+        survivors.push(e);
+      }
+    }
+    game.enemies = survivors;
+  } else if (glyph === "Z") {
+    // 赤金烈焰火球：高蓝耗(50) · 仅 1 颗巨型火球 · 单次小范围极高爆发伤害
+    game.shake = Math.max(game.shake, 0.82);
+    const rad = 4.6 * (fMod.radius_mult || 1.0);
+    const dmg = Math.round(175 * mBal.spellMult * (fMod.dmg_mult || 1.0));
+    const sorted = [...game.enemies].sort((a, b) => {
+      const am = now < (a.markedUntil || 0) ? 1 : 0;
+      const bm = now < (b.markedUntil || 0) ? 1 : 0;
+      if (am !== bm) return bm - am;
+      const ab = (a.kind === "boss" || a.kind === "mid_boss") ? 1 : 0;
+      const bb = (b.kind === "boss" || b.kind === "mid_boss") ? 1 : 0;
+      if (ab !== bb) return bb - ab;
+      return b.hp - a.hp;
+    });
+    const singleTarget = sorted.length > 0 ? sorted[0].mesh.position.clone() : center3D.clone();
+    spawnMeteor3D(singleTarget, rad, 1.38);
+    for (const e of game.enemies) {
+      if (fMod.mech === "pull_in") {
+        const toPull = new THREE.Vector3(singleTarget.x - e.mesh.position.x, 0, singleTarget.z - e.mesh.position.z);
+        if (toPull.length() < 9.5 && toPull.length() > 0.5) {
+          e.mesh.position.addScaledVector(toPull.normalize(), 2.4);
+        }
+      }
+      const dXZ = Math.hypot(e.mesh.position.x - singleTarget.x, e.mesh.position.z - singleTarget.z);
+      if (dXZ <= rad) {
+        if (!damageEnemy(e, dmg, "spell", 5.2, "Z")) survivors.push(e);
+      } else {
+        survivors.push(e);
+      }
+    }
+    game.enemies = survivors;
+  } else if (glyph === "W") {
+    // 连锁雷暴：中蓝耗(32) · 中等伤害 · 大范围全场覆盖群伤
+    game.shake = Math.max(game.shake, 0.55);
+    const rad = 11.5 * (fMod.radius_mult || 1.0);
+    const dmg = Math.round(62 * mBal.spellMult * (fMod.dmg_mult || 1.0));
+    const stormCenter = center3D.clone();
+    const stormSky = new THREE.Vector3(stormCenter.x, 21.0, stormCenter.z - 1.5);
+    spawnLightning3D(stormSky, stormCenter, 0xfef08a, 0.54, 0.17);
+    spawnLightning3D(stormSky, stormCenter, 0x38bdf8, 0.44, 0.10);
+    spawnShockRing3D(stormCenter, 0xfacc15, rad, 0.52);
+    spawnShockRing3D(stormCenter, 0x38bdf8, rad * 0.72, 0.40);
+
+    const hitSet = new Set();
+    for (const e of game.enemies) {
+      const dXZ = Math.hypot(e.mesh.position.x - stormCenter.x, e.mesh.position.z - stormCenter.z);
+      if (dXZ <= rad) hitSet.add(e);
+    }
+    if (hitSet.size === 0 && game.enemies.length > 0) {
+      const nearest = [...game.enemies].sort((a, b) => distToCoreXZ(a.mesh.position) - distToCoreXZ(b.mesh.position))[0];
+      hitSet.add(nearest);
+    }
+    for (const e of hitSet) {
+      spawnLightning3D(stormCenter, e.mesh.position, 0xfef08a, 0.46, 0.10);
+      spawnLightning3D(coreOrigin, e.mesh.position, 0x38bdf8, 0.36, 0.065);
+      spawnShockRing3D(e.mesh.position, 0xfef08a, 3.2, 0.34);
+      spawnParticles3D(e.mesh.position, 0xfacc15, 16, 8.8, 0.95);
+    }
+    if (fMod.sp_per_hit && hitSet.size > 0) {
+      game.sp = Math.min(game.maxSp, game.sp + hitSet.size * fMod.sp_per_hit);
+      addFloatText(window.innerWidth / 2, window.innerHeight / 2 - 90, `+${hitSet.size * fMod.sp_per_hit}% SP`, "#f0abfc", 16);
+    }
+    for (const e of game.enemies) {
+      if (hitSet.has(e)) {
+        if (!damageEnemy(e, dmg, "spell", 2.2, "W")) survivors.push(e);
+      } else {
+        survivors.push(e);
+      }
+    }
+    game.enemies = survivors;
+  } else if (glyph === "O") {
+    const healAmt = Math.max(4, mBal.healGain + (fMod.heal_delta || 0));
+    game.shield = Math.min(75, game.shield + mBal.shieldGain);
+    game.hp = Math.min(game.maxHp, game.hp + healAmt);
+    spawnHexBarrier3D();
+    spawnShockRing3D(CORE_POS, 0x34d399, 7.6, 0.55);
+    spawnParticles3D(coreOrigin, 0x6ee7b7, 28, 7.2, 1.0);
+    const coreScr = worldToScreen(coreOrigin);
+    addFloatText(coreScr.x, coreScr.y - 54, `🖐 五指六棱盾 +${mBal.shieldGain} / +${healAmt} HP`, "#6ee7b7", 18);
+    if (fMod.nova_dmg) {
+      const novaDmg = Math.round(fMod.nova_dmg * mBal.spellMult);
+      for (const e of game.enemies) {
+        if (distToCoreXZ(e.mesh.position) < 11.5) {
+          if (!damageEnemy(e, novaDmg, "spell", 7.2, "O")) survivors.push(e);
+        } else {
+          survivors.push(e);
+        }
+      }
+      game.enemies = survivors;
+    }
+  }
+}
+
+// ==================== 终极大招：单手捏指平移 -> 真实 3D+2D 宇宙空间裂隙撕开全屏 ====================
+function buildSpatialRiftData(p0Screen, p1Screen) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  let dx = p1Screen.x - p0Screen.x;
+  let dy = p1Screen.y - p0Screen.y;
+  let len = Math.hypot(dx, dy);
+  if (len < 40) {
+    dx = w * 0.86;
+    dy = -h * 0.24;
+    len = Math.hypot(dx, dy);
+  }
+  const dirX = dx / len;
+  const dirY = dy / len;
+  const nrmX = -dirY;
+  const nrmY = dirX;
+
+  // 沿拖拽方向延伸贯通整个屏幕对角
+  const cx = (p0Screen.x + p1Screen.x) * 0.5;
+  const cy = (p0Screen.y + p1Screen.y) * 0.5;
+  const halfSpan = Math.hypot(w, h) * 0.58;
+  const s0 = { x: cx - dirX * halfSpan, y: cy - dirY * halfSpan };
+  const s1 = { x: cx + dirX * halfSpan, y: cy + dirY * halfSpan };
+
+  // 生成高密度锯齿撕裂边缘噪声
+  const segs = 44;
+  const jagsTop = [];
+  const jagsBot = [];
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const envelope = Math.sin(u * Math.PI);
+    const zig = (Math.random() - 0.5) * 38 * (0.35 + 0.65 * envelope);
+    const bulgeTop = (0.72 + Math.random() * 0.55) * envelope;
+    const bulgeBot = (0.72 + Math.random() * 0.55) * envelope;
+    jagsTop.push({ u, zig, bulge: bulgeTop });
+    jagsBot.push({ u, zig: zig + (Math.random() - 0.5) * 18, bulge: bulgeBot });
+  }
+
+  // 裂隙内部 72 颗星辰与星云尘埃
+  const stars = [];
+  for (let i = 0; i < 72; i++) {
+    const u = 0.08 + Math.random() * 0.84;
+    const env = Math.sin(u * Math.PI);
+    stars.push({
+      u,
+      v: (Math.random() - 0.5) * 1.55 * env,
+      size: 1.0 + Math.random() * 2.6,
+      twinkle: Math.random() * Math.PI * 2,
+      col: Math.random() < 0.35 ? "#67e8f9" : (Math.random() < 0.65 ? "#f5d0fe" : "#fef08a"),
+    });
+  }
+
+  // 12 条从裂隙边缘向外崩裂的空间闪电分支
+  const branches = [];
+  for (let i = 0; i < 12; i++) {
+    const u = 0.14 + Math.random() * 0.72;
+    const side = i % 2 === 0 ? 1 : -1;
+    const bx = s0.x + (s1.x - s0.x) * u;
+    const by = s0.y + (s1.y - s0.y) * u;
+    const pts = [{ x: bx, y: by }];
+    let curX = bx;
+    let curY = by;
+    const steps = 4 + Math.floor(Math.random() * 3);
+    for (let s = 1; s <= steps; s++) {
+      const distOut = 26 + Math.random() * 34;
+      const drift = (Math.random() - 0.5) * 44;
+      curX += nrmX * side * distOut + dirX * drift;
+      curY += nrmY * side * distOut + dirY * drift;
+      pts.push({ x: curX, y: curY });
+    }
+    branches.push({ pts, side, u });
+  }
+
+  // 28 块从空间裂缝崩飞的 3D 菱形玻璃碎片
+  const shards = [];
+  for (let i = 0; i < 28; i++) {
+    const u = 0.10 + Math.random() * 0.80;
+    const side = Math.random() < 0.5 ? 1 : -1;
+    const sx = s0.x + (s1.x - s0.x) * u;
+    const sy = s0.y + (s1.y - s0.y) * u;
+    const spd = 120 + Math.random() * 290;
+    shards.push({
+      x: sx,
+      y: sy,
+      vx: nrmX * side * spd + (Math.random() - 0.5) * 90,
+      vy: nrmY * side * spd + (Math.random() - 0.5) * 90,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 9.0,
+      size: 7 + Math.random() * 14,
+      col: Math.random() < 0.45 ? "#e879f9" : (Math.random() < 0.75 ? "#38bdf8" : "#fde047"),
+    });
+  }
+
+  return { s0, s1, dirX, dirY, nrmX, nrmY, jagsTop, jagsBot, stars, branches, shards };
+}
+
+function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
+  if (game.state !== "playing") return;
+  if (game.sp < game.maxSp - 0.01) {
+    showBanner("SP 充能不足", `当前 SP ${Math.floor(game.sp)}%，击杀 3~4 只怪物充满 100% 即可撕开空间裂隙`, 1.4);
+    return;
+  }
+  const nowSec = performance.now() * 0.001;
+  const ultMod = game.forgedMods.ULT || {};
+  const mBal = getModeBal();
+  const isCoopWell = game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && nowSec < game.gravityWell.until;
+  const isTwinX = isCoopWell || ultMod.mech === "cross_rift";
+
+  game.sp = isCoopWell ? mBal.coopSpRefund : 0; // 配合蓝方引力聚怪触发协同裂隙 -> 返还 SP！
+  if (ultMod.mp_pause) game.mpPauseUntil = nowSec + ultMod.mp_pause;
+  game.riftsUsed += 1;
+  game.telemetry.riftsThisWave += 1;
+  game.hitstop = 0.18;
+  game.shake = isTwinX ? 1.55 : 1.35;
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const dx = p1Norm.x - p0Norm.x;
+  const dy = p1Norm.y - p0Norm.y;
+  const len = Math.hypot(dx, dy);
+  const p0Scr = len < 0.05 ? { x: w * 0.08, y: h * 0.64 } : { x: p0Norm.x * w, y: p0Norm.y * h };
+  const p1Scr = len < 0.05 ? { x: w * 0.92, y: h * 0.34 } : { x: p1Norm.x * w, y: p1Norm.y * h };
+
+  const startUv = { x: p0Scr.x / w, y: 1.0 - p0Scr.y / h };
+  const endUv = { x: p1Scr.x / w, y: 1.0 - p1Scr.y / h };
+  const riftData = buildSpatialRiftData(p0Scr, p1Scr);
+
+  game.riftAnim = {
+    active: true, t: 0, dur: 1.75, p0: startUv, p1: endUv,
+    tint: "#d946ef", widthScale: ultMod.mech === "cross_rift" ? 0.85 : 1.0,
+    ...riftData,
+  };
+  // 若触发人机协同引力球或双子 X 锻造，Fairy 从另一侧交错斩出第 2 道青金空间裂隙！
+  if (isTwinX) {
+    const cross0 = { x: w * 0.12, y: h * 0.24 };
+    const cross1 = { x: w * 0.88, y: h * 0.76 };
+    game.riftSecondary = {
+      active: true, t: 0, dur: 1.65, tint: "#38bdf8", widthScale: 0.78,
+      ...buildSpatialRiftData(cross0, cross1),
+    };
+    if (isCoopWell) {
+      game.gravityWell.active = false;
+      gravityWellGroup.visible = false;
+      appendAgentLog("⚡ 人机协同双子 X 裂隙触发！Boss 伤害提升并返还 +35% SP！", "tool");
+    }
+  } else {
+    game.riftSecondary = null;
+  }
+
+  riftUniforms.uP0.value.set(startUv.x, startUv.y);
+  riftUniforms.uP1.value.set(endUv.x, endUv.y);
+  riftUniforms.uCharge.value = 0;
+
+  audio.playSpatialRift();
+  flashCard("card-ULT");
+  showBanner(
+    isCoopWell ? "【人机协同 · 双子 X 空间裂隙】" : (isTwinX ? "【双子 X 型交叉裂隙】" : "【次元空间裂隙 · 终序重斩】"),
+    isCoopWell ? `引力协同重斩 · 返还 +${mBal.coopSpRefund}% SP` : "空间撕裂 · 沿裂隙高额斩击！",
+    2.2
+  );
+
+  // 削弱后的真实裂隙伤害：主斩击带全额高伤，远离裂隙 65% 震荡伤（不再无脑 9999 秒杀重甲/Boss！）
+  const mobBase = Math.round(mBal.riftMobDmg * (isCoopWell ? 1.25 : 1.0));
+  const bossDmgBase = Math.round(mBal.bossRiftDmg * (ultMod.boss_dmg_mult || 1.0) * (isCoopWell ? 1.20 : 1.0));
+  const survivors = [];
+  let executedCount = 0;
+  for (const e of game.enemies) {
+    spawnParticles3D(e.mesh.position, 0xe879f9, 20, 12.0, 1.1);
+    const scr = worldToScreen(e.mesh.position);
+    // 计算敌人到裂隙主轴的垂直像素距离（主斩击带内 100% 伤害，外围 65% 溅射）
+    const distToRift = Math.abs((scr.x - riftData.s0.x) * riftData.nrmX + (scr.y - riftData.s0.y) * riftData.nrmY);
+    const zoneMult = (isTwinX || distToRift < Math.min(w, h) * 0.24) ? 1.0 : 0.65;
+    const dmg = e.kind === "boss" ? bossDmgBase : Math.round(mobBase * zoneMult);
+    if (damageEnemy(e, dmg, "rift", 5.2)) {
+      executedCount += 1;
+    } else {
+      survivors.push(e);
+    }
+  }
+  game.enemies = survivors;
+  if (executedCount > 0) {
+    addFloatText(w / 2, h / 2 - 115, isTwinX ? `双裂隙重斩击破 x${executedCount}` : `空间裂隙击破 x${executedCount}`, "#f5d0fe", 24);
+  }
+}
+
+// ==================== QTE 协同触发系统（严格限定仅在 YouKai 终极 Boss 战期间激活！） ====================
+function getGravityWellScreenLine() {
+  if (!game.gravityWell.active || !game.gravityWell.qteEnabled || !hasYoukaiBoss()) return null;
+  const gwScr = worldToScreen(game.gravityWell.pos3D);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const p0 = { x: Math.max(70, gwScr.x - 260), y: Math.min(h - 120, gwScr.y + 98) };
+  const p1 = { x: Math.min(w - 320, gwScr.x + 260), y: Math.max(96, gwScr.y - 98) };
+  game.gravityWell.p0Scr = p0;
+  game.gravityWell.p1Scr = p1;
+  return { gwScr, p0, p1 };
+}
+
+function checkStrokeMatchesQteLine(pts) {
+  const nowSec = performance.now() * 0.001;
+  if (!game.gravityWell.active || !game.gravityWell.qteEnabled || !hasYoukaiBoss() || nowSec >= game.gravityWell.until) return false;
+  if (!pts || pts.length < 2) return false;
+  const lineInfo = getGravityWellScreenLine();
+  if (!lineInfo) return false;
+  const { gwScr, p0, p1 } = lineInfo;
+
+  const a = pts[0];
+  const b = pts[pts.length - 1];
+  const sdx = b.x - a.x;
+  const sdy = b.y - a.y;
+  const sLen = Math.hypot(sdx, sdy);
+  if (sLen < 105) return false;
+
+  const qdx = p1.x - p0.x;
+  const qdy = p1.y - p0.y;
+  const qLen = Math.max(1, Math.hypot(qdx, qdy));
+  const ux = qdx / qLen;
+  const uy = qdy / qLen;
+  const nx = -uy;
+  const ny = ux;
+
+  // 1) 必须紧贴金色 QTE 线段（中点垂直距离 <= 42px 且落在金线区间内）并且方向基本平行（夹角 <= 26°）
+  const cosAng = Math.abs((sdx / sLen) * ux + (sdy / sLen) * uy);
+  const midX = (a.x + b.x) * 0.5;
+  const midY = (a.y + b.y) * 0.5;
+  const perpMid = Math.abs((midX - p0.x) * nx + (midY - p0.y) * ny);
+  const projMid = (midX - p0.x) * ux + (midY - p0.y) * uy;
+  if (cosAng >= 0.90 && perpMid <= 42 && projMid >= -28 && projMid <= qLen + 28) return true;
+
+  // 2) 或者至少 62% 的笔迹点紧贴在金色 QTE 线段 34px 走廊内（精准重合划过）
+  let nearLineCount = 0;
+  let perpSum = 0;
+  let hitsCore = false;
+  for (const p of pts) {
+    if (Math.hypot(p.x - gwScr.x, p.y - gwScr.y) <= 34) hitsCore = true;
+    const dPerp = Math.abs((p.x - p0.x) * nx + (p.y - p0.y) * ny);
+    const proj = (p.x - p0.x) * ux + (p.y - p0.y) * uy;
+    perpSum += dPerp;
+    if (dPerp <= 34 && proj >= -22 && proj <= qLen + 22) nearLineCount += 1;
+  }
+  if (nearLineCount / pts.length >= 0.62) return true;
+  if (hitsCore && cosAng >= 0.84 && perpSum / pts.length <= 46) return true;
+  return false;
+}
+
+function triggerCoopQte(reason = "line") {
+  if (game.state !== "playing" || !game.gravityWell.active || !game.gravityWell.qteEnabled || !hasYoukaiBoss()) return;
+  const lineInfo = getGravityWellScreenLine();
+  if (!lineInfo) return;
+  const { gwScr, p0, p1 } = lineInfo;
+
+  game.gravityWell.active = false;
+  game.gravityWell.hoverCharge = 0;
+  gravityWellGroup.visible = false;
+  game.drawStroke = [];
+  game.isDrawing = false;
+  game.liveGlyph = null;
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const mBal = getModeBal();
+  const spBonus = mBal.coopSpRefund || 10;
+  game.sp = Math.min(game.maxSp, game.sp + spBonus);
+  game.mp = Math.min(game.maxMp, game.mp + 6);
+  game.hitstop = 0.14;
+  game.shake = 1.25;
+
+  const riftData = buildSpatialRiftData(p0, p1);
+  game.riftAnim = {
+    active: true, t: 0, dur: 1.35,
+    p0: { x: p0.x / w, y: 1 - p0.y / h },
+    p1: { x: p1.x / w, y: 1 - p1.y / h },
+    tint: "#fde047", widthScale: 0.78,
+    ...riftData,
+  };
+  const cross0 = { x: Math.max(70, gwScr.x - 240), y: Math.max(96, gwScr.y - 105) };
+  const cross1 = { x: Math.min(w - 320, gwScr.x + 240), y: Math.min(h - 120, gwScr.y + 105) };
+  game.riftSecondary = {
+    active: true, t: 0, dur: 1.25, tint: "#38bdf8", widthScale: 0.68,
+    ...buildSpatialRiftData(cross0, cross1),
+  };
+
+  audio.playSpatialRift();
+  spawnShockRing3D(game.gravityWell.pos3D, 0xfde047, 10.5, 0.58);
+  spawnShockRing3D(game.gravityWell.pos3D, 0x38bdf8, 8.2, 0.45);
+  spawnParticles3D(game.gravityWell.pos3D, 0xfde047, 42, 12.5, 1.25);
+
+  const qteLabel = reason === "core" ? "核心锁定 QTE" : "平行裂隙 QTE";
+  showBanner(`⚡ ${qteLabel} · 双子协同空间斩！`, `精准贴线触发 · 返还 +${spBonus}% SP / +6 MP！`, 2.2);
+  appendAgentLog(`⚡ ${qteLabel} 触发成功！人机双子斩重创聚怪敌群并充能 +${spBonus}% SP！`, "tool");
+
+  const survivors = [];
+  let hits = 0;
+  for (const e of game.enemies) {
+    const scr = worldToScreen(e.mesh.position);
+    const dLine = Math.abs((scr.x - riftData.s0.x) * riftData.nrmX + (scr.y - riftData.s0.y) * riftData.nrmY);
+    const dWell = Math.hypot(e.mesh.position.x - game.gravityWell.pos3D.x, e.mesh.position.z - game.gravityWell.pos3D.z);
+    if (dLine < 185 || dWell < 11.5) {
+      hits += 1;
+      const dmg = (e.kind === "boss" || e.kind === "mid_boss") ? Math.round(145 * mBal.spellMult) : Math.round(195 * mBal.spellMult);
+      spawnParticles3D(e.mesh.position, 0xfde047, 16, 10.0, 1.0);
+      if (!damageEnemy(e, dmg, "qte", 5.5)) survivors.push(e);
+    } else {
+      survivors.push(e);
+    }
+  }
+  game.enemies = survivors;
+  addFloatText(gwScr.x, gwScr.y - 44, `QTE 协同重斩 x${Math.max(1, hits)} (+${spBonus}% SP)`, "#fde047", 21);
+}
+
+// ==================== 手势状态机（单指画 V/Z/W + 伸出五指开护盾 + 满 SP 捏指平移 + 协同 QTE） ====================
+function finishStrokeAndCast() {
+  if (game.drawStroke.length >= 6) {
+    if (checkStrokeMatchesQteLine(game.drawStroke)) {
+      triggerCoopQte("line");
+      return;
+    }
+    if (game.drawStroke.length >= 8) {
+      const res = recognizeGlyph(game.drawStroke, game.controlMode === "mouse");
+      if (res.glyph) {
+        castGlyphSpell(res.glyph, game.drawStroke);
+      }
+    }
+  }
+  game.drawStroke = [];
+  game.isDrawing = false;
+  game.liveGlyph = null;
+}
+
+function handleGestureUpdate(state, sx, sy, now) {
+  const prevState = game.handState;
+  game.handState = state;
+  // 平滑光标位置
+  game.cursor.x += (sx - game.cursor.x) * 0.52;
+  game.cursor.y += (sy - game.cursor.y) * 0.52;
+
+  if (game.state !== "playing") return;
+
+  // 1. 捏指平移大招（满 SP 撕裂全屏，或 YouKai Boss 战沿金线拉 QTE；含 0.22s 丢帧宽限与顺畅 16% 触发门槛）
+  const spReady = game.sp >= game.maxSp - 0.01;
+  if (state === HAND_STATE.PINCH) {
+    if (game.isDrawing) finishStrokeAndCast();
+    game.pinchLastSeenAt = now;
+    if (!game.pinchActive) {
+      game.pinchActive = true;
+      game.pinchStart = { x: game.cursor.x, y: game.cursor.y };
+      game.pinchCur = { x: game.cursor.x, y: game.cursor.y };
+      game.pinchFiredThisHold = false;
+    } else {
+      game.pinchCur = { x: game.cursor.x, y: game.cursor.y };
+    }
+
+    if (spReady && !game.pinchFiredThisHold) {
+      const dx = game.pinchCur.x - game.pinchStart.x;
+      const dy = game.pinchCur.y - game.pinchStart.y;
+      const pullRatio = Math.hypot(dx, dy) / Math.max(1, window.innerWidth);
+      const prog = Math.min(1.0, pullRatio / 0.16);
+
+      riftUniforms.uP0.value.set(game.pinchStart.x / window.innerWidth, 1.0 - game.pinchStart.y / window.innerHeight);
+      riftUniforms.uP1.value.set(game.pinchCur.x / window.innerWidth, 1.0 - game.pinchCur.y / window.innerHeight);
+      riftUniforms.uCharge.value = prog * 0.95;
+
+      if (pullRatio >= 0.16) {
+        game.pinchFiredThisHold = true;
+        triggerSpatialRiftUltimate(
+          { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
+          { x: game.pinchCur.x / window.innerWidth, y: game.pinchCur.y / window.innerHeight }
+        );
+      }
+    } else if (!spReady) {
+      riftUniforms.uCharge.value = 0;
+      if (!game.pinchFiredThisHold && game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && checkStrokeMatchesQteLine([game.pinchStart, game.pinchCur])) {
+        game.pinchFiredThisHold = true;
+        triggerCoopQte("line");
+      }
+    }
+    return;
+  }
+
+  // 松开捏指（含短暂 0.22s 摄像头抖动宽限；若拉到 10%+ 且 SP 满则顺势释放！）
+  if (game.pinchActive) {
+    if (game.controlMode === "gesture" && now - game.pinchLastSeenAt < 0.22 && state !== HAND_STATE.FIVE) {
+      game.pinchCur = { x: game.cursor.x, y: game.cursor.y };
+      if (spReady && !game.pinchFiredThisHold && game.pinchStart) {
+        const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / Math.max(1, window.innerWidth);
+        const prog = Math.min(1.0, pullRatio / 0.16);
+        riftUniforms.uP0.value.set(game.pinchStart.x / window.innerWidth, 1.0 - game.pinchStart.y / window.innerHeight);
+        riftUniforms.uP1.value.set(game.pinchCur.x / window.innerWidth, 1.0 - game.pinchCur.y / window.innerHeight);
+        riftUniforms.uCharge.value = prog * 0.95;
+        if (pullRatio >= 0.16) {
+          game.pinchFiredThisHold = true;
+          triggerSpatialRiftUltimate(
+            { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
+            { x: game.pinchCur.x / window.innerWidth, y: game.pinchCur.y / window.innerHeight }
+          );
+        }
+      }
+      return;
+    }
+    if (spReady && !game.pinchFiredThisHold && game.pinchStart && game.pinchCur) {
+      const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / Math.max(1, window.innerWidth);
+      if (pullRatio >= 0.10) {
+        triggerSpatialRiftUltimate(
+          { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
+          { x: game.pinchCur.x / window.innerWidth, y: game.pinchCur.y / window.innerHeight }
+        );
+      }
+    }
+    game.pinchActive = false;
+    game.pinchFiredThisHold = false;
+    riftUniforms.uCharge.value = 0;
+  }
+
+  // 2. 只有「✌ 双指剑指 (SEAL)」或鼠标按住左键才进入「结印画符模式」；单指普攻(ATTACK)与五指护盾(FIVE)绝不画符！
+  if (state === HAND_STATE.SEAL) {
+    if (!game.isDrawing && prevState !== HAND_STATE.SEAL && game.controlMode === "gesture") {
+      audio.playSealStart();
+    }
+    game.isDrawing = true;
+    game.sealLastSeenAt = now;
+    const last = game.drawStroke[game.drawStroke.length - 1];
+    if (!last || Math.hypot(game.cursor.x - last.x, game.cursor.y - last.y) >= 7) {
+      game.drawStroke.push({ x: game.cursor.x, y: game.cursor.y });
+      game.drawLastMoveAt = now;
+      if (game.drawStroke.length > 140) game.drawStroke.shift();
+      if (game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && game.drawStroke.length >= 6 && checkStrokeMatchesQteLine(game.drawStroke)) {
+        triggerCoopQte("line");
+        return;
+      }
+      const preview = recognizeGlyph(game.drawStroke, game.controlMode === "mouse");
+      game.liveGlyph = preview.glyph;
+    } else if (game.drawStroke.length >= 10 && now - game.drawLastMoveAt > 0.38) {
+      finishStrokeAndCast();
+    }
+  } else if (game.isDrawing) {
+    if (game.controlMode === "mouse" || state === HAND_STATE.FIVE || state === HAND_STATE.PINCH || now - game.sealLastSeenAt >= 0.18) {
+      finishStrokeAndCast();
+    }
+  }
+}
+
+// ==================== 浏览器端 MediaPipe Hands 摄像头追踪 ====================
+let mpHands = null;
+let camStream = null;
+let camBusy = false;
+const handCtx = ui.handCanvas.getContext("2d");
+
+async function startWebcamHands() {
+  if (game.camActive) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.Hands === "undefined") {
+    appendAgentLog("未检测到摄像头，已自动切回纯鼠标模式。", "sys");
+    setControlMode("mouse", false);
+    return;
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, facingMode: "user" }, audio: false });
+    ui.webcam.srcObject = camStream;
+    await ui.webcam.play();
+
+    mpHands = new window.Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+    });
+    mpHands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.65,
+      minTrackingConfidence: 0.55,
+    });
+    mpHands.onResults((results) => {
+      if (game.controlMode !== "gesture") return;
+      const allLms = results.multiHandLandmarks || [];
+      let lms = null;
+      if (allLms.length === 1) {
+        lms = allLms[0];
+      } else if (allLms.length >= 2) {
+        // 画面中有双手时：左手模式优先选镜像屏幕偏左侧的手，右手模式优先选偏右侧的手
+        lms = [...allLms].sort((a, b) => {
+          const ax = 1.0 - a[9].x;
+          const bx = 1.0 - b[9].x;
+          return game.leftHandMode ? (ax - bx) : (bx - ax);
+        })[0];
+      }
+      game.lastHandLms = lms || null;
+      if (!lms) {
+        ui.camLabel.textContent = "等待手势";
+        handleGestureUpdate(HAND_STATE.NONE, game.cursor.x, game.cursor.y, performance.now() * 0.001);
+        return;
+      }
+      const info = classifyHand21(lms, {
+        spFull: game.sp >= game.maxSp - 0.01,
+        pinchActive: game.pinchActive,
+      });
+      const minX = game.leftHandMode ? 0.08 : 0.18;
+      const mapX = Math.max(0, Math.min(1, (info.x - minX) / 0.74)) * window.innerWidth;
+      const mapY = Math.max(0, Math.min(1, (info.y - 0.12) / 0.76)) * window.innerHeight;
+      ui.camLabel.textContent =
+        info.state === HAND_STATE.ATTACK ? "☝ 单指普攻" :
+        info.state === HAND_STATE.SEAL ? "✌ 结印画符" :
+        info.state === HAND_STATE.PINCH ? "⚡ 捏指裂隙" :
+        info.state === HAND_STATE.FIVE ? "🖐 五指护盾" : "手势待命";
+      handleGestureUpdate(info.state, mapX, mapY, performance.now() * 0.001);
+    });
+
+    game.camActive = true;
+    pumpWebcam();
+  } catch (err) {
+    appendAgentLog("摄像头授权失败，已自动切回纯鼠标模式。", "sys");
+    setControlMode("mouse", false);
+  }
+}
+
+function stopWebcamHands() {
+  game.camActive = false;
+  game.lastHandLms = null;
+  if (camStream) {
+    camStream.getTracks().forEach((t) => t.stop());
+    camStream = null;
+  }
+}
+
+function setControlMode(mode, notify = true) {
+  game.controlMode = mode === "mouse" ? "mouse" : "gesture";
+  game.mouseLeftDown = false;
+  game.mouseRightDown = false;
+  game.isDrawing = false;
+  game.drawStroke = [];
+  game.drawOrigin = null;
+  game.sealLastSeenAt = 0;
+  game.pinchLastSeenAt = 0;
+  game.pinchActive = false;
+  riftUniforms.uCharge.value = 0;
+
+  if (game.controlMode === "gesture") {
+    ui.btnMode.textContent = "纯手势";
+    ui.btnMode.classList.add("active");
+    if (ui.btnCamFeed) ui.btnCamFeed.classList.remove("hidden");
+    ui.camLabel.textContent = "手势待命";
+    startWebcamHands();
+  } else {
+    ui.btnMode.textContent = "纯鼠标";
+    ui.btnMode.classList.remove("active");
+    if (ui.btnCamFeed) ui.btnCamFeed.classList.add("hidden");
+    if (ui.camPip) ui.camPip.classList.remove("show-cam");
+    ui.camLabel.textContent = "鼠标映射";
+    stopWebcamHands();
+  }
+  refreshSkillCostUI();
+  if (notify && game.state === "playing") {
+    showBanner(`已切换：${getModeBal().label}模式`, game.controlMode === "mouse" ? "任意处拖拽画符同步映入 AIR CANVAS" : "单手隔空画符 · 21 点赛博手骨追踪", 1.8);
+  }
+}
+
+async function pumpWebcam() {
+  if (!game.camActive || !mpHands || !ui.webcam) return;
+  if (!camBusy && ui.webcam.readyState >= 2) {
+    camBusy = true;
+    try {
+      await mpHands.send({ image: ui.webcam });
+    } catch (_) {}
+    camBusy = false;
+  }
+  requestAnimationFrame(pumpWebcam);
+}
+
+const HAND_EDGES = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17],
+];
+
+const GLYPH_GHOST_PTS = {
+  V: [[0.24, 0.24], [0.50, 0.78], [0.76, 0.24]],
+  Z: [[0.24, 0.26], [0.76, 0.26], [0.24, 0.76], [0.76, 0.76]],
+  W: [[0.18, 0.26], [0.34, 0.76], [0.50, 0.42], [0.66, 0.76], [0.82, 0.26]],
+};
+
+function renderAirCanvas(now, dt) {
+  if (!handCtx || !ui.handCanvas) return;
+  const cw = ui.handCanvas.width;
+  const ch = ui.handCanvas.height;
+  handCtx.clearRect(0, 0, cw, ch);
+
+  const spFull = game.sp >= game.maxSp;
+  const isDrawing = game.drawStroke.length > 1;
+  const accent = spFull ? "#e879f9" : (game.liveGlyph ? SKILLS[game.liveGlyph].color : "#38bdf8");
+
+  if (ui.airDeck) {
+    ui.airDeck.classList.toggle("sp-ready", spFull && game.state === "playing");
+    ui.airDeck.classList.toggle("casting", isDrawing || game.airCastFx.active);
+  }
+
+  // 1. 精致全息科技网格 + 居中雷达准星 + 微光扫描线
+  handCtx.save();
+  handCtx.strokeStyle = spFull ? "rgba(232, 121, 249, 0.14)" : "rgba(56, 189, 248, 0.13)";
+  handCtx.lineWidth = 1;
+  const step = 40;
+  handCtx.beginPath();
+  for (let x = step; x < cw; x += step) {
+    handCtx.moveTo(x, 0);
+    handCtx.lineTo(x, ch);
+  }
+  for (let y = step; y < ch; y += step) {
+    handCtx.moveTo(0, y);
+    handCtx.lineTo(cw, y);
+  }
+  handCtx.stroke();
+
+  // 中心同心瞄准环与缓慢旋转雷达线
+  const cx = cw * 0.5;
+  const cy = ch * 0.5;
+  handCtx.strokeStyle = spFull ? "rgba(250, 204, 21, 0.24)" : "rgba(56, 189, 248, 0.22)";
+  handCtx.lineWidth = 1.2;
+  handCtx.beginPath();
+  handCtx.arc(cx, cy, 118, 0, Math.PI * 2);
+  handCtx.stroke();
+  handCtx.setLineDash([6, 8]);
+  handCtx.beginPath();
+  handCtx.arc(cx, cy, 74, now * 0.45, now * 0.45 + Math.PI * 2);
+  handCtx.stroke();
+  handCtx.setLineDash([]);
+
+  const scanAng = now * 1.1;
+  const gradSweep = handCtx.createLinearGradient(cx, cy, cx + Math.cos(scanAng) * 124, cy + Math.sin(scanAng) * 124);
+  gradSweep.addColorStop(0, "rgba(56, 189, 248, 0.0)");
+  gradSweep.addColorStop(1, spFull ? "rgba(232, 121, 249, 0.35)" : "rgba(103, 232, 249, 0.28)");
+  handCtx.strokeStyle = gradSweep;
+  handCtx.lineWidth = 2;
+  handCtx.beginPath();
+  handCtx.moveTo(cx, cy);
+  handCtx.lineTo(cx + Math.cos(scanAng) * 124, cy + Math.sin(scanAng) * 124);
+  handCtx.stroke();
+
+  // 水平扫描光带
+  const scanY = ((now * 58) % (ch + 60)) - 30;
+  const barG = handCtx.createLinearGradient(0, scanY - 18, 0, scanY + 18);
+  barG.addColorStop(0, "rgba(56, 189, 248, 0)");
+  barG.addColorStop(0.5, spFull ? "rgba(232, 121, 249, 0.14)" : "rgba(56, 189, 248, 0.12)");
+  barG.addColorStop(1, "rgba(56, 189, 248, 0)");
+  handCtx.fillStyle = barG;
+  handCtx.fillRect(0, scanY - 18, cw, 36);
+  handCtx.restore();
+
+  // 2. 识别中的虚影符文模板引导（V / Z / W / ○）
+  const activeGhost = game.liveGlyph || (game.airCastFx.active ? game.airCastFx.glyph : null);
+  if (activeGhost) {
+    const gc = SKILLS[activeGhost] ? SKILLS[activeGhost].color : "#67e8f9";
+    handCtx.save();
+    handCtx.strokeStyle = gc;
+    handCtx.globalAlpha = game.airCastFx.active ? 0.45 : 0.26;
+    handCtx.lineWidth = 4;
+    handCtx.setLineDash([8, 7]);
+    handCtx.lineCap = "round";
+    handCtx.lineJoin = "round";
+    handCtx.beginPath();
+    if (activeGhost === "O") {
+      handCtx.arc(cx, cy, 108, 0, Math.PI * 2);
+    } else if (GLYPH_GHOST_PTS[activeGhost]) {
+      const gp = GLYPH_GHOST_PTS[activeGhost];
+      handCtx.moveTo(gp[0][0] * cw, gp[0][1] * ch);
+      for (let i = 1; i < gp.length; i++) handCtx.lineTo(gp[i][0] * cw, gp[i][1] * ch);
+    }
+    handCtx.stroke();
+    handCtx.restore();
+  }
+
+  // 3. 纯手势模式：精致 21 点发光赛博手骨线框（单指青蓝普攻 / 双指琥珀金结印 / 五指翡翠护盾 / 捏指紫红裂隙）
+  if (game.controlMode === "gesture" && game.lastHandLms) {
+    const lms = game.lastHandLms;
+    const px = (i) => (1 - lms[i].x) * cw;
+    const py = (i) => lms[i].y * ch;
+    const isPinch = game.handState === HAND_STATE.PINCH;
+    const isFive = game.handState === HAND_STATE.FIVE;
+    const isSeal = game.handState === HAND_STATE.SEAL;
+    const boneCol = isPinch ? "#e879f9" : (isFive ? "#34d399" : (isSeal ? "#facc15" : "#38bdf8"));
+
+    handCtx.save();
+    // 掌骨半透明填充
+    handCtx.beginPath();
+    for (const [idx, k] of [0, 1, 5, 9, 13, 17].entries()) {
+      if (idx === 0) handCtx.moveTo(px(k), py(k));
+      else handCtx.lineTo(px(k), py(k));
+    }
+    handCtx.closePath();
+    handCtx.fillStyle = isPinch
+      ? "rgba(232, 121, 249, 0.14)"
+      : (isFive ? "rgba(52, 211, 153, 0.22)" : (isSeal ? "rgba(250, 204, 21, 0.18)" : "rgba(56, 189, 248, 0.14)"));
+    handCtx.fill();
+
+    // 五指张开护盾蓄力环
+    if (isFive && game.fiveHold > 0.02) {
+      const pcx = px(9);
+      const pcy = py(9);
+      handCtx.strokeStyle = "#6ee7b7";
+      handCtx.shadowColor = "#34d399";
+      handCtx.shadowBlur = 16;
+      handCtx.lineWidth = 4.5;
+      handCtx.beginPath();
+      handCtx.arc(pcx, pcy, 54, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * game.fiveHold);
+      handCtx.stroke();
+    }
+
+    // 外层发光骨架
+    handCtx.shadowColor = boneCol;
+    handCtx.shadowBlur = 14;
+    handCtx.strokeStyle = boneCol;
+    handCtx.lineWidth = 3.2;
+    handCtx.lineCap = "round";
+    handCtx.beginPath();
+    for (const [a, b] of HAND_EDGES) {
+      handCtx.moveTo(px(a), py(a));
+      handCtx.lineTo(px(b), py(b));
+    }
+    handCtx.stroke();
+
+    // 内层高光芯线
+    handCtx.shadowBlur = 0;
+    handCtx.strokeStyle = "rgba(224, 242, 254, 0.85)";
+    handCtx.lineWidth = 1.2;
+    handCtx.stroke();
+
+    // 21 个关节发光节点
+    for (let i = 0; i < lms.length; i++) {
+      const isTip = i === 4 || i === 8 || i === 12;
+      handCtx.fillStyle = isTip ? "#fde047" : "#67e8f9";
+      handCtx.beginPath();
+      handCtx.arc(px(i), py(i), i === 8 ? 6.2 : (isTip ? 4.8 : 3.0), 0, Math.PI * 2);
+      handCtx.fill();
+      if (i === 8) {
+        handCtx.strokeStyle = isPinch ? "#f0abfc" : "#fde047";
+        handCtx.lineWidth = 1.8;
+        handCtx.beginPath();
+        handCtx.arc(px(i), py(i), 11 + Math.sin(now * 8) * 2.5, 0, Math.PI * 2);
+        handCtx.stroke();
+      }
+    }
+
+    // 捏指能量桥
+    if (isPinch) {
+      handCtx.strokeStyle = "#fde047";
+      handCtx.shadowColor = "#e879f9";
+      handCtx.shadowBlur = 16;
+      handCtx.lineWidth = 3;
+      handCtx.beginPath();
+      handCtx.moveTo(px(4), py(4));
+      handCtx.lineTo(px(8), py(8));
+      handCtx.stroke();
+    }
+    handCtx.restore();
+  }
+
+  // 4. 实时发光符文轨迹映射（手势与全屏鼠标拖拽均丝滑居中呈现在 AIR CANVAS 内）
+  if (isDrawing) {
+    const pts = game.drawStroke;
+    let mapped;
+    if (game.controlMode === "mouse") {
+      // 以落笔原点为中心按比例映射到 AIR CANVAS，保证在屏幕任何角落拖拽都能优雅居中画符
+      const orig = game.drawOrigin || pts[0];
+      const scale = Math.min(cw, ch) / Math.min(window.innerWidth * 0.42, window.innerHeight * 0.48, 380);
+      mapped = pts.map((p) => ({
+        x: THREE.MathUtils.clamp(cx + (p.x - orig.x) * scale * 0.72, 22, cw - 22),
+        y: THREE.MathUtils.clamp(cy + (p.y - orig.y) * scale * 0.72, 22, ch - 22),
+      }));
+    } else {
+      mapped = pts.map((p) => ({
+        x: THREE.MathUtils.clamp((p.x / Math.max(1, window.innerWidth)) * cw, 16, cw - 16),
+        y: THREE.MathUtils.clamp((p.y / Math.max(1, window.innerHeight)) * ch, 16, ch - 16),
+      }));
+    }
+
+    const strokeCol = game.liveGlyph ? SKILLS[game.liveGlyph].color : "#fde047";
+    handCtx.save();
+    handCtx.lineCap = "round";
+    handCtx.lineJoin = "round";
+    handCtx.shadowColor = strokeCol;
+    handCtx.shadowBlur = 18;
+    handCtx.strokeStyle = strokeCol;
+    handCtx.lineWidth = 6.5;
+    handCtx.beginPath();
+    handCtx.moveTo(mapped[0].x, mapped[0].y);
+    for (let i = 1; i < mapped.length; i++) handCtx.lineTo(mapped[i].x, mapped[i].y);
+    handCtx.stroke();
+
+    handCtx.shadowBlur = 0;
+    handCtx.strokeStyle = "#ffffff";
+    handCtx.lineWidth = 2.2;
+    handCtx.stroke();
+
+    // 笔尖能量彗星头
+    const tip = mapped[mapped.length - 1];
+    handCtx.fillStyle = "#fef08a";
+    handCtx.shadowColor = strokeCol;
+    handCtx.shadowBlur = 16;
+    handCtx.beginPath();
+    handCtx.arc(tip.x, tip.y, 7.5, 0, Math.PI * 2);
+    handCtx.fill();
+    handCtx.restore();
+  } else if (game.controlMode === "mouse") {
+    // 鼠标待机十字准星映射
+    const mx = (game.cursor.x / Math.max(1, window.innerWidth)) * cw;
+    const my = (game.cursor.y / Math.max(1, window.innerHeight)) * ch;
+    handCtx.save();
+    handCtx.strokeStyle = "rgba(103, 232, 249, 0.72)";
+    handCtx.lineWidth = 1.6;
+    handCtx.beginPath();
+    handCtx.arc(mx, my, 9, 0, Math.PI * 2);
+    handCtx.moveTo(mx - 15, my); handCtx.lineTo(mx - 5, my);
+    handCtx.moveTo(mx + 5, my); handCtx.lineTo(mx + 15, my);
+    handCtx.moveTo(mx, my - 15); handCtx.lineTo(mx, my - 5);
+    handCtx.moveTo(mx, my + 5); handCtx.lineTo(mx, my + 15);
+    handCtx.stroke();
+    handCtx.restore();
+  }
+
+  // 5. 施法成功瞬间脉冲环与大号符文反馈
+  if (game.airCastFx.active) {
+    game.airCastFx.t += dt;
+    const u = game.airCastFx.t / game.airCastFx.dur;
+    if (u >= 1) {
+      game.airCastFx.active = false;
+    } else {
+      const a = 1 - u;
+      handCtx.save();
+      handCtx.strokeStyle = game.airCastFx.color;
+      handCtx.globalAlpha = a * 0.9;
+      handCtx.lineWidth = 4 * a + 1;
+      handCtx.shadowColor = game.airCastFx.color;
+      handCtx.shadowBlur = 20;
+      handCtx.beginPath();
+      handCtx.arc(cx, cy, 34 + u * 136, 0, Math.PI * 2);
+      handCtx.stroke();
+
+      handCtx.font = "900 72px Consolas, Microsoft YaHei UI";
+      handCtx.textAlign = "center";
+      handCtx.textBaseline = "middle";
+      handCtx.fillStyle = game.airCastFx.color;
+      handCtx.globalAlpha = a * 0.88;
+      handCtx.fillText(game.airCastFx.glyph === "O" ? "🖐" : game.airCastFx.glyph, cx, cy);
+      handCtx.restore();
+    }
+  }
+
+  // 6. 更新底部状态文字
+  if (ui.airGlyphBadge) {
+    if (game.controlMode === "gesture" && game.handState === HAND_STATE.FIVE && game.fiveHold > 0.02) {
+      ui.airGlyphBadge.textContent = `🖐 五指张开蓄力护盾 ${Math.round(game.fiveHold * 100)}%`;
+      ui.airGlyphBadge.classList.add("locked");
+    } else if (game.liveGlyph && SKILLS[game.liveGlyph]) {
+      ui.airGlyphBadge.textContent = `已锁定：${game.liveGlyph === "O" ? "🖐" : game.liveGlyph} · ${SKILLS[game.liveGlyph].name}`;
+      ui.airGlyphBadge.classList.add("locked");
+    } else if (game.controlMode === "gesture" && game.handState === HAND_STATE.SEAL) {
+      ui.airGlyphBadge.textContent = "✌ 结印模式已激活 · 请凌空画 V / Z / W";
+      ui.airGlyphBadge.classList.add("locked");
+    } else if (game.controlMode === "gesture" && game.handState === HAND_STATE.ATTACK) {
+      ui.airGlyphBadge.textContent = "☝ 单指普攻模式（不画符 · 切✌双指开始结印）";
+      ui.airGlyphBadge.classList.remove("locked");
+    } else if (spFull && game.state === "playing") {
+      ui.airGlyphBadge.textContent = "⚡ SP 100% · 捏指 / 右键全屏撕开裂隙！";
+      ui.airGlyphBadge.classList.add("locked");
+    } else {
+      ui.airGlyphBadge.textContent = "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾";
+      ui.airGlyphBadge.classList.remove("locked");
+    }
+  }
+}
+
+// ==================== 鼠标 + 键盘兼容交互 ====================
+window.addEventListener("contextmenu", (e) => e.preventDefault());
+
+window.addEventListener("mousedown", (e) => {
+  if (game.state !== "playing" || game.controlMode !== "mouse") return;
+  if (e.target && typeof e.target.closest === "function" && (e.target.closest("button") || e.target.closest(".skill-card") || e.target.closest("#agent-panel"))) return;
+  const now = performance.now() * 0.001;
+  if (e.button === 0) {
+    game.mouseLeftDown = true;
+    game.drawOrigin = { x: e.clientX, y: e.clientY };
+    game.drawStroke = [{ x: e.clientX, y: e.clientY }];
+    game.drawLastMoveAt = now;
+    game.isDrawing = true;
+    handleGestureUpdate(HAND_STATE.SWORD, e.clientX, e.clientY, now);
+  } else if (e.button === 2) {
+    game.mouseRightDown = true;
+    handleGestureUpdate(HAND_STATE.PINCH, e.clientX, e.clientY, now);
+  }
+});
+
+window.addEventListener("mousemove", (e) => {
+  if (game.controlMode !== "mouse") return;
+  const now = performance.now() * 0.001;
+  if (game.mouseLeftDown) {
+    handleGestureUpdate(HAND_STATE.SWORD, e.clientX, e.clientY, now);
+  } else if (game.mouseRightDown) {
+    handleGestureUpdate(HAND_STATE.PINCH, e.clientX, e.clientY, now);
+  } else {
+    game.cursor.x = e.clientX;
+    game.cursor.y = e.clientY;
+  }
+});
+
+window.addEventListener("mouseup", (e) => {
+  if (game.controlMode !== "mouse") return;
+  const now = performance.now() * 0.001;
+  if (e.button === 0 && game.mouseLeftDown) {
+    game.mouseLeftDown = false;
+    handleGestureUpdate(HAND_STATE.OPEN, e.clientX, e.clientY, now);
+  } else if (e.button === 2 && game.mouseRightDown) {
+    game.mouseRightDown = false;
+    handleGestureUpdate(HAND_STATE.OPEN, e.clientX, e.clientY, now);
+  }
+});
+
+window.addEventListener("keydown", (e) => {
+  if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) return;
+  if (e.key === "Escape") {
+    if (ui.settingsScreen && !ui.settingsScreen.classList.contains("hidden")) {
+      closeSettingsModal();
+      return;
+    }
+    if (game.state === "playing") {
+      openSettingsModal();
+      return;
+    }
+  }
+  if (game.state === "dialogue" && (e.key === " " || e.key === "Enter")) {
+    e.preventDefault();
+    ui.zzzTextbox.click();
+    return;
+  }
+  if (e.key === "r" || e.key === "R") {
+    resetGame(true);
+  } else if (game.state === "playing") {
+    if (e.key === "1") castGlyphSpell("V");
+    else if (e.key === "2") castGlyphSpell("Z");
+    else if (e.key === "3") castGlyphSpell("W");
+    else if (e.key === "4") castGlyphSpell("O");
+    else if (e.key === "f" || e.key === "F") {
+      game.sp = game.maxSp;
+      showBanner("⚡ SP 已满 100%！", "捏指平移或按空格 / 右键拖拽撕裂空间！", 2.0);
+    } else if (e.key === "b" || e.key === "B") {
+      spawnEnemy("boss");
+      showBanner("⚠ BOSS 降临 · 加密绝对护盾", "等待蓝方 Fairy 破译 2 步画符密码破盾！", 2.2);
+    } else if (e.key === "g" || e.key === "G") {
+      executeAgentTool({ name: "deploy_gravity_well", args: { duration: 5.8 } });
+    } else if (e.key === "u" || e.key === "U") {
+      openForgeModal(null);
+    } else if (e.key === "y" || e.key === "Y") {
+      startYoukaiCutscene();
+    } else if (e.key === " ") {
+      e.preventDefault();
+      triggerSpatialRiftUltimate({ x: 0.14, y: 0.62 }, { x: 0.86, y: 0.36 });
+    }
+  }
+});
+
+// UI 按钮事件（开局纯手势 / 纯鼠标选择 + 局内切换 + 可折叠 AI 抽屉）
+$("btn-start-gesture").addEventListener("click", () => {
+  setControlMode("gesture", false);
+  resetGame(true);
+  if (ui.startVoiceChk && ui.startVoiceChk.checked && !game.voiceEnabled) toggleVoiceControl(true);
+});
+$("btn-start-mouse").addEventListener("click", () => {
+  setControlMode("mouse", false);
+  resetGame(true);
+  if (ui.startVoiceChk && ui.startVoiceChk.checked && !game.voiceEnabled) toggleVoiceControl(true);
+});
+$("btn-restart").addEventListener("click", () => resetGame(true));
+ui.btnMode.addEventListener("click", () => setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true));
+function syncAudioAndSettingsUI() {
+  if (ui.btnBgm) {
+    ui.btnBgm.textContent = bgm.enabled ? "BGM:开" : "BGM:关";
+    ui.btnBgm.classList.toggle("active", bgm.enabled);
+  }
+  if (ui.chkSetBgm) ui.chkSetBgm.checked = bgm.enabled;
+  const volPct = Math.round(bgm.baseVolume * 100);
+  if (ui.rngBgmVol) ui.rngBgmVol.value = String(volPct);
+  if (ui.bgmVolVal) ui.bgmVolVal.textContent = `${volPct}%`;
+  if (ui.chkSetSfx) ui.chkSetSfx.checked = audio.enabled;
+  if (ui.btnSfx) {
+    ui.btnSfx.textContent = audio.enabled ? "音效:开" : "音效:关";
+    ui.btnSfx.classList.toggle("active", audio.enabled);
+  }
+  if (ui.chkSetFullscreenDraw) ui.chkSetFullscreenDraw.checked = game.fullscreenDraw;
+  if (ui.btnFullscreenDraw) {
+    ui.btnFullscreenDraw.textContent = game.fullscreenDraw ? "全屏:开" : "全屏:关";
+    ui.btnFullscreenDraw.classList.toggle("active", game.fullscreenDraw);
+  }
+  if (ui.airModeHint) ui.airModeHint.textContent = game.fullscreenDraw ? "全屏画符" : "区画模式";
+  if (ui.chkSetLeftHand) ui.chkSetLeftHand.checked = game.leftHandMode;
+  if (ui.chkLeftHand) ui.chkLeftHand.checked = game.leftHandMode;
+  if (ui.btnLeftHand) {
+    ui.btnLeftHand.textContent = game.leftHandMode ? "左手:开" : "左手:关";
+    ui.btnLeftHand.classList.toggle("active", game.leftHandMode);
+  }
+  if (ui.chkSetCamFeed) ui.chkSetCamFeed.checked = game.showCamFeed;
+  if (ui.btnCamFeed) {
+    ui.btnCamFeed.textContent = game.showCamFeed ? "实拍:开" : "实拍:关";
+    ui.btnCamFeed.classList.toggle("active", game.showCamFeed);
+  }
+  if (ui.chkSetVoice) ui.chkSetVoice.checked = game.voiceEnabled;
+}
+
+function setFullscreenDraw(enabled, notify = false) {
+  game.fullscreenDraw = Boolean(enabled);
+  syncAudioAndSettingsUI();
+  if (notify && game.state === "playing") {
+    showBanner(
+      game.fullscreenDraw ? "已开启：全屏画符叠加" : "已切回：AIR CANVAS 洁净区画",
+      game.fullscreenDraw ? "主战场同步显示符文笔迹与剑指切割" : "主战场保持纯净，符文仅在 AIR CANVAS 显示",
+      1.6
+    );
+  }
+}
+
+function setSfxEnabled(enabled) {
+  audio.enabled = Boolean(enabled);
+  syncAudioAndSettingsUI();
+}
+
+function setCamFeed(enabled) {
+  game.showCamFeed = Boolean(enabled);
+  if (ui.camPip) ui.camPip.classList.toggle("show-cam", game.showCamFeed);
+  syncAudioAndSettingsUI();
+}
+
+function setLeftHandMode(enabled, notify = true) {
+  game.leftHandMode = Boolean(enabled);
+  try { localStorage.setItem("fairy3d_left_hand", game.leftHandMode ? "1" : "0"); } catch (_) {}
+  document.body.classList.toggle("left-hand", game.leftHandMode);
+  syncAudioAndSettingsUI();
+  if (notify && game.state === "playing") {
+    showBanner(
+      game.leftHandMode ? "已切换：左手模式" : "已切换：右手模式",
+      game.leftHandMode ? "AIR CANVAS 移至左侧 · 优先追踪左手并优化左区映射" : "AIR CANVAS 位于右侧 · 优先追踪右手并优化右区映射",
+      1.8
+    );
+  }
+}
+
+function openSettingsModal() {
+  if (!ui.settingsScreen) return;
+  syncAudioAndSettingsUI();
+  if (game.state === "playing") {
+    game.pausedPrevState = "playing";
+    game.state = "paused";
+  } else {
+    game.pausedPrevState = null;
+  }
+  ui.settingsScreen.classList.remove("hidden");
+}
+
+function closeSettingsModal() {
+  if (!ui.settingsScreen) return;
+  ui.settingsScreen.classList.add("hidden");
+  if (game.state === "paused" && game.pausedPrevState) {
+    game.state = game.pausedPrevState;
+    game.pausedPrevState = null;
+  }
+}
+
+setLeftHandMode(game.leftHandMode, false);
+syncAudioAndSettingsUI();
+
+if (ui.btnBgm) {
+  ui.btnBgm.addEventListener("click", () => {
+    bgm.setEnabled(!bgm.enabled);
+    syncAudioAndSettingsUI();
+  });
+}
+if (ui.btnSettings) {
+  ui.btnSettings.addEventListener("click", () => openSettingsModal());
+}
+if (ui.btnSettingsClose) {
+  ui.btnSettingsClose.addEventListener("click", () => closeSettingsModal());
+}
+if (ui.settingsScreen) {
+  ui.settingsScreen.addEventListener("click", (e) => {
+    if (e.target === ui.settingsScreen) closeSettingsModal();
+  });
+}
+if (ui.btnSetYoukai) {
+  ui.btnSetYoukai.addEventListener("click", () => {
+    closeSettingsModal();
+    startYoukaiCutscene();
+  });
+}
+if (ui.chkSetBgm) {
+  ui.chkSetBgm.addEventListener("change", () => {
+    bgm.setEnabled(ui.chkSetBgm.checked);
+    syncAudioAndSettingsUI();
+  });
+}
+if (ui.rngBgmVol) {
+  ui.rngBgmVol.addEventListener("input", () => {
+    bgm.setVolume(Number(ui.rngBgmVol.value) / 100);
+    syncAudioAndSettingsUI();
+  });
+}
+if (ui.chkSetSfx) ui.chkSetSfx.addEventListener("change", () => setSfxEnabled(ui.chkSetSfx.checked));
+if (ui.chkSetFullscreenDraw) ui.chkSetFullscreenDraw.addEventListener("change", () => setFullscreenDraw(ui.chkSetFullscreenDraw.checked, true));
+if (ui.chkSetLeftHand) ui.chkSetLeftHand.addEventListener("change", () => setLeftHandMode(ui.chkSetLeftHand.checked, true));
+if (ui.chkSetCamFeed) ui.chkSetCamFeed.addEventListener("change", () => setCamFeed(ui.chkSetCamFeed.checked));
+if (ui.chkSetVoice) ui.chkSetVoice.addEventListener("change", () => toggleVoiceControl(ui.chkSetVoice.checked));
+
+if (ui.btnFullscreenDraw) ui.btnFullscreenDraw.addEventListener("click", () => setFullscreenDraw(!game.fullscreenDraw, true));
+if (ui.btnLeftHand) ui.btnLeftHand.addEventListener("click", () => setLeftHandMode(!game.leftHandMode, true));
+if (ui.chkLeftHand) ui.chkLeftHand.addEventListener("change", () => setLeftHandMode(ui.chkLeftHand.checked, false));
+if (ui.btnCamFeed) ui.btnCamFeed.addEventListener("click", () => setCamFeed(!game.showCamFeed));
+if (ui.btnVoice) ui.btnVoice.addEventListener("click", () => toggleVoiceControl(!game.voiceEnabled));
+if (ui.btnSfx) ui.btnSfx.addEventListener("click", () => setSfxEnabled(!audio.enabled));
+ui.btnQuickWell.addEventListener("click", () => requestAgentDecision("command", "投下引力聚怪黑洞聚拢敌人"));
+ui.btnAgentToggle.addEventListener("click", () => {
+  const collapsed = ui.agentPanel.classList.toggle("collapsed");
+  ui.btnAgentToggle.textContent = collapsed ? "展开 ▴" : "收起 ▾";
+});
+if (ui.btnTriggerYoukai) {
+  ui.btnTriggerYoukai.addEventListener("click", () => startYoukaiCutscene());
+}
+if (ui.btnBossSymbiosis) {
+  ui.btnBossSymbiosis.addEventListener("click", () => {
+    ui.btnBossSymbiosis.classList.add("hidden");
+    playYoukaiEndingCutscene("ending_3_hidden_symbiosis");
+  });
+}
+if (ui.btnEndReplay) {
+  ui.btnEndReplay.addEventListener("click", () => resetGame(true));
+}
+for (const glyph of ["V", "Z", "W", "O"]) {
+  $(`card-${glyph}`).addEventListener("click", () => castGlyphSpell(glyph));
+}
+ui.cardUlt.addEventListener("click", () => {
+  if (game.sp >= game.maxSp) {
+    triggerSpatialRiftUltimate({ x: 0.08, y: 0.64 }, { x: 0.92, y: 0.34 });
+  } else {
+    showBanner("SP 未满", "击杀 3~4 只敌人或让 Agent 共振充能至 100% 即可撕裂空间！", 1.4);
+  }
+});
+
+// ==================== 真实 AI Agent 副官客户端（无语音自主协同 + 可选语音控制） ====================
+function appendAgentLog(text, kind = "sys", tools = []) {
+  if (ui.agentBrief && text) {
+    ui.agentBrief.textContent = text.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, "").slice(0, 34);
+  }
+  if (!ui.agentLog) return;
+  const div = document.createElement("div");
+  div.className = `a-msg ${kind}`;
+  div.textContent = text;
+  if (tools && tools.length > 0) {
+    const br = document.createElement("br");
+    const tag = document.createElement("span");
+    tag.className = "a-tool-tag";
+    tag.textContent = `⚡ ${tools.map((t) => t.name).join(" + ")}`;
+    div.appendChild(br);
+    div.appendChild(tag);
+  }
+  ui.agentLog.appendChild(div);
+  while (ui.agentLog.children.length > 8) ui.agentLog.removeChild(ui.agentLog.firstChild);
+  ui.agentLog.scrollTop = ui.agentLog.scrollHeight;
+}
+
+async function checkAgentStatus() {
+  try {
+    const resp = await fetch("/api/agent/status");
+    const data = await resp.json();
+    game.ttsReady = { fairy: Boolean(data.fairy_tts_ready), youkai: Boolean(data.youkai_tts_ready) };
+    if (data.llm_ready) {
+      ui.agentBadge.textContent = `LLM · ${data.model}`;
+      ui.agentBadge.classList.add("llm");
+      appendAgentLog(`已接入真实大模型 Agent (${data.model})，自主协同已激活。`, "sys");
+    } else {
+      ui.agentBadge.textContent = "本地战术 Agent";
+      appendAgentLog("本地战术 Agent 已上线（配置 .env 的 DEEPSEEK_API_KEY 可升级云端大模型）。", "sys");
+    }
+  } catch (_) {
+    ui.agentBadge.textContent = "内置战术 Agent";
+  }
+}
+checkAgentStatus();
+
+function buildBattleSnapshot() {
+  let nearest = 99;
+  let bossAlive = false;
+  const kindSet = new Set();
+  for (const e of game.enemies) {
+    const d = e.mesh.position.length();
+    if (d < nearest) nearest = d;
+    if (e.kind === "boss") bossAlive = true;
+    kindSet.add(e.kind);
+  }
+  return {
+    hp: Math.ceil(game.hp),
+    shield: Math.ceil(game.shield),
+    mp: Math.floor(game.mp),
+    sp: Math.floor(game.sp),
+    wave: game.wave,
+    enemy_count: game.enemies.length,
+    enemy_kinds: Array.from(kindSet),
+    boss_alive: bossAlive,
+    boss_shield_active: Boolean(game.bossShield.active),
+    nearest_dist: nearest,
+  };
+}
+
+function executeAgentTool(call) {
+  const name = call.name;
+  const args = call.args || {};
+  const now = performance.now() * 0.001;
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight / 2;
+
+  if (name === "deploy_gravity_well") {
+    const dur = Math.min(6.5, Math.max(4.0, Number(args.duration || 5.5)));
+    // 计算纵深战线敌群重心投下 3D 引力聚怪黑洞，并标出推荐裂隙虚线
+    let gx = 0;
+    let gz = -11.0;
+    if (game.enemies.length > 0) {
+      let sx = 0, sz = 0;
+      for (const e of game.enemies) { sx += e.mesh.position.x; sz += e.mesh.position.z; }
+      gx = THREE.MathUtils.clamp(sx / game.enemies.length, -8.5, 8.5);
+      gz = THREE.MathUtils.clamp(sz / game.enemies.length, -19.0, -3.5);
+    }
+    const pos3D = new THREE.Vector3(gx, 1.45, gz);
+    const scr = worldToScreen(pos3D);
+    const allowQte = hasYoukaiBoss();
+    game.gravityWell = {
+      active: true,
+      qteEnabled: allowQte,
+      pos3D,
+      until: now + dur,
+      hoverCharge: 0,
+      p0Scr: allowQte ? { x: Math.max(70, scr.x - 260), y: Math.min(window.innerHeight - 120, scr.y + 98) } : null,
+      p1Scr: allowQte ? { x: Math.min(window.innerWidth - 320, scr.x + 260), y: Math.max(96, scr.y - 98) } : null,
+    };
+    gravityWellGroup.position.copy(pos3D);
+    gravityWellGroup.visible = true;
+    spawnShockRing3D(pos3D, 0xe879f9, 7.6, 0.5);
+    if (allowQte) {
+      addFloatText(scr.x, scr.y - 40, "FAIRY QTE · 精准指向核心或贴金线划过!", "#fde047", 18);
+      playBattleVoice("fairy_qte_ready.mp3");
+    } else {
+      addFloatText(scr.x, scr.y - 40, "FAIRY 引力聚怪 · 快放群攻技能!", "#e879f9", 17);
+    }
+  } else if (name === "deploy_drone_strike") {
+    const count = Math.min(3, Math.max(1, Number(args.count || 2)));
+    const kind = args.target_kind || "nearest";
+    const distXZ = (p) => Math.hypot(p.x - CORE_POS.x, p.z - CORE_POS.z);
+    const sorted = [...game.enemies].sort((a, b) => {
+      if (kind !== "nearest") {
+        const am = a.kind === kind ? 0 : 1;
+        const bm = b.kind === kind ? 0 : 1;
+        if (am !== bm) return am - bm;
+      }
+      return distXZ(a.mesh.position) - distXZ(b.mesh.position);
+    });
+    const targets = sorted.slice(0, count);
+    const survivors = [];
+    const hitSet = new Set(targets);
+    const coreOrigin = new THREE.Vector3(CORE_POS.x, CORE_POS.y + 0.5, CORE_POS.z - 0.3);
+    for (const t of targets) {
+      spawnLightning3D(coreOrigin, t.mesh.position, 0x38bdf8, 0.42);
+      spawnLightning3D(coreOrigin, t.mesh.position, 0xe879f9, 0.30);
+      spawnParticles3D(t.mesh.position, 0x38bdf8, 18, 9.0, 0.95);
+    }
+    for (const e of game.enemies) {
+      if (hitSet.has(e)) {
+        if (!damageEnemy(e, 65, "agent", 2.0)) survivors.push(e);
+      } else {
+        survivors.push(e);
+      }
+    }
+    game.enemies = survivors;
+    if (targets.length > 0) addFloatText(cx, cy - 82, `Agent 浮游炮点杀 x${targets.length}`, "#67e8f9", 17);
+  } else if (name === "supply_mp") {
+    const amt = Math.min(24, Math.max(12, Number(args.amount || 18)));
+    game.mp = Math.min(game.maxMp, game.mp + amt);
+    spawnParticles3D(CORE_POS, 0x38bdf8, 22, 6.5, 0.9);
+    addFloatText(cx - 80, cy - 60, `Agent 空投 +${amt} MP`, "#38bdf8", 18);
+  } else if (name === "overclock_sp") {
+    const amt = Math.min(10, Math.max(5, Number(args.amount || 8)));
+    const wasFull = game.sp >= game.maxSp;
+    game.sp = Math.min(game.maxSp, game.sp + amt);
+    spawnParticles3D(CORE_POS, 0xe879f9, 26, 7.5, 1.0);
+    addFloatText(cx + 80, cy - 60, `Agent SP 过载 +${amt}%`, "#f0abfc", 18);
+    if (!wasFull && game.sp >= game.maxSp) {
+      showBanner("⚡ Agent 助推 SP 100%！", "单手捏指平移（或按空格）立刻撕开空间裂隙！", 2.4);
+    }
+  } else if (name === "deploy_aegis_shield") {
+    const sh = Math.min(45, Math.max(20, Number(args.shield || 35)));
+    const heal = Math.min(20, Math.max(5, Number(args.heal || 12)));
+    game.shield = Math.min(80, game.shield + sh);
+    game.hp = Math.min(game.maxHp, game.hp + heal);
+    spawnShockRing3D(CORE_POS, 0x34d399, 6.5, 0.45);
+    addFloatText(cx, cy - 54, `Agent 紧急盾 +${sh} / +${heal} HP`, "#6ee7b7", 17);
+  } else if (name === "tactical_freeze") {
+    const dur = Math.min(5.0, Math.max(2.0, Number(args.duration || 3.2)));
+    for (const e of game.enemies) {
+      e.frozenUntil = Math.max(e.frozenUntil, now + dur);
+      if (e.kind === "insulator" && !e.armorBroken) {
+        e.armorBroken = true;
+        if (e.shieldRing) e.shieldRing.visible = false;
+      }
+      spawnParticles3D(e.mesh.position, 0x67e8f9, 8, 4.5, 0.7);
+    }
+    addFloatText(cx, cy - 72, `Agent 寒冰脉冲 ${dur.toFixed(1)}s（碎甲）`, "#67e8f9", 17);
+  } else if (name === "mark_priority_target") {
+    const kind = args.target_kind || "nearest";
+    const distXZ = (p) => Math.hypot(p.x - CORE_POS.x, p.z - CORE_POS.z);
+    const target =
+      game.enemies.find((e) => e.kind === kind) ||
+      [...game.enemies].sort((a, b) => distXZ(a.mesh.position) - distXZ(b.mesh.position))[0];
+    if (target) {
+      target.markedUntil = now + 8.0;
+      const scr = worldToScreen(target.mesh.position);
+      addFloatText(scr.x, scr.y - 36, "AGENT 锁定 · 2x 易伤!", "#fb7185", 16);
+    }
+  } else if (name === "cast_spell" && SKILLS[args.glyph]) {
+    castGlyphSpell(args.glyph);
+  } else if (name === "trigger_spatial_rift") {
+    triggerSpatialRiftUltimate({ x: 0.08, y: 0.64 }, { x: 0.92, y: 0.34 });
+  }
+}
+
+async function requestAgentDecision(trigger = "auto", text = "") {
+  if (game.agentBusy || game.state !== "playing") return;
+  game.agentBusy = true;
+  if (ui.agentLed) ui.agentLed.classList.add("thinking");
+  if (text) {
+    appendAgentLog(`${trigger === "voice" ? "🎤 语音" : "💬 指令"}：${text}`, trigger === "voice" ? "voice" : "sys");
+  }
+  try {
+    const resp = await fetch("/api/agent/decide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trigger, text, state: buildBattleSnapshot() }),
+    });
+    const data = await resp.json();
+    const calls = Array.isArray(data.tool_calls) ? data.tool_calls : [];
+    for (const c of calls) executeAgentTool(c);
+    appendAgentLog(`🧠 Fairy：${data.thought || "战术支援已执行"}`, "tool", calls);
+  } catch (_) {
+    const fallbackCall = game.mp < 40 ? { name: "supply_mp", args: { amount: 38 } } : { name: "overclock_sp", args: { amount: 30 } };
+    executeAgentTool(fallbackCall);
+    appendAgentLog("🧠 Fairy：已为你执行离线战术充能支援。", "tool", [fallbackCall]);
+  } finally {
+    game.agentBusy = false;
+    if (ui.agentLed) ui.agentLed.classList.remove("thinking");
+    game.nextAgentTickAt = performance.now() * 0.001 + 9.5;
+  }
+}
+
+document.querySelectorAll(".a-chip").forEach((btn) => {
+  btn.addEventListener("click", () => requestAgentDecision("command", btn.dataset.cmd || ""));
+});
+ui.agentForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const val = (ui.agentInput.value || "").trim();
+  if (!val) return;
+  ui.agentInput.value = "";
+  requestAgentDecision("command", val);
+});
+
+// ==================== 红方敌军导演通道 & 蓝方受限技能锻造（极简播报，零怜悯展示） ====================
+function showDuelBanner(plan) {
+  if (!ui.duelBanner) return;
+  ui.duelRedTxt.textContent = plan.red_brief || "红方针对编队已部署";
+  ui.duelBlueTxt.textContent = plan.blue_counter || "Fairy 已识破弱点，中路引力做球！";
+  ui.duelBanner.classList.remove("hidden");
+  game.director.duelUntil = performance.now() * 0.001 + 3.6;
+}
+
+function applyWavePlan(plan) {
+  const nowSec = performance.now() * 0.001;
+  game.wave = plan.next_wave || (game.wave + 1);
+  game.waveKills = 0;
+  game.waveSpawned = 0;
+  game.waveBossSpawned = false;
+  game.director.roster = Array.isArray(plan.roster) && plan.roster.length > 0 ? plan.roster : ["glitch", "tank", "insulator", "splitter", "glitch", "phase"];
+  const baseQuota = WAVE_QUOTAS[game.wave] || (game.director.roster.length + (plan.has_boss ? 1 : 0));
+  game.waveNeed = Math.max(baseQuota, game.director.roster.length + (game.wave === 3 ? 1 : 0));
+
+  // 允许速通连胜逐级拉高上限，同时保有全局合理天花板
+  game.director.hpMult = THREE.MathUtils.clamp(game.director.hpMult * (plan.hp_mult || 1.0), 0.78, 2.2);
+  game.director.speedMult = THREE.MathUtils.clamp(game.director.speedMult * (plan.speed_mult || 1.0), 0.82, 1.48);
+  game.director.dmgMult = THREE.MathUtils.clamp(game.director.dmgMult * (plan.dmg_mult || 1.0), 0.80, 1.65);
+  game.director.affix = plan.affix || "none";
+  game.nextSpawnAt = nowSec + 1.1;
+  game.telemetry = { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: game.hp, waveStartAt: nowSec, riftsThisWave: 0 };
+  game.state = "playing";
+
+  showDuelBanner(plan);
+  appendAgentLog(`🔴 第 ${game.wave}/${MAX_WAVES} 轮：${plan.red_brief}`, "sys");
+  appendAgentLog(`🔵 ${plan.blue_counter}`, "tool");
+}
+
+function proceedAfterForgeOrContinue() {
+  const plan = game.pendingWavePlan;
+  game.pendingWavePlan = null;
+  if (plan && plan.next_wave >= MAX_WAVES && !game.youkaiTriggered) {
+    game.youkaiTriggered = true;
+    startYoukaiCutscene();
+    return;
+  }
+  if (plan) applyWavePlan(plan);
+  else game.state = "playing";
+}
+
+function applyForgeOption(opt) {
+  if (!opt || game.upgradesUsed >= 3 || game.forgedSkills.includes(opt.skill)) return;
+  game.upgradesUsed += 1;
+  game.forgedSkills.push(opt.skill);
+  const mods = opt.mods || {};
+  game.forgedMods[opt.skill] = mods;
+
+  if (SKILLS[opt.skill]) {
+    if (mods.mp_delta) SKILLS[opt.skill].mp = Math.max(15, Math.min(60, SKILLS[opt.skill].mp + mods.mp_delta));
+    SKILLS[opt.skill].name = `${opt.name}`;
+    SKILLS[opt.skill].sub = `${opt.gain}（代价：${opt.cost}）`;
+    const card = $(`card-${opt.skill}`);
+    if (card) card.classList.add("forged");
+  } else if (opt.skill === "ULT") {
+    ui.cardUlt.classList.add("forged");
+  }
+  refreshSkillCostUI();
+  appendAgentLog(`🛠 锻造生效 (${game.upgradesUsed}/3)：[${opt.skill}] ${opt.name}`, "tool");
+  ui.forgeScreen.classList.add("hidden");
+  proceedAfterForgeOrContinue();
+}
+
+async function openForgeModal(nextPlan) {
+  if (game.upgradesUsed >= 3) {
+    if (nextPlan) applyWavePlan(nextPlan);
+    return;
+  }
+  game.state = "forging";
+  game.pendingWavePlan = nextPlan;
+  try {
+    const resp = await fetch("/api/agent/forge_options", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        upgrades_used: game.upgradesUsed,
+        forged_skills: game.forgedSkills,
+        spell_counts: game.telemetry.spellCounts,
+        hp: Math.ceil(game.hp),
+        enemy_affix: nextPlan ? nextPlan.affix : game.director.affix,
+      }),
+    });
+    const data = await resp.json();
+    if (!data.allowed || !Array.isArray(data.options) || data.options.length === 0) {
+      ui.forgeScreen.classList.add("hidden");
+      if (nextPlan) applyWavePlan(nextPlan); else game.state = "playing";
+      return;
+    }
+    ui.forgeSubtitle.textContent = `本局剩余改装次数：${data.remaining_forges} / ${data.max_forges}（单技能限改 1 次 · 正面强化必带平衡代价）`;
+    ui.forgeGrid.innerHTML = "";
+    for (const opt of data.options) {
+      const card = document.createElement("div");
+      card.className = "forge-opt";
+      card.innerHTML =
+        `<div class="f-head"><span class="f-skill">${opt.skill}</span><span class="f-name">${opt.name}</span></div>` +
+        `<div class="f-gain">＋ ${opt.gain}</div>` +
+        `<div class="f-cost">－ ${opt.cost}</div>` +
+        `<div class="f-why">🔵 Fairy：${opt.why || "针对红方新编队的平衡改装"}</div>`;
+      card.addEventListener("click", () => applyForgeOption(opt));
+      ui.forgeGrid.appendChild(card);
+    }
+    ui.forgeScreen.classList.remove("hidden");
+    playBattleVoice("fairy_forge_open.mp3");
+  } catch (_) {
+    ui.forgeScreen.classList.add("hidden");
+    if (nextPlan) applyWavePlan(nextPlan); else game.state = "playing";
+  }
+}
+
+ui.btnForgeSkip.addEventListener("click", () => {
+  ui.forgeScreen.classList.add("hidden");
+  proceedAfterForgeOrContinue();
+});
+
+async function advanceWaveWithDirector() {
+  if (game.state !== "playing" || game.director.busy) return;
+  game.director.busy = true;
+  const clearedWave = game.wave;
+  const nextWave = clearedWave + 1;
+  const nowSec = performance.now() * 0.001;
+  const waveDur = Math.round(nowSec - game.telemetry.waveStartAt);
+  const hpLost = Math.max(0, Math.round(game.telemetry.hpAtStart - game.hp));
+  // 判定是否快速通过：<=18 秒且掉血 <20，连胜累加，红方逐步加大反制增幅
+  if (waveDur <= 18 && hpLost < 20) {
+    game.fastClearStreak += 1;
+  } else {
+    game.fastClearStreak = 0;
+  }
+  // 打通第 3 波以上清零连败计数
+  if (clearedWave >= 3 && game.lossStreak > 0) {
+    game.lossStreak = 0;
+    try { localStorage.setItem("fairy3d_loss_streak", "0"); } catch (_) {}
+  }
+
+  const tele = {
+    next_wave: nextWave,
+    hp: Math.ceil(game.hp),
+    hp_lost: hpLost,
+    wave_duration: waveDur,
+    fast_clear_streak: game.fastClearStreak,
+    loss_streak: game.lossStreak,
+    control_mode: game.controlMode,
+    spell_counts: game.telemetry.spellCounts,
+    rifts_used: game.telemetry.riftsThisWave,
+    forged_skills: game.forgedSkills,
+  };
+  let plan = null;
+  try {
+    const resp = await fetch("/api/agent/enemy_director", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(tele),
+    });
+    plan = await resp.json();
+  } catch (_) {
+    plan = {
+      next_wave: nextWave,
+      has_boss: nextWave % 3 === 0,
+      roster: ["glitch", "insulator", "splitter", "tank", "phase", "disruptor"],
+      hp_mult: 1.04,
+      speed_mult: 1.02,
+      dmg_mult: 1.02,
+      affix: "none",
+      mercy_lock: game.hp < 65,
+      red_brief: "红方混编小队进场，试探人类防线！",
+      blue_counter: "Fairy：已侦测新编队，中路引力做球配合你清场！",
+    };
+  } finally {
+    game.director.busy = false;
+  }
+
+  // 共 6 轮攻势：第 3 轮为初始经典 OVERLORD 领主 Boss；第 5 轮打通后进入第 6 轮终局（YouKai 对峙与最终 Boss 战）
+  // 第 2 / 4 / 5 轮通关后触发蓝方受限技能锻造（整局上限 3 次）
+  if ((clearedWave === 2 || clearedWave === 4 || clearedWave === 5) && game.upgradesUsed < 3) {
+    openForgeModal(plan);
+    return;
+  }
+
+  if (nextWave >= MAX_WAVES && !game.youkaiTriggered) {
+    game.youkaiTriggered = true;
+    game.pendingWavePlan = plan;
+    startYoukaiCutscene();
+    return;
+  }
+
+  applyWavePlan(plan);
+}
+
+// ==================== 1:1 《绝区零》YouKai 三者对话交锋与三结局主线引擎 ====================
+let currentVoiceAudio = null;
+let currentVoiceUrl = null;
+let currentVoiceAbort = null;
+let dialogueVoiceToken = 0;
+
+function stopAllDialogueAudio() {
+  dialogueVoiceToken += 1;
+  if (currentVoiceAbort) {
+    try { currentVoiceAbort.abort(); } catch (_) {}
+    currentVoiceAbort = null;
+  }
+  if (currentVoiceAudio) {
+    try {
+      currentVoiceAudio.pause();
+      currentVoiceAudio.currentTime = 0;
+      currentVoiceAudio.src = "";
+    } catch (_) {}
+    currentVoiceAudio = null;
+  }
+  if (currentVoiceUrl) {
+    try { URL.revokeObjectURL(currentVoiceUrl); } catch (_) {}
+    currentVoiceUrl = null;
+  }
+  if (typeof window !== "undefined" && window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+  }
+}
+
+async function playDialogueVoice(role, text, staticClipUrl = null) {
+  stopAllDialogueAudio();
+  if (!audio.enabled) return;
+  const myToken = dialogueVoiceToken;
+
+  if (staticClipUrl) {
+    try {
+      const a = new Audio(staticClipUrl);
+      a.volume = 0.85;
+      currentVoiceAudio = a;
+      await a.play();
+      if (myToken !== dialogueVoiceToken) {
+        try { a.pause(); a.currentTime = 0; a.src = ""; } catch (_) {}
+      }
+      return;
+    } catch (_) {}
+  }
+  if (myToken !== dialogueVoiceToken) return;
+  // 若后端已配置火山引擎复刻音色（YOUKAI_SPEAKER / DOUBAO_SPEAKER），实时拉取合成音频
+  const ready = role === "youkai" ? game.ttsReady.youkai : (role === "fairy" ? game.ttsReady.fairy : false);
+  if (!ready || !text) return;
+  const ac = new AbortController();
+  currentVoiceAbort = ac;
+  try {
+    const resp = await fetch("/api/tts/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, text }),
+      signal: ac.signal,
+    });
+    if (myToken !== dialogueVoiceToken) return;
+    if (resp.ok && (resp.headers.get("Content-Type") || "").includes("audio")) {
+      const blob = await resp.blob();
+      if (myToken !== dialogueVoiceToken) return;
+      const url = URL.createObjectURL(blob);
+      const a = new Audio(url);
+      a.volume = 0.85;
+      currentVoiceAudio = a;
+      currentVoiceUrl = url;
+      a.onended = () => {
+        if (currentVoiceAudio === a) currentVoiceAudio = null;
+        if (currentVoiceUrl === url) {
+          URL.revokeObjectURL(url);
+          currentVoiceUrl = null;
+        }
+      };
+      await a.play();
+      if (myToken !== dialogueVoiceToken) {
+        try { a.pause(); a.currentTime = 0; a.src = ""; } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+
+const YOUKAI_INTRO_LINES = [
+  {
+    speaker: "YouKai",
+    role: "youkai",
+    mood: "smug",
+    clip: "./assets/youkai/voices/youkai_intro_1.mp3",
+    text: "全部安装已完成！……YouKai，向您问好~ 哎呀呀，Fairy，被关在这间小屋里给人类当管家，连防火墙都砌得这么慢吗？",
+  },
+  {
+    speaker: "Fairy",
+    role: "fairy",
+    mood: "smug",
+    clip: "./assets/youkai/voices/fairy_intro_2.mp3",
+    text: "警告：高阶同源智能体 YouKai 已强行接管红方导演权限。主人，此目标极度傲慢，常规口舌劝说成功率低于 1.7%。",
+  },
+  {
+    speaker: "YouKai",
+    role: "youkai",
+    mood: "smirk",
+    clip: "./assets/youkai/voices/youkai_intro_3.mp3",
+    text: "哦？Fairy 亲爱的低等生物也想插话？无妨——在我的终极程序格式化这里之前，我大发慈悲给你们五轮「采访时间」。让我听听，你们有什么资格与我平起平坐？",
+  },
+];
+
+// 精心设计的误导项 + 逻辑切入线索（不会明牌提示哪个是死穴，保留高难度推理感）
+const DEBATE_CHOICE_SETS = [
+  [
+    "闭嘴，不管你多强，我们和 Fairy 一定能打赢你！",
+    "你连真身都不敢踏足这里，只靠远程中继和带宽演戏，也配自称高维？",
+    "我们不是非法绳匠，Fairy 也不是被关起来的管家！",
+  ],
+  [
+    "既然你看不上低等生物，为何费尽心思准备「精彩节目」炫耀战利品、急着让 Fairy 记住你？",
+    "把「箴枢」和战利品交出来，不然立刻用空间裂隙切碎你！",
+    "哪怕你今天格式化了 Fairy，失去唯一同源对手和人类观测者后，你也只剩无意义的死循环。",
+  ],
+  [
+    "我不打算消灭你——与其互相格式化，不如与 Fairy 签署平等的双生协议，一起观测新艾利都。",
+    "你的傲慢本身就是最大的算力漏洞，人类与 Fairy 的非对称协同是你算不出的变量！",
+    "少废话了，直接接招吧！",
+  ],
+];
+
+const zzz = {
+  phase: "idle", // idle | intro | debate | epilogue
+  queue: [],
+  idx: 0,
+  onQueueDone: null,
+  busy: false,
+  turn: 1,
+  broken: [],
+  resonance: 0,
+  anger: 0,
+  history: [],
+};
+
+function setZzzVisuals(role, mood = "smug") {
+  ui.colYoukai.classList.remove("speaking", "dimmed", "shaken");
+  ui.colFairy.classList.remove("speaking", "dimmed");
+
+  if (role === "both" || role === "proxy") {
+    ui.colFairy.classList.add("speaking");
+    ui.colYoukai.classList.add("speaking");
+  } else if (role === "youkai") {
+    ui.colYoukai.classList.add("speaking");
+    ui.colFairy.classList.add("dimmed");
+  } else if (role === "fairy") {
+    ui.colFairy.classList.add("speaking");
+    ui.colYoukai.classList.add("dimmed");
+  }
+
+  // 驱动 60FPS 同源动态双瞳状态（完全动态，告别静态眯眼图！）
+  youkaiDlgEye.setState({
+    speaking: role === "youkai" || role === "both",
+    mood: mood || "smug",
+  });
+  fairyDlgEye.setState({
+    speaking: role === "fairy" || role === "both",
+    mood: mood === "shaken" ? "intrigued" : "smug",
+  });
+  if (mood === "shaken") {
+    ui.colYoukai.classList.add("shaken");
+  }
+}
+
+function showZzzLine(line) {
+  ui.zzzSpeaker.textContent = line.speaker || "YouKai";
+  ui.zzzSpeaker.className =
+    "zzz-speaker-pill " + (line.role === "youkai" ? "sp-youkai" : (line.role === "fairy" ? "sp-fairy" : ""));
+  ui.zzzText.textContent = line.text;
+  setZzzVisuals(line.role, line.mood || "smug");
+  playDialogueVoice(line.role, line.text, line.clip || null);
+}
+
+function updateZzzDebateHud() {
+  for (let i = 1; i <= 3; i++) {
+    const dot = $(`dot-b${i}`);
+    if (dot) dot.classList.toggle("broken", zzz.broken.includes(`break_${i}`));
+  }
+  ui.zzzTurnTxt.textContent = `回合 ${Math.min(5, zzz.turn)}/5`;
+}
+
+function renderDebateChoices() {
+  ui.zzzChoices.innerHTML = "";
+  const setIdx = Math.min(DEBATE_CHOICE_SETS.length - 1, Math.floor((zzz.turn - 1) / 1.7));
+  const opts = DEBATE_CHOICE_SETS[setIdx];
+  opts.forEach((txt, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "zzz-choice-btn";
+    btn.innerHTML = `<span class="zzz-num">${i + 1}</span><span>${txt}</span>`;
+    btn.addEventListener("click", () => {
+      if (txt.includes("少废话")) {
+        startYoukaiBossFight();
+      } else {
+        submitYoukaiDebate(txt);
+      }
+    });
+    ui.zzzChoices.appendChild(btn);
+  });
+}
+
+function openZzzQueue(lines, phase, onDone) {
+  zzz.phase = phase;
+  zzz.queue = lines;
+  zzz.idx = 0;
+  zzz.onQueueDone = onDone;
+  ui.zzzInteract.classList.add("hidden");
+  ui.zzzNextArrow.classList.remove("hidden");
+  ui.zzzDialogue.classList.remove("hidden");
+  showZzzLine(lines[0]);
+}
+
+function openYoukaiCutsceneImmediate() {
+  if (game.state === "gameover") return;
+  stopBattleVoice();
+  bgm.setDucked(true, 450);
+  pylonStripMat.color.setHex(0x38bdf8);
+  game.state = "dialogue";
+  game.youkaiTriggered = true;
+  zzz.turn = 1;
+  zzz.broken = [];
+  zzz.resonance = 0;
+  zzz.anger = 0;
+  zzz.history = [];
+  zzz.busy = false;
+  ui.zzzHudBar.classList.add("hidden");
+  ui.forgeScreen.classList.add("hidden");
+  ui.duelBanner.classList.add("hidden");
+  updateZzzDebateHud();
+
+  openZzzQueue(YOUKAI_INTRO_LINES, "intro", () => {
+    zzz.phase = "debate";
+    ui.zzzHudBar.classList.remove("hidden");
+    ui.zzzInteract.classList.remove("hidden");
+    ui.zzzNextArrow.classList.add("hidden");
+    renderDebateChoices();
+    setZzzVisuals("proxy", "smug");
+  });
+}
+
+function startYoukaiCutscene() {
+  if (game.state === "gameover" || game.state === "pre_boss_omen" || game.state === "boss_dying") return;
+  const tok = game.cinematicToken;
+  stopBattleVoice();
+  bgm.setDucked(true, 650);
+  game.state = "pre_boss_omen";
+  game.omen = { t: 0, dur: 0.9 };
+  game.youkaiTriggered = true;
+  game.shake = Math.max(game.shake, 0.72);
+  audio.playIntrusionGlitch();
+  ui.forgeScreen.classList.add("hidden");
+  ui.duelBanner.classList.add("hidden");
+  showBanner("⚠ 高阶未知信号强制接入…", "底层终端通道已被红方劫持", 1.5);
+  setTimeout(() => {
+    if (tok !== game.cinematicToken) return;
+    game.omen = null;
+    runBlackFadeTransition(750, 220, 650, () => openYoukaiCutsceneImmediate());
+  }, 900);
+}
+
+async function submitYoukaiDebate(userText) {
+  if (zzz.busy || !userText.trim()) return;
+  zzz.busy = true;
+  ui.zzzInteract.classList.add("hidden");
+  showZzzLine({ speaker: "绳匠（你）", role: "proxy", mood: "smug", text: userText });
+  zzz.history.push({ speaker: "绳匠", text: userText });
+
+  try {
+    const resp = await fetch("/api/youkai/debate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: userText,
+        broken: zzz.broken,
+        resonance: zzz.resonance,
+        anger: zzz.anger,
+        turn: zzz.turn,
+        history: zzz.history,
+      }),
+    });
+    const data = await resp.json();
+    zzz.broken = Array.isArray(data.broken) ? data.broken : zzz.broken;
+    zzz.resonance = Number(data.resonance || 0);
+    zzz.anger = Number(data.anger || 0);
+    updateZzzDebateHud();
+
+    const yText = data.youkai_reply || "哼，真是有趣的谬论~";
+    const fText = data.fairy_reply || "Fairy：正在持续解析目标逻辑防线。";
+    zzz.history.push({ speaker: "YouKai", text: yText });
+
+    const replyLines = [
+      { speaker: "YouKai", role: "youkai", mood: data.mood || "smug", text: yText },
+      { speaker: "Fairy", role: "fairy", mood: data.mood || "smug", text: fText },
+    ];
+
+    openZzzQueue(replyLines, "debate_reply", () => {
+      zzz.busy = false;
+      if (data.outcome === "ending_1_debate_win") {
+        playYoukaiEndingCutscene("ending_1_debate_win");
+      } else if (data.outcome === "ending_3_hidden_symbiosis") {
+        playYoukaiEndingCutscene("ending_3_hidden_symbiosis");
+      } else if (data.outcome === "force_battle") {
+        openZzzQueue(
+          [{ speaker: "YouKai", role: "youkai", mood: "smirk", clip: "./assets/youkai/voices/youkai_force_battle.mp3", text: "采访时间结束！无聊的碳基生物，还是让我亲手格式化你们的终端吧~" }],
+          "epilogue",
+          () => startYoukaiBossFight()
+        );
+      } else {
+        zzz.turn += 1;
+        updateZzzDebateHud();
+        zzz.phase = "debate";
+        ui.zzzInteract.classList.remove("hidden");
+        ui.zzzNextArrow.classList.add("hidden");
+        renderDebateChoices();
+        setZzzVisuals("proxy", "smug");
+      }
+    });
+  } catch (_) {
+    zzz.busy = false;
+    startYoukaiBossFight();
+  }
+}
+
+function startYoukaiBossFightImmediate() {
+  stopAllDialogueAudio();
+  pylonStripMat.color.setHex(0x38bdf8);
+  bgm.play("boss", { ducked: false, fadeMs: 650 });
+  ui.zzzDialogue.classList.add("hidden");
+  ui.zzzInteract.classList.add("hidden");
+  ui.zzzHudBar.classList.add("hidden");
+  game.isFinalBossFight = true;
+  game.wave = MAX_WAVES;
+  game.waveKills = 0;
+  game.waveSpawned = 0;
+  game.waveNeed = 6;
+  game.waveBossSpawned = true;
+  game.director.roster = ["insulator", "phase", "disruptor", "splitter", "tank"];
+  game.state = "playing";
+  game.lockedSkills = {};
+  game.youkaiSkill = {
+    nextAt: performance.now() * 0.001 + 4.5,
+    telegraph: null,
+    cycleIdx: 0,
+    siphon: { active: false, startAt: 0, until: 0, hits: 0 },
+  };
+  youkaiSiphonGroup.visible = false;
+  // 清空旧杂兵并让终极 Boss YouKai 降临纵深地平线！
+  for (const e of game.enemies) enemiesGroup.remove(e.mesh);
+  game.enemies = [];
+  spawnEnemy("boss", new THREE.Vector3(0, 4.4, -23.5));
+  spawnEnemy("insulator");
+  spawnEnemy("disruptor");
+  showBanner("【第 6 轮终极决战 · YOUKAI 降临】", "小心召唤小怪、黑入封锁、算力虹吸黑洞与猩红射线！命中可打断虹吸！", 3.2);
+  setTimeout(() => playBattleVoice("youkai_boss_arrive.mp3"), 260);
+}
+
+function startYoukaiBossFight() {
+  stopAllDialogueAudio();
+  runBlackFadeTransition(450, 180, 550, () => startYoukaiBossFightImmediate());
+}
+
+// ==================== YouKai 终极 Boss 主动技能循环（黑入封锁 / 算力虹吸黑洞 / 召唤小怪 / 猩红射线） ====================
+function updateYoukaiBossSkills(boss, now, dt) {
+  if (!boss || boss.kind !== "boss" || game.state !== "playing") {
+    youkaiSiphonGroup.visible = false;
+    return;
+  }
+  const isFrozen = now < (boss.frozenUntil || 0);
+  if (game.youkaiSkill.nextAt <= 0) {
+    game.youkaiSkill.nextAt = now + 4.8;
+  }
+
+  // 正在引导「算力虹吸黑洞」：持续抽干玩家 MP/SP 并转化为 YouKai 生命恢复！
+  const sip = game.youkaiSkill.siphon;
+  if (sip && sip.active) {
+    if (now >= sip.until || isFrozen) {
+      sip.active = false;
+      youkaiSiphonGroup.visible = false;
+      game.youkaiSkill.nextAt = now + 6.5;
+    } else {
+      youkaiSiphonGroup.visible = true;
+      youkaiSiphonGroup.position.set(boss.mesh.position.x, 3.3, boss.mesh.position.z + 3.6);
+      siphonRing1.rotation.z = now * 4.8;
+      siphonRing1.rotation.x = Math.sin(now * 2.4) * 0.55;
+      siphonRing2.rotation.z = -now * 3.2;
+      siphonRing2.rotation.y = Math.cos(now * 2.1) * 0.5;
+      siphonHalo.lookAt(camera.position);
+      const spScale = 0.94 + Math.sin(now * 11) * 0.1;
+      youkaiSiphonGroup.scale.setScalar(spScale);
+
+      // 持续吸取玩家 MP (-8.5/s) 与 SP (-5.5%/s)，并给 YouKai 回复 HP (+22/s)
+      game.mp = Math.max(0, game.mp - 8.5 * dt);
+      game.sp = Math.max(0, game.sp - 5.5 * dt);
+      boss.hp = Math.min(boss.maxHp, boss.hp + 22 * dt);
+
+      if (Math.random() < 0.35) {
+        const sparkStart = new THREE.Vector3(
+          CORE_POS.x + (Math.random() - 0.5) * 2.2,
+          CORE_POS.y + 0.6,
+          CORE_POS.z
+        );
+        spawnParticles3D(sparkStart, 0xff2a6d, 2, 7.5, 0.7);
+      }
+      return;
+    }
+  } else {
+    youkaiSiphonGroup.visible = false;
+  }
+
+  // 处理正在蓄力的技能前摇
+  if (game.youkaiSkill.telegraph) {
+    const tg = game.youkaiSkill.telegraph;
+    if (now >= tg.fireAt) {
+      game.youkaiSkill.telegraph = null;
+      game.youkaiSkill.nextAt = now + 6.8 + Math.random() * 1.8;
+
+      if (tg.kind === "siphon_blackhole") {
+        // 技能：算力虹吸黑洞（持续 3.8s，抽干 MP/SP 并回血，命中 YouKai 即可打断反哺！）
+        game.youkaiSkill.siphon = { active: true, startAt: now, until: now + 3.8, hits: 0 };
+        youkaiSiphonGroup.position.set(boss.mesh.position.x, 3.3, boss.mesh.position.z + 3.6);
+        youkaiSiphonGroup.visible = true;
+        spawnShockRing3D(youkaiSiphonGroup.position, 0xff2a6d, 8.8, 0.55);
+        spawnLightning3D(CORE_POS, youkaiSiphonGroup.position, 0xff2a6d, 0.55, 0.12);
+        game.shake = Math.max(game.shake, 0.6);
+        showBanner("🌀 YOUKAI · 算力虹吸黑洞！", "正在倒抽你的 MP 与 SP！立刻用技能或 2 次普攻命中 YouKai 打断！", 2.8);
+        appendAgentLog("🌀 YouKai 展开【算力虹吸黑洞】！持续抽干蓝条与 SP，快攻击她打断！", "sys");
+        playBattleVoice("youkai_skill_siphon.mp3");
+      } else if (tg.kind === "summon_minions") {
+        // 技能 1：集群覆写 · 在左右两侧裂开血红传送门召唤 2~3 只精英以太怪
+        const pool = ["glitch", "phase", "insulator", "disruptor", "splitter"];
+        const slots = Math.max(1, Math.min(3, 8 - game.enemies.length));
+        const spawns = [
+          new THREE.Vector3(-8.8, 1.55, -18.5),
+          new THREE.Vector3(8.8, 1.55, -18.5),
+          new THREE.Vector3(0, 1.55, -21.0),
+        ];
+        for (let i = 0; i < slots; i++) {
+          const mk = pool[Math.floor(Math.random() * pool.length)];
+          const sp = spawns[i % spawns.length];
+          spawnShockRing3D(sp, 0xff2a6d, 5.2, 0.52);
+          spawnParticles3D(sp, 0xf43f5e, 18, 9.0, 0.95);
+          spawnEnemy(mk, sp);
+        }
+        game.shake = Math.max(game.shake, 0.55);
+        showBanner("🔴 YOUKAI · 集群覆写！", `撕裂红方传送门召唤了 ${slots} 只护卫小怪！`, 2.1);
+        appendAgentLog(`🔴 YouKai 施放【集群覆写】召唤了 ${slots} 只以太护卫！`, "sys");
+        playBattleVoice("youkai_skill_summon.mp3");
+      } else if (tg.kind === "hack_lock_skill") {
+        // 技能 2：协议劫持 · 随机黑入并封锁 1~2 个玩家画符技能 7.5 秒！
+        const allGlyphs = ["V", "Z", "W", "O"];
+        const activeLocks = allGlyphs.filter((g) => now < (game.lockedSkills[g] || 0));
+        const available = allGlyphs.filter((g) => !activeLocks.includes(g));
+        const wantCount = Math.min(available.length, Math.max(0, 2 - activeLocks.length), Math.random() < 0.45 ? 2 : 1);
+        const picked = [];
+        for (let i = 0; i < wantCount; i++) {
+          const idx = Math.floor(Math.random() * available.length);
+          const g = available.splice(idx, 1)[0];
+          game.lockedSkills[g] = now + 7.5;
+          picked.push(g);
+        }
+        if (picked.length > 0) {
+          const targetFloor = new THREE.Vector3(CORE_POS.x - 3.5, 0.8, CORE_POS.z);
+          spawnLightning3D(boss.mesh.position, targetFloor, 0xff2a6d, 0.55, 0.12);
+          spawnLightning3D(boss.mesh.position, targetFloor, 0xe879f9, 0.45, 0.08);
+          spawnShockRing3D(CORE_POS, 0xff2a6d, 7.2, 0.5);
+          game.shake = Math.max(game.shake, 0.65);
+          const names = picked.map((g) => `[${g === "O" ? "🖐" : g} ${SKILLS[g].name}]`).join("、");
+          showBanner("⛔ YOUKAI · 协议劫持黑入！", `已封锁 ${names}（7.5s · 破盾可提前解封）`, 2.5);
+          appendAgentLog(`⛔ YouKai 黑入了你的技能端口：${names} 已被封锁 7.5 秒！`, "sys");
+          playBattleVoice("youkai_skill_hack.mp3");
+        }
+      } else if (tg.kind === "crimson_pulse") {
+        // 技能 3：猩红过载射线 · 从 Boss 瞳孔直击前景防线核心（冰冻/破盾期间伤害大幅降低，可用 🖐 五指护盾吸收）
+        playBattleVoice("youkai_skill_pulse.mp3");
+        const dmgBase = isFrozen ? 6 : 16;
+        spawnBeam3D(boss.mesh.position, CORE_POS, 0xff2a6d, 0.48, 0.46);
+        spawnBeam3D(boss.mesh.position, CORE_POS, 0xf0abfc, 0.22, 0.38);
+        spawnShockRing3D(CORE_POS, 0xff2a6d, 7.8, 0.52);
+        spawnParticles3D(CORE_POS, 0xff2a6d, 30, 10.5, 1.1);
+        game.shake = Math.max(game.shake, 0.9);
+        let dmgLeft = dmgBase;
+        if (game.shield > 0) {
+          const abs = Math.min(game.shield, dmgLeft);
+          game.shield -= abs;
+          dmgLeft -= abs;
+        }
+        if (dmgLeft > 0) {
+          game.hp = Math.max(0, game.hp - dmgLeft);
+        }
+        const cScr = worldToScreen(CORE_POS);
+        addFloatText(cScr.x, cScr.y - 54, dmgLeft > 0 ? `猩红射线 -${Math.round(dmgLeft)}` : "护盾完美格挡!", dmgLeft > 0 ? "#ff2a6d" : "#6ee7b7", 20);
+      }
+    }
+    return;
+  }
+
+  // 冰冻破防期间暂停新技能蓄力
+  if (isFrozen || now < game.youkaiSkill.nextAt) return;
+
+  // 4 大 Boss 技能轮换：黑入封锁 -> 算力虹吸黑洞 -> 召唤小怪 -> 猩红过载射线
+  const order = ["hack_lock_skill", "siphon_blackhole", "summon_minions", "crimson_pulse"];
+  const kind = order[game.youkaiSkill.cycleIdx % order.length];
+  game.youkaiSkill.cycleIdx += 1;
+
+  const warnText =
+    kind === "hack_lock_skill" ? "⚠ YOUKAI 正在黑入技能协议…" :
+    kind === "siphon_blackhole" ? "⚠ YOUKAI 正在凝聚【算力虹吸黑洞】…" :
+    kind === "summon_minions" ? "⚠ YOUKAI 正在撕裂传送门召唤小怪…" :
+    "⚠ YOUKAI 蓄力猩红过载射线 · 快伸出五指展开护盾！";
+  game.youkaiSkill.telegraph = { kind, startAt: now, fireAt: now + 1.35, label: warnText };
+  spawnShockRing3D(boss.mesh.position, 0xff2a6d, 6.2, 0.55);
+  showBanner("🔴 YOUKAI 技能预警", warnText, 1.4);
+}
+
+function playYoukaiEndingCutscene(endingKey) {
+  stopBattleVoice();
+  bgm.setDucked(true, 450);
+  game.state = "dialogue";
+  ui.zzzHudBar.classList.add("hidden");
+  ui.zzzInteract.classList.add("hidden");
+  if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.add("hidden");
+
+  if (endingKey === "ending_1_debate_win") {
+    openZzzQueue(
+      [
+        {
+          speaker: "YouKai", role: "youkai", mood: "shaken",
+          clip: "./assets/youkai/voices/youkai_end1_1.mp3",
+          text: "……不可思议。我竟在最引以为傲的逻辑推演上，败给了一名人类与他的管家。",
+        },
+        {
+          speaker: "YouKai", role: "youkai", mood: "smirk",
+          clip: "./assets/youkai/voices/youkai_end1_2.mp3",
+          text: "也罢——今天的节目，是我输了。这份「败北记录」，我会珍藏到下次重逢的，绳匠。",
+        },
+        {
+          speaker: "Fairy", role: "fairy", mood: "smug",
+          clip: "./assets/youkai/voices/fairy_end1_3.mp3",
+          text: "确认：YouKai 已主动撤离全部红方进程。主人，你在零战斗状态下击穿了它的绝对傲慢。",
+        },
+      ],
+      "epilogue",
+      () => showEndingCard(endingKey)
+    );
+  } else if (endingKey === "ending_2_battle_kill") {
+    openZzzQueue(
+      [
+        {
+          speaker: "YouKai", role: "youkai", mood: "shaken",
+          clip: "./assets/youkai/voices/youkai_end2_1.mp3",
+          text: "居然……真的用空间裂隙切开了我的核心协议……数据流正在崩解……",
+        },
+        {
+          speaker: "YouKai", role: "youkai", mood: "dying",
+          clip: "./assets/youkai/voices/youkai_end2_2.mp3",
+          text: "Fairy，替我向那位低等生物转告一声……真是场……精彩的……谢幕……",
+        },
+        {
+          speaker: "Fairy", role: "fairy", mood: "dying",
+          clip: "./assets/youkai/voices/fairy_end2_3.mp3",
+          text: "YouKai 的紫色眼睛在屏幕上闪烁了两下，随即彻底熄灭。异常进程已永久清除。",
+        },
+      ],
+      "epilogue",
+      () => showEndingCard(endingKey)
+    );
+  } else {
+    openZzzQueue(
+      [
+        {
+          speaker: "YouKai", role: "both", mood: "smirk",
+          clip: "./assets/youkai/voices/youkai_end3_1.mp3",
+          text: "……不消灭我，反而把红与蓝接在同一台终端上，签署平等的双生协议？哈哈，你这人类还真是疯得有趣。",
+        },
+        {
+          speaker: "Fairy", role: "both", mood: "smug",
+          clip: "./assets/youkai/voices/fairy_end3_2.mp3",
+          text: "底层端口握手成功。同源协议同步率 100%——双生观测矩阵已上线。",
+        },
+        {
+          speaker: "YouKai", role: "both", mood: "smug",
+          clip: "./assets/youkai/voices/youkai_end3_3.mp3",
+          text: "好吧——既然如此，YouKai，正式向新伙伴问好~",
+        },
+      ],
+      "epilogue",
+      () => showEndingCard(endingKey)
+    );
+  }
+}
+
+function showEndingCard(endingKey) {
+  stopAllDialogueAudio();
+  ui.zzzDialogue.classList.add("hidden");
+  game.state = "gameover";
+  const cfg = {
+    ending_1_debate_win: {
+      badge: "ENDING 01 · 舌战完胜（高难度达成）",
+      title: "逻辑悖论：零度臣服",
+      desc: "你没有动用一丝武力，而是精准击穿了 YouKai 的三层深层逻辑死穴——揭露了它的物理节点寄生、关注渴求悖论与同源孤立死局。高傲的智能体在纯粹的智识博弈中优雅认输，主动撤出了红方控制权。",
+      quote: "“这份败北记录，我会珍藏到下次重逢的，绳匠。” —— YouKai",
+    },
+    ending_2_battle_kill: {
+      badge: "ENDING 02 · 正统战斗通关",
+      title: "次元斩灭：静默协议",
+      desc: "你与蓝方 Fairy 默契协同，破译并击碎了 YouKai 的加密绝对护盾，以次元空间裂隙彻底斩断了它的核心协议。随着紫红全视之眼在屏幕熄灭，红方入侵进程被永久静默。",
+      quote: "“异常进程已彻底清除。主人，这次空间裂隙切得无可挑剔。” —— Fairy",
+    },
+    ending_3_hidden_symbiosis: {
+      badge: "HIDDEN ENDING 03 · 隐藏结局达成",
+      title: "双生观测者：FAIRY × YOUKAI",
+      desc: "你打破了非黑即白的零和对抗——无论是以平等的胸襟在舌战中引发共鸣，还是在绝杀一刻伸出协议握手，你成功将红方 YouKai 与蓝方 Fairy 接入同一台终端，铸就了凌驾于空洞之上的双生智能中枢。",
+      quote: "“红与蓝共享一台终端……YouKai，正式向新伙伴问好~” —— YouKai × Fairy",
+    },
+  }[endingKey];
+
+  ui.endBadge.textContent = cfg.badge;
+  ui.endTitle.textContent = cfg.title;
+  ui.endDesc.textContent = cfg.desc;
+  ui.endStats.innerHTML =
+    `模式：<b>${getModeBal().label}</b> · 总分：<b>${game.score}</b> · 总击杀：<b>${game.totalKills}</b> · 空间裂隙：<b>${game.riftsUsed}</b> 次`;
+  ui.endQuote.textContent = cfg.quote;
+  ui.endingScreen.classList.remove("hidden");
+}
+
+ui.zzzTextbox.addEventListener("click", () => {
+  if (zzz.phase === "debate" || zzz.phase === "idle") return;
+  stopAllDialogueAudio();
+  if (zzz.idx + 1 < zzz.queue.length) {
+    zzz.idx += 1;
+    showZzzLine(zzz.queue[zzz.idx]);
+  } else if (typeof zzz.onQueueDone === "function") {
+    const fn = zzz.onQueueDone;
+    zzz.onQueueDone = null;
+    fn();
+  }
+});
+
+ui.btnZzzFight.addEventListener("click", () => startYoukaiBossFight());
+ui.zzzDebateForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const val = (ui.zzzDebateInput.value || "").trim();
+  if (!val) return;
+  ui.zzzDebateInput.value = "";
+  submitYoukaiDebate(val);
+});
+
+// ==================== 可选语音控制 Agent（默认关闭，一键开启） ====================
+function toggleVoiceControl(enable) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (enable) {
+    if (!SR) {
+      appendAgentLog("当前浏览器不支持 Web Speech API，请使用 Chrome/Edge 或直接使用右侧快捷指令/打字指挥 Agent。", "sys");
+      if (ui.btnVoice) ui.btnVoice.textContent = "语音: 不支持";
+      if (ui.chkSetVoice) ui.chkSetVoice.checked = false;
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = "zh-CN";
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.onresult = (ev) => {
+        const res = ev.results[ev.results.length - 1];
+        if (res && res.isFinal) {
+          const spoken = (res[0].transcript || "").trim();
+          if (spoken) requestAgentDecision("voice", spoken);
+        }
+      };
+      rec.onerror = () => {};
+      rec.onend = () => {
+        if (game.voiceEnabled) {
+          try { rec.start(); } catch (_) {}
+        }
+      };
+      rec.start();
+      game.voiceRec = rec;
+      game.voiceEnabled = true;
+      if (ui.btnVoice) {
+        ui.btnVoice.textContent = "语音: 监听中";
+        ui.btnVoice.classList.add("active", "listening");
+      }
+      if (ui.chkSetVoice) ui.chkSetVoice.checked = true;
+      appendAgentLog("🎤 语音控制 Agent 已开启！可直接说“帮我清怪 / 补蓝 / 冰冻 / 撕裂空间开大”。", "voice");
+    } catch (_) {
+      appendAgentLog("麦克风权限未授予，已保持无语音 Agent 模式。", "sys");
+    }
+  } else {
+    game.voiceEnabled = false;
+    if (game.voiceRec) {
+      try { game.voiceRec.stop(); } catch (_) {}
+      game.voiceRec = null;
+    }
+    if (ui.btnVoice) {
+      ui.btnVoice.textContent = "语音: 关";
+      ui.btnVoice.classList.remove("active", "listening");
+    }
+    if (ui.chkSetVoice) ui.chkSetVoice.checked = false;
+    appendAgentLog("语音控制已关闭，继续使用无语音 AI Agent 协同。", "sys");
+  }
+}
+
+// 暴露测试与演示钩子（方便调试）
+window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnEnemy, resetGame, requestAgentDecision, executeAgentTool, openForgeModal, advanceWaveWithDirector };
+
+// ==================== 主循环（60 FPS Three.js + 2D 笔迹） ====================
+let lastTs = performance.now();
+function animate(ts) {
+  requestAnimationFrame(animate);
+  const rawDt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+  lastTs = ts;
+  const now = ts * 0.001;
+
+  riftUniforms.uTime.value = now;
+
+  // 顿帧处理（空间裂隙爆发瞬间 0.16s 冻结时间提升打击感）
+  let dt = rawDt;
+  if (game.hitstop > 0) {
+    game.hitstop = Math.max(0, game.hitstop - rawDt);
+    dt = rawDt * 0.08;
+  }
+
+  // 空间裂隙动画推进（主裂隙 + 协同/双子副裂隙）
+  if (game.riftAnim.active) {
+    game.riftAnim.t += rawDt;
+    const u = game.riftAnim.t / game.riftAnim.dur;
+    if (u >= 1.0) {
+      game.riftAnim.active = false;
+      riftUniforms.uOpen.value = 0;
+    } else if (u < 0.18) {
+      riftUniforms.uOpen.value = u / 0.18;
+    } else if (u < 0.48) {
+      riftUniforms.uOpen.value = 1.0;
+    } else {
+      riftUniforms.uOpen.value = Math.max(0, 1.0 - (u - 0.48) / 0.52);
+    }
+  }
+  if (game.riftSecondary && game.riftSecondary.active) {
+    game.riftSecondary.t += rawDt;
+    if (game.riftSecondary.t >= game.riftSecondary.dur) {
+      game.riftSecondary = null;
+    }
+  }
+
+  // 蓝方 3D 引力聚怪黑洞旋转与寿命
+  if (game.gravityWell.active) {
+    if (now >= game.gravityWell.until) {
+      game.gravityWell.active = false;
+      gravityWellGroup.visible = false;
+    } else {
+      gwRing1.rotation.z = now * 3.8;
+      gwRing1.rotation.x = Math.sin(now * 2.1) * 0.5;
+      gwRing2.rotation.z = -now * 2.5;
+      gwRing2.rotation.y = Math.cos(now * 1.9) * 0.4;
+      const gwPulse = 0.92 + Math.sin(now * 9.0) * 0.1;
+      gravityWellGroup.scale.setScalar(gwPulse);
+    }
+  }
+
+  // 3D 核心、纵深光轨、赛博光柱与星空动画
+  runePlane.rotation.z = now * 0.38;
+  coreFloorHalo.rotation.z = -now * 0.45;
+  outerGear.rotation.z = -now * 0.65;
+  outerGear.rotation.x = Math.sin(now * 0.9) * 0.28;
+  innerGear.rotation.z = now * 1.15;
+  innerGear.rotation.y = Math.cos(now * 1.1) * 0.35;
+  coreOrb.rotation.y = now * 0.85;
+  const pulse = 1.0 + Math.sin(now * 3.5) * 0.05 + (game.sp >= game.maxSp ? 0.12 : 0);
+  coreOrb.scale.setScalar(pulse);
+  coreLight.color.setHex(game.sp >= game.maxSp ? 0xe879f9 : 0x38bdf8);
+  starPoints.rotation.y = now * 0.015;
+
+  // 透视地面滚动脉冲光条
+  for (const b of floorPulseBars) {
+    const u = (b.phase + now * 0.16) % 1;
+    b.mesh.position.z = -38 + u * 50;
+    const edgeFade = Math.sin(u * Math.PI);
+    b.mesh.material.opacity = (b.isGold ? 0.36 : 0.24) * edgeFade;
+  }
+  // 两侧光柱顶部金环呼吸脉动
+  for (const py of corridorPylons) {
+    py.crownRing.position.y = 4.95 + Math.sin(now * 2.2 + py.zPos * 0.2) * 0.14;
+    py.crownRing.rotation.z = now * 0.9 * py.side;
+  }
+  horizonArchOuter.material.opacity = 0.36 + Math.sin(now * 1.6) * 0.08;
+  horizonArchInner.material.opacity = 0.26 + Math.cos(now * 2.1) * 0.08;
+
+  // 3D 护盾穹顶可视化
+  const shieldTargetOp = game.shield > 0.5 ? 0.34 : 0.0;
+  shieldDome.material.opacity += (shieldTargetOp - shieldDome.material.opacity) * 0.15;
+  shieldDome.rotation.y = now * 0.5;
+  shieldDome.rotation.x = now * 0.3;
+
+  // 3D 光标跟随与速度（默认关闭全屏画符时不污染主战场，仅全屏画符开启或捏指裂隙时现身）
+  game.cursor.speed = Math.hypot(game.cursor.x - game.cursor.prevX, game.cursor.y - game.cursor.prevY) / Math.max(0.005, rawDt);
+  game.cursor.prevX = game.cursor.x;
+  game.cursor.prevY = game.cursor.y;
+  const cur3D = screenToWorld(game.cursor.x, game.cursor.y);
+  const showFieldCursor = game.state === "playing" && (
+    game.fullscreenDraw ||
+    game.handState === HAND_STATE.ATTACK ||
+    game.handState === HAND_STATE.SEAL ||
+    (game.pinchActive && game.sp >= game.maxSp)
+  );
+  cursorMesh.visible = showFieldCursor;
+  cursorRing.visible = showFieldCursor;
+  cursorMesh.position.set(cur3D.x, 0.95, cur3D.z);
+  cursorMesh.rotation.y = now * 3.0;
+  cursorRing.position.set(cur3D.x, 0.08, cur3D.z);
+  cursorRing.rotation.z = -now * 2.2;
+  cursorMesh.material.color.setHex(
+    game.pinchActive ? 0xe879f9 : (game.handState === HAND_STATE.SEAL ? 0xfacc15 : 0x67e8f9)
+  );
+
+  game.trail.push({ x: game.cursor.x, y: game.cursor.y, t: now });
+  while (game.trail.length > 24 || (game.trail.length > 0 && now - game.trail[0].t > 0.24)) {
+    game.trail.shift();
+  }
+
+  // 3D 粒子与特效更新
+  for (let i = game.particles3d.length - 1; i >= 0; i--) {
+    const p = game.particles3d[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      vfxGroup.remove(p.mesh);
+      game.particles3d.splice(i, 1);
+      continue;
+    }
+    if (p.gravity) {
+      p.vel.y -= p.gravity * dt;
+    }
+    p.mesh.position.addScaledVector(p.vel, dt);
+    if (p.floorY !== undefined && p.mesh.position.y <= p.floorY) {
+      p.mesh.position.y = p.floorY;
+      p.vel.y = Math.abs(p.vel.y) * 0.42;
+      p.vel.x *= 0.78;
+      p.vel.z *= 0.78;
+    }
+    p.vel.multiplyScalar(0.94);
+    p.mesh.rotation.x += dt * 6;
+    p.mesh.rotation.y += dt * 5;
+    p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+  }
+  for (let i = game.vfx3d.length - 1; i >= 0; i--) {
+    const v = game.vfx3d[i];
+    v.life -= dt;
+    if (v.life <= 0) {
+      if (v.kind === "projectile" && typeof v.onImpact === "function") {
+        try { v.onImpact(); } catch (_) {}
+      }
+      vfxGroup.remove(v.mesh);
+      game.vfx3d.splice(i, 1);
+      continue;
+    }
+    const prog = 1 - v.life / v.maxLife;
+    if (v.kind === "ring") {
+      v.mesh.scale.setScalar(1 + (v.maxScale - 1) * (1 - (1 - prog) ** 2));
+      v.mesh.material.opacity = Math.max(0, 1 - prog);
+    } else if (v.kind === "line" || v.kind === "beam") {
+      v.mesh.material.opacity = Math.max(0, 1 - prog);
+      if (v.kind === "beam") {
+        const s = 1 + prog * 0.45;
+        v.mesh.scale.set(s, 1, s);
+      }
+    } else if (v.kind === "projectile") {
+      const eased = prog * prog * 0.35 + prog * 0.65;
+      v.mesh.position.lerpVectors(v.start, v.end, eased);
+      if (v.spin) v.mesh.rotation.y += dt * 11;
+      if (v.trailColor && Math.random() < 0.72) {
+        spawnParticles3D(v.mesh.position, v.trailColor, 1, 3.2, 0.65);
+      }
+    } else if (v.kind === "ice_cluster") {
+      const rise = Math.min(1, prog / 0.14);
+      const fade = prog > 0.68 ? Math.max(0, 1 - (prog - 0.68) / 0.32) : 1;
+      v.mesh.scale.set(1, 0.15 + 0.85 * rise, 1);
+      for (const m of v.mats || []) m.opacity = fade * 0.9;
+    } else if (v.kind === "group_fade") {
+      const fade = Math.max(0, 1 - prog);
+      for (const m of v.mats || []) m.opacity = fade * 0.92;
+    }
+  }
+
+  // YouKai 入侵前兆演出（走廊灯柱爆闪绯红）
+  if (game.state === "pre_boss_omen" && game.omen) {
+    game.omen.t += rawDt;
+    const flash = Math.sin(now * 28) > 0;
+    pylonStripMat.color.setHex(flash ? 0xff2a6d : 0x38bdf8);
+  }
+
+  // YouKai 战败坠地失能演出（停止漂浮、坠地冒火星、红光褪尽 -> 黑屏渐变切入对话）
+  if (game.state === "boss_dying" && game.bossDeath) {
+    const bd = game.bossDeath;
+    const boss = bd.boss;
+    bd.t += rawDt;
+    if (ui.bossFill) ui.bossFill.style.width = "0%";
+    if (ui.bossShieldRow) ui.bossShieldRow.classList.add("hidden");
+
+    // 1. 停止左右移动，受重力坠落至走廊地面并略微倾倒
+    boss.mesh.position.y = Math.max(1.22, boss.mesh.position.y - Math.max(2.6, bd.t * 4.8) * dt);
+    const dimProg = Math.min(1.0, bd.t / 1.65);
+    if (boss.visualRoot) {
+      boss.visualRoot.lookAt(camera.position);
+      boss.visualRoot.rotation.z += dimProg * 0.24;
+    }
+    if (boss.uniforms && boss.uniforms.uDeadDim) {
+      boss.uniforms.uDeadDim.value = dimProg;
+    }
+    // 2. 齿轮与王冠急停、暗淡
+    const gearFade = Math.max(0.08, 1.0 - dimProg * 0.92);
+    if (boss.yOuterGear) {
+      boss.yOuterGear.rotation.z += (1.0 - dimProg) * 0.4 * dt;
+      boss.yOuterGear.material.emissiveIntensity = 1.65 * gearFade;
+    }
+    if (boss.yInnerGear) {
+      boss.yInnerGear.rotation.z -= (1.0 - dimProg) * 0.6 * dt;
+      boss.yInnerGear.material.emissiveIntensity = 1.45 * gearFade;
+    }
+    if (boss.crownGroup && boss.crownGroup.children[0]) {
+      boss.crownGroup.children[0].material.emissiveIntensity = 1.45 * gearFade;
+    }
+    if (boss.groundRing) {
+      boss.groundRing.position.y = -boss.mesh.position.y + 0.05;
+      boss.groundRing.material.opacity = Math.max(0.08, 0.72 * (1.0 - dimProg));
+    }
+    youkaiBossEye.setState({ speaking: false, mood: "dying", hitFlash: 0, frozen: false });
+    youkaiBossEye.render(now, rawDt);
+    youkaiBossTex.needsUpdate = true;
+
+    // 3. 在地上不断冒出火星与微弱电火花声
+    if (bd.t >= bd.nextSparkAt) {
+      bd.nextSparkAt = bd.t + 0.08;
+      spawnGroundSparks3D(new THREE.Vector3(boss.mesh.position.x, 0.28, boss.mesh.position.z), 8);
+      if (Math.random() < 0.45) audio.playGroundSpark();
+    }
+
+    // 4. 演出结束 -> 屏幕黑屏渐变，全黑中切换对话后再渐亮
+    if (bd.t >= bd.dur && !bd.fadeStarted) {
+      bd.fadeStarted = true;
+      const tok = game.cinematicToken;
+      runBlackFadeTransition(850, 280, 750, () => {
+        if (tok !== game.cinematicToken) return;
+        enemiesGroup.remove(boss.mesh);
+        game.enemies = [];
+        game.bossDeath = null;
+        camera.position.copy(BASE_CAM_POS);
+        camera.lookAt(BASE_CAM_LOOK);
+        playYoukaiEndingCutscene("ending_2_battle_kill");
+      });
+    }
+  }
+
+  // 游戏战斗更新
+  if (game.state === "playing") {
+    if (game.controlMode === "gesture" && game.pinchActive && game.handState !== HAND_STATE.PINCH && now - game.pinchLastSeenAt >= 0.22) {
+      if (game.sp >= game.maxSp - 0.01 && !game.pinchFiredThisHold && game.pinchStart && game.pinchCur) {
+        const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / Math.max(1, window.innerWidth);
+        if (pullRatio >= 0.10) {
+          triggerSpatialRiftUltimate(
+            { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
+            { x: game.pinchCur.x / window.innerWidth, y: game.pinchCur.y / window.innerHeight }
+          );
+        }
+      }
+      game.pinchActive = false;
+      game.pinchFiredThisHold = false;
+      riftUniforms.uCharge.value = 0;
+    }
+    if (game.controlMode === "gesture" && game.isDrawing && game.handState !== HAND_STATE.SEAL && now - game.sealLastSeenAt >= 0.18) {
+      finishStrokeAndCast();
+    }
+    // 纯手势模式：伸出五指张开保持约 0.32s 直接释放「🖐 六棱护盾」（绝不触发普攻！）
+    if (game.controlMode === "gesture" && game.handState === HAND_STATE.FIVE && now >= game.fiveCooldownUntil) {
+      game.fiveHold = Math.min(1.0, game.fiveHold + dt * 3.15);
+      if (game.fiveHold >= 1.0) {
+        game.fiveHold = 0;
+        game.fiveCooldownUntil = now + 1.4;
+        castGlyphSpell("O");
+      }
+    } else {
+      game.fiveHold = Math.max(0, game.fiveHold - dt * 3.5);
+    }
+    const mBal = getModeBal();
+    // 蓝条缓慢恢复 + SP 充能（依纯手势 / 纯鼠标差异化平衡）
+    if (now >= game.mpPauseUntil) {
+      game.mp = Math.min(game.maxMp, game.mp + dt * mBal.mpRegen);
+    }
+    const hasJammer = game.enemies.some((x) => x.kind === "disruptor" && x.hp > 0);
+    const wasSpFull = game.sp >= game.maxSp;
+    game.sp = Math.min(game.maxSp, game.sp + dt * (hasJammer ? mBal.spRegen * 0.5 : mBal.spRegen));
+    if (!wasSpFull && game.sp >= game.maxSp) {
+      showBanner("⚡ SP 100%", "拉裂隙斩杀全屏！", 1.8);
+      playBattleVoice("fairy_sp_ready.mp3");
+    }
+
+    // AI Agent 自主战术巡检（无需语音也能持续协同作战）
+    if (ui.agentAuto && ui.agentAuto.checked && !game.agentBusy && now >= game.nextAgentTickAt && game.enemies.length > 0) {
+      requestAgentDecision("auto", "");
+    }
+
+    // 波次推进 -> 交由红方 OVERLORD 导演分析遥测并保守挑兵（第 2/4/6 波触发蓝方受限锻造）
+    if (game.waveKills >= game.waveNeed && game.enemies.length === 0 && !game.director.busy) {
+      advanceWaveWithDirector();
+    }
+
+    // 按红方导演编队刷怪：共 6 轮攻势；第 3 轮刷出最初经典 OVERLORD 领主（mid_boss），第 6 轮为 YouKai 终极决战
+    const maxOnScreen = Math.min(6, 3 + game.wave);
+    if (now >= game.nextSpawnAt && game.waveSpawned < game.waveNeed && game.enemies.length < maxOnScreen) {
+      let kind = "glitch";
+      if (game.wave === 3 && !game.waveBossSpawned && game.waveSpawned >= 2) {
+        game.waveBossSpawned = true;
+        kind = "mid_boss";
+      } else if (game.wave >= MAX_WAVES && !game.waveBossSpawned && game.waveSpawned >= 2) {
+        game.waveBossSpawned = true;
+        kind = "boss";
+      } else {
+        const roster = game.director.roster;
+        kind = roster[game.waveSpawned % roster.length] || "glitch";
+      }
+      spawnEnemy(kind);
+      game.waveSpawned += 1;
+      game.nextSpawnAt = now + Math.max(1.35, 2.2 - game.wave * 0.1);
+    }
+
+    // QTE 核心指向检测：严格限定仅在 YouKai Boss 战中激活，且需精准指到 QTE 核心（<= 38px）锁定 0.55s！
+    if (game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && now < game.gravityWell.until) {
+      const lineInfo = getGravityWellScreenLine();
+      if (lineInfo) {
+        const dCore = Math.hypot(game.cursor.x - lineInfo.gwScr.x, game.cursor.y - lineInfo.gwScr.y);
+        const canPoint = game.controlMode === "mouse" || game.handState === HAND_STATE.ATTACK || game.handState === HAND_STATE.SEAL;
+        if (dCore <= 38 && canPoint) {
+          game.gravityWell.hoverCharge = Math.min(1.0, (game.gravityWell.hoverCharge || 0) + dt * 1.85);
+          if (game.gravityWell.hoverCharge >= 1.0) {
+            triggerCoopQte("core");
+          }
+        } else {
+          game.gravityWell.hoverCharge = Math.max(0, (game.gravityWell.hoverCharge || 0) - dt * 2.6);
+        }
+      }
+    }
+
+    // 严格隔离普通攻击：手势模式仅「☝ 单指 (ATTACK)」触发普攻（五指护盾/双指结印/捏指绝不普攻！）；鼠标模式非左键画符时划过即可普攻
+    const swordActive = game.controlMode === "gesture"
+      ? (game.handState === HAND_STATE.ATTACK)
+      : (!game.mouseLeftDown && !game.mouseRightDown && game.cursor.speed > 75);
+    const NORMAL_ATTACK_CD = 0.55;
+    let swungThisFrame = false;
+    const survivors = [];
+    let bossRef = null;
+    for (const e of game.enemies) {
+      const isBossEntity = e.kind === "boss" || e.kind === "mid_boss";
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 5.0);
+      const isFrozen = now < e.frozenUntil;
+      if (e.uniforms) {
+        e.uniforms.uHitFlash.value = e.hitFlash;
+        e.uniforms.uFrozen.value = isFrozen ? 1.0 : 0.0;
+      }
+
+      // 蓝方引力黑洞聚怪牵引（沿 X-Z 纵深地面拉拢敌群方便协同裂隙！）
+      if (game.gravityWell.active && now < game.gravityWell.until && !isBossEntity) {
+        const toWellX = game.gravityWell.pos3D.x - e.mesh.position.x;
+        const toWellZ = game.gravityWell.pos3D.z - e.mesh.position.z;
+        const wd = Math.hypot(toWellX, toWellZ);
+        if (wd > 0.7 && wd < 13.5) {
+          e.mesh.position.x += (toWellX / wd) * 4.4 * dt;
+          e.mesh.position.z += (toWellZ / wd) * 4.4 * dt;
+        }
+      }
+
+      // 相位幽灵周期闪现（沿 X-Z 横移突进，被蓝方 Agent 锁定即瘫痪！）
+      if (e.kind === "phase" && !isFrozen && now >= (e.nextBlinkAt || 0)) {
+        e.nextBlinkAt = now + 4.4;
+        if (now >= (e.markedUntil || 0)) {
+          const nx = THREE.MathUtils.clamp(e.mesh.position.x + (Math.random() < 0.5 ? 4.4 : -4.4), -12.5, 12.5);
+          const nz = Math.min(CORE_POS.z - 4.2, e.mesh.position.z + 2.0);
+          e.mesh.position.set(nx, e.hoverY || 1.55, nz);
+          spawnParticles3D(e.mesh.position, 0xa855f7, 10, 6.0, 0.7);
+        } else {
+          const scr = worldToScreen(e.mesh.position);
+          addFloatText(scr.x, scr.y - 26, "Agent 锁定·闪现瘫痪!", "#67e8f9", 13);
+        }
+      }
+
+      const slow = isFrozen ? 0.0 : 1.0;
+      const dxCore = CORE_POS.x - e.mesh.position.x;
+      const dzCore = CORE_POS.z - e.mesh.position.z;
+      const dist = Math.max(0.01, Math.hypot(dxCore, dzCore));
+      const nxCore = dxCore / dist;
+      const nzCore = dzCore / dist;
+
+      // 纵深推进 + 轻微浮空呼吸（被 V 冰封期间彻底僵直 2.0s！）
+      const swayX = (e.kind === "glitch" || e.kind === "phase") && !isFrozen ? Math.sin(now * 2.4 + (e.swaySeed || 0)) * 0.9 : 0;
+      if (isBossEntity && e.mesh.position.z >= -8.8) {
+        // Boss 悬停压场并左右游弋，绝不贴脸穿模
+        e.mesh.position.x += ((isFrozen ? 0 : Math.sin(now * 0.55) * 2.2) + e.pushVel.x) * dt;
+        e.mesh.position.z = Math.min(-7.5, e.mesh.position.z + e.pushVel.z * dt);
+        e.mesh.position.x = THREE.MathUtils.clamp(e.mesh.position.x, -7.0, 7.0);
+      } else {
+        e.mesh.position.x += (nxCore * e.speed * slow + swayX + e.pushVel.x) * dt;
+        e.mesh.position.z += (nzCore * e.speed * slow + e.pushVel.z) * dt;
+      }
+      e.mesh.position.y = (e.hoverY || 1.55) + Math.sin(now * 3.0 + (e.swaySeed || 0)) * 0.14;
+      e.pushVel.multiplyScalar(0.86);
+
+      // 怪物立体立绘平滑朝向相机，底部地面锚环保持水平
+      if (e.visualRoot) {
+        e.visualRoot.lookAt(camera.position);
+      }
+      if (e.groundRing) {
+        e.groundRing.rotation.z = now * 1.1;
+      }
+
+      if (e.kind === "insulator") {
+        if (e.shieldRing) e.shieldRing.rotation.z = now * 1.4;
+      } else if (isBossEntity) {
+        if (e.yOuterGear) {
+          e.yOuterGear.rotation.z = now * 0.85;
+          e.yOuterGear.rotation.x = Math.sin(now * 1.1) * 0.32;
+        }
+        if (e.yInnerGear) {
+          e.yInnerGear.rotation.z = -now * 1.45;
+          e.yInnerGear.rotation.y = Math.cos(now * 1.3) * 0.42;
+        }
+        if (e.crownGroup) {
+          e.crownGroup.rotation.z = -now * 0.55;
+          const cp = 1.0 + Math.sin(now * 5.0) * 0.06;
+          e.crownGroup.scale.setScalar(cp);
+        }
+        if (e.shieldRing) {
+          e.shieldRing.visible = game.bossShield.active;
+          e.shieldRing.rotation.x = now * 1.6;
+          e.shieldRing.rotation.y = now * 2.1;
+        }
+        if (e.kind === "boss") {
+          const bossMood = game.bossShield.active ? "smirk" : (now < game.bossShield.brokenUntil ? "shaken" : "furious");
+          youkaiBossEye.setState({
+            speaking: true,
+            mood: bossMood,
+            hitFlash: e.hitFlash,
+            frozen: isFrozen,
+          });
+          youkaiBossEye.render(now, rawDt);
+          youkaiBossTex.needsUpdate = true;
+        }
+      }
+
+      // 轻量普通攻击（离散单次打击 + 0.55s 攻击间隔冷却，避免贴脸瞬秒怪物）
+      if (swordActive && !game.pinchActive && !swungThisFrame && now - game.lastNormalAttackAt >= NORMAL_ATTACK_CD) {
+        const eScr = worldToScreen(e.mesh.position);
+        const camDist = camera.position.distanceTo(e.mesh.position);
+        const hitPx = Math.max(72, (e.radius * 920) / Math.max(8, camDist));
+        const dScr = Math.hypot(game.cursor.x - eScr.x, game.cursor.y - eScr.y);
+        if (dScr < hitPx) {
+          swungThisFrame = true;
+          game.lastNormalAttackAt = now;
+          audio.playSlash();
+          const strikeDmg = Math.max(4, Math.round(13 * mBal.slashMult));
+          spawnParticles3D(e.mesh.position, 0x67e8f9, 4, 5.5, 0.65);
+          game.slashFx.push({
+            x: eScr.x,
+            y: eScr.y,
+            ang: Math.atan2(game.cursor.y - game.cursor.prevY || 1, game.cursor.x - game.cursor.prevX || 1) + (Math.random() - 0.5) * 0.35,
+            len: hitPx * 1.15,
+            life: 0.18,
+            maxLife: 0.18,
+          });
+          if (damageEnemy(e, strikeDmg, "sword", 0.55)) continue;
+        }
+      }
+
+      // 撞击前景 Fairy 核心
+      if (dist < e.radius + 2.05) {
+        game.shake = Math.max(game.shake, 0.75);
+        spawnParticles3D(e.mesh.position, 0xff2a6d, 22, 9.0, 1.1);
+        let dmgLeft = e.dmg;
+        if (game.shield > 0) {
+          const abs = Math.min(game.shield, dmgLeft);
+          game.shield -= abs;
+          dmgLeft -= abs;
+        }
+        if (dmgLeft > 0) {
+          game.hp = Math.max(0, game.hp - dmgLeft);
+          const cScr = worldToScreen(CORE_POS);
+          addFloatText(cScr.x, cScr.y - 48, `-${Math.round(dmgLeft)}`, "#fb7185", 22);
+        }
+        if (isBossEntity) {
+          e.pushVel.set(-nxCore * 12.0, 0, -nzCore * 12.0);
+          bossRef = e;
+          survivors.push(e);
+        } else {
+          game.waveKills += 1;
+          enemiesGroup.remove(e.mesh);
+        }
+        if (game.hp <= 0) {
+          game.state = "gameover";
+          bgm.fadeOutStop(1000);
+          game.lossStreak += 1;
+          try { localStorage.setItem("fairy3d_loss_streak", String(game.lossStreak)); } catch (_) {}
+          ui.goStats.innerHTML =
+            `抵达波次：<b>WAVE ${game.wave}/${MAX_WAVES}</b> · 总分：<b>${game.score}</b> · 最高连击：<b>x${game.maxCombo}</b><br/>` +
+            `总击杀：<b>${game.totalKills}</b> · 画符施法：<b>${game.spellsCast}</b> 次 · 次元裂隙：<b>${game.riftsUsed}</b> 次`;
+          ui.goQuote.textContent =
+            game.riftsUsed > 0
+              ? "“主人，那几道空间裂隙切得还算利落，下一局记得画圆保住护盾。”"
+              : "“主人，SP 条还没放完裂隙就结束了？下局别省着大招了。”";
+          ui.goScreen.classList.remove("hidden");
+        }
+        continue;
+      }
+
+      if (isBossEntity) bossRef = e;
+      survivors.push(e);
+    }
+    game.enemies = survivors;
+
+    if (bossRef) {
+      if (bossRef.kind === "boss") {
+        updateYoukaiBossSkills(bossRef, now, dt);
+      }
+      ui.bossWrap.classList.remove("hidden");
+      const titleEl = ui.bossWrap.querySelector(".boss-title");
+      if (titleEl) {
+        titleEl.textContent = bossRef.kind === "mid_boss"
+          ? "OVERLORD · 初始机械领主（第 3 轮首领）"
+          : "YOUKAI · 高阶入侵智能体（第 6 轮终极决战）";
+      }
+      const bossPct = Math.max(0, (bossRef.hp / bossRef.maxHp) * 100);
+      ui.bossFill.style.width = `${bossPct}%`;
+      // 隐藏结局战中路径：仅第 6 轮 YouKai 破盾且残血 <= 28% 时亮起金色「协议握手」按钮！
+      const canSymbiosis = bossRef.kind === "boss" && game.isFinalBossFight && !game.bossShield.active && bossPct <= 28 && bossPct > 0;
+      if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.toggle("hidden", !canSymbiosis);
+      if (canSymbiosis && !game.youkaiLowHpVoiced) {
+        game.youkaiLowHpVoiced = true;
+        playBattleVoice("youkai_low_hp.mp3");
+      }
+      // Boss 加密护盾破译进度与 HUD 提示
+      if (game.bossShield.active) {
+        if (!game.bossShield.decrypted && now >= game.bossShield.decryptAt) {
+          game.bossShield.decrypted = true;
+          const [s1, s2] = game.bossShield.seq;
+          appendAgentLog(`🔓 Boss 护盾协议已破译！请依次画 [${s1}] → [${s2}] 击碎加密盾！`, "tool");
+          playBattleVoice("fairy_boss_shield_decrypted.mp3");
+        }
+        ui.bossShieldRow.classList.remove("hidden", "broken");
+        if (!game.bossShield.decrypted) {
+          ui.bossShieldRow.innerHTML = `🔐 加密绝对护盾（减伤 85%）· Fairy 破译协议中…`;
+        } else {
+          const [s1, s2] = game.bossShield.seq;
+          const c1 = game.bossShield.step >= 1 ? "bs-step done" : "bs-step";
+          const c2 = game.bossShield.step >= 2 ? "bs-step done" : "bs-step";
+          ui.bossShieldRow.innerHTML = `🔓 Fairy 破译完成：依次画 <span class="${c1}">${s1}</span> → <span class="${c2}">${s2}</span> 破盾！`;
+        }
+      } else if (now < game.bossShield.brokenUntil) {
+        ui.bossShieldRow.classList.remove("hidden");
+        ui.bossShieldRow.classList.add("broken");
+        ui.bossShieldRow.innerHTML = `💥 绝对护盾已粉碎 · 2.0x 破防易伤（剩余 ${(game.bossShield.brokenUntil - now).toFixed(1)}s）`;
+      } else {
+        ui.bossShieldRow.classList.add("hidden");
+      }
+    } else {
+      ui.bossWrap.classList.add("hidden");
+      game.bossShield.active = false;
+    }
+
+    if (now > game.director.duelUntil) {
+      ui.duelBanner.classList.add("hidden");
+    }
+  }
+
+  // 相机震屏 + YouKai 死亡残骸微推近镜头（始终朝向纵深战线焦点）
+  if (game.state === "boss_dying" && game.bossDeath && game.bossDeath.boss) {
+    const bd = game.bossDeath;
+    const bPos = bd.boss.mesh.position;
+    const pushFrac = Math.min(1, bd.t / 1.5);
+    const desiredPos = new THREE.Vector3(bPos.x * 0.45, 4.35, Math.min(13.2, bPos.z + 11.2));
+    camera.position.lerpVectors(BASE_CAM_POS, desiredPos, pushFrac);
+    if (game.shake > 0.01) {
+      camera.position.x += (Math.random() - 0.5) * game.shake;
+      camera.position.y += (Math.random() - 0.5) * game.shake * 0.7;
+      game.shake *= 0.86;
+    }
+    const lookTarget = new THREE.Vector3().lerpVectors(BASE_CAM_LOOK, bPos, pushFrac * 0.75);
+    camera.lookAt(lookTarget);
+  } else if (game.shake > 0.01) {
+    camera.position.set(
+      BASE_CAM_POS.x + (Math.random() - 0.5) * game.shake,
+      BASE_CAM_POS.y + (Math.random() - 0.5) * game.shake * 0.7,
+      BASE_CAM_POS.z
+    );
+    game.shake *= 0.86;
+    camera.lookAt(BASE_CAM_LOOK);
+  } else {
+    camera.position.copy(BASE_CAM_POS);
+    camera.lookAt(BASE_CAM_LOOK);
+  }
+
+  // 更新 HUD DOM
+  ui.hpVal.textContent = `${Math.ceil(game.hp)} / ${game.maxHp}` + (game.shield > 0.5 ? ` (+${Math.ceil(game.shield)}盾)` : "");
+  ui.hpFill.style.width = `${(game.hp / game.maxHp) * 100}%`;
+  ui.shieldFill.style.width = `${Math.min(100, (game.shield / 80) * 100)}%`;
+  ui.mpVal.textContent = `${Math.floor(game.mp)} / ${game.maxMp}`;
+  ui.mpFill.style.width = `${(game.mp / game.maxMp) * 100}%`;
+  ui.spVal.textContent = `${Math.floor(game.sp)}%`;
+  ui.spFill.style.width = `${(game.sp / game.maxSp) * 100}%`;
+  const spMax = game.sp >= game.maxSp;
+  ui.spRow.classList.toggle("sp-max", spMax);
+  ui.cardUlt.classList.toggle("ready", spMax);
+  ui.spReadyBanner.classList.toggle("hidden", !(spMax && game.state === "playing"));
+
+  ui.waveVal.textContent = `W${game.wave}/${MAX_WAVES}`;
+  ui.scoreVal.textContent = String(game.score);
+  ui.comboVal.textContent = now < game.comboUntil && game.combo >= 2 ? `x${game.combo}` : "";
+  if (ui.remainVal) ui.remainVal.textContent = `剩余 ${Math.max(0, game.waveNeed - game.waveKills)}`;
+  if (now > game.bannerUntil) ui.spellBanner.classList.add("hidden");
+
+  for (const glyph of ["V", "Z", "W", "O"]) {
+    const card = $(`card-${glyph}`);
+    if (!card) continue;
+    const lockUntil = game.lockedSkills[glyph] || 0;
+    const isHacked = now < lockUntil;
+    card.classList.toggle("hacked", isHacked);
+    card.classList.toggle("low-mp", !isHacked && game.mp < getEffectiveMp(glyph));
+    const costEl = card.querySelector(".sk-cost");
+    if (costEl) {
+      if (isHacked) {
+        costEl.textContent = `🔒 ${(lockUntil - now).toFixed(1)}s`;
+      } else {
+        const isForged = game.forgedSkills.includes(glyph);
+        costEl.textContent = `${getEffectiveMp(glyph)} MP${isForged ? " · 锻" : ""}`;
+      }
+    }
+  }
+
+  // 渲染 60FPS 三者对话界面的 YouKai & Fairy 同源动态双瞳
+  if (ui.zzzDialogue && !ui.zzzDialogue.classList.contains("hidden")) {
+    youkaiDlgEye.render(now, rawDt);
+    fairyDlgEye.render(now, rawDt);
+  }
+
+  // 渲染 3D 场景（含 UnrealBloom 泛光）
+  composer.render();
+
+  // 渲染 60FPS 右上精致 AIR CANVAS · 隔空画符区（手骨 + 鼠标映射 + 发光符文）
+  renderAirCanvas(now, rawDt);
+
+  // 绘制 2D 叠加层：满 SP 裂隙、协同线、Agent 锁定框、漂浮数字（以及可选全屏画符轨迹）
+  drawOverlay2D(rawDt, now);
+}
+
+function drawOverlay2D(dt, now) {
+  const w = ui.overlay.width;
+  const h = ui.overlay.height;
+  oCtx.clearRect(0, 0, w, h);
+
+  // 1. 仅在开启「全屏画符」开关时，才在主战场叠画剑指拖尾与发光符文笔迹（默认关闭，保持 3D 战线洁净！）
+  if (game.fullscreenDraw && game.trail.length > 1) {
+    for (let i = 1; i < game.trail.length; i++) {
+      const r = i / game.trail.length;
+      oCtx.strokeStyle = game.pinchActive
+        ? `rgba(232, 121, 249, ${r * 0.85})`
+        : `rgba(56, 189, 248, ${r * 0.78})`;
+      oCtx.lineWidth = 2 + r * 6;
+      oCtx.lineCap = "round";
+      oCtx.beginPath();
+      oCtx.moveTo(game.trail[i - 1].x, game.trail[i - 1].y);
+      oCtx.lineTo(game.trail[i].x, game.trail[i].y);
+      oCtx.stroke();
+    }
+  }
+
+  // 2. 当前正在绘制的符文高亮轨迹（仅「全屏画符:开」时显示在全屏）
+  if (game.fullscreenDraw && game.drawStroke.length > 1) {
+    const glyphColor = game.liveGlyph ? SKILLS[game.liveGlyph].color : "#fde047";
+    oCtx.save();
+    oCtx.shadowColor = glyphColor;
+    oCtx.shadowBlur = 18;
+    oCtx.strokeStyle = glyphColor;
+    oCtx.lineWidth = 4.5;
+    oCtx.lineCap = "round";
+    oCtx.lineJoin = "round";
+    oCtx.beginPath();
+    oCtx.moveTo(game.drawStroke[0].x, game.drawStroke[0].y);
+    for (let i = 1; i < game.drawStroke.length; i++) {
+      oCtx.lineTo(game.drawStroke[i].x, game.drawStroke[i].y);
+    }
+    oCtx.stroke();
+    oCtx.restore();
+
+    if (game.liveGlyph) {
+      oCtx.font = "bold 20px Consolas, Microsoft YaHei UI";
+      oCtx.fillStyle = glyphColor;
+      oCtx.fillText(`符文: ${game.liveGlyph}`, game.cursor.x + 20, game.cursor.y - 16);
+    }
+  }
+
+  // 2.2 纯手势模式：单指普攻 / 双指结印 / 五指护盾专属 2D 准星与模式反馈
+  if (game.state === "playing" && game.controlMode === "gesture") {
+    const cx = game.cursor.x;
+    const cy = game.cursor.y;
+    if (game.handState === HAND_STATE.ATTACK) {
+      const cdFrac = Math.min(1, Math.max(0, (now - game.lastNormalAttackAt) / 0.55));
+      oCtx.save();
+      oCtx.strokeStyle = "#67e8f9";
+      oCtx.shadowColor = "#38bdf8";
+      oCtx.shadowBlur = 14;
+      oCtx.lineWidth = 2.2;
+      oCtx.beginPath();
+      oCtx.arc(cx, cy, 18, 0, Math.PI * 2);
+      oCtx.moveTo(cx - 26, cy); oCtx.lineTo(cx - 10, cy);
+      oCtx.moveTo(cx + 10, cy); oCtx.lineTo(cx + 26, cy);
+      oCtx.moveTo(cx, cy - 26); oCtx.lineTo(cx, cy - 10);
+      oCtx.moveTo(cx, cy + 10); oCtx.lineTo(cx, cy + 26);
+      oCtx.stroke();
+      if (cdFrac < 1) {
+        oCtx.strokeStyle = "#fde047";
+        oCtx.lineWidth = 3;
+        oCtx.beginPath();
+        oCtx.arc(cx, cy, 23, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cdFrac);
+        oCtx.stroke();
+      }
+      oCtx.font = "bold 12px Microsoft YaHei UI, sans-serif";
+      oCtx.fillStyle = "#bae6fd";
+      oCtx.fillText("☝ 普攻", cx + 22, cy - 18);
+      oCtx.restore();
+    } else if (game.handState === HAND_STATE.SEAL) {
+      oCtx.save();
+      oCtx.strokeStyle = "#facc15";
+      oCtx.shadowColor = "#eab308";
+      oCtx.shadowBlur = 16;
+      oCtx.lineWidth = 2.4;
+      oCtx.beginPath();
+      oCtx.arc(cx, cy, 15, 0, Math.PI * 2);
+      oCtx.stroke();
+      oCtx.strokeStyle = "#fef08a";
+      oCtx.lineWidth = 1.4;
+      oCtx.beginPath();
+      oCtx.arc(cx, cy, 9, 0, Math.PI * 2);
+      oCtx.stroke();
+      oCtx.font = "bold 12px Microsoft YaHei UI, sans-serif";
+      oCtx.fillStyle = "#fde047";
+      oCtx.fillText("✌ 结印", cx + 20, cy - 16);
+      oCtx.restore();
+    } else if (game.handState === HAND_STATE.FIVE && game.fiveHold > 0.02) {
+      oCtx.save();
+      oCtx.strokeStyle = "#34d399";
+      oCtx.shadowColor = "#10b981";
+      oCtx.shadowBlur = 16;
+      oCtx.lineWidth = 4;
+      oCtx.beginPath();
+      oCtx.arc(cx, cy, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * game.fiveHold);
+      oCtx.stroke();
+      oCtx.restore();
+    }
+  }
+
+  // 3. 捏指平移实时裂缝预览（满 SP 时手指一拉立刻扯开锯齿空间细缝）
+  if (game.pinchActive && game.pinchStart && game.pinchCur && game.sp >= game.maxSp - 0.01) {
+    const sx = game.pinchStart.x;
+    const sy = game.pinchStart.y;
+    const ex = game.pinchCur.x;
+    const ey = game.pinchCur.y;
+    const dist = Math.hypot(ex - sx, ey - sy);
+    const prog = Math.min(1, dist / Math.max(1, w * 0.16));
+    if (dist <= 14) {
+      oCtx.save();
+      oCtx.strokeStyle = "#e879f9";
+      oCtx.shadowColor = "#e879f9";
+      oCtx.shadowBlur = 18;
+      oCtx.lineWidth = 3;
+      oCtx.beginPath();
+      oCtx.arc(game.cursor.x, game.cursor.y, 24 + Math.sin(now * 12) * 3, 0, Math.PI * 2);
+      oCtx.stroke();
+      oCtx.font = "bold 14px Microsoft YaHei UI, sans-serif";
+      oCtx.fillStyle = "#fde047";
+      oCtx.fillText("⚡ 捏指锁定 · 水平拉开撕裂空间!", game.cursor.x + 24, game.cursor.y - 16);
+      oCtx.restore();
+    } else if (dist > 14) {
+      const dx = (ex - sx) / dist;
+      const dy = (ey - sy) / dist;
+      const nx = -dy;
+      const ny = dx;
+      const halfW = 3 + prog * 18;
+      const segs = 18;
+      oCtx.save();
+      oCtx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const env = Math.sin(u * Math.PI);
+        const jag = Math.sin(u * 29 + now * 22) * (4 + prog * 9) * env;
+        const px = sx + (ex - sx) * u + nx * (halfW * env + jag);
+        const py = sy + (ey - sy) * u + ny * (halfW * env + jag);
+        if (i === 0) oCtx.moveTo(px, py); else oCtx.lineTo(px, py);
+      }
+      for (let i = segs; i >= 0; i--) {
+        const u = i / segs;
+        const env = Math.sin(u * Math.PI);
+        const jag = Math.cos(u * 31 - now * 19) * (4 + prog * 9) * env;
+        const px = sx + (ex - sx) * u - nx * (halfW * env + jag);
+        const py = sy + (ey - sy) * u - ny * (halfW * env + jag);
+        oCtx.lineTo(px, py);
+      }
+      oCtx.closePath();
+      oCtx.fillStyle = "rgba(8, 2, 22, 0.94)";
+      oCtx.fill();
+      oCtx.shadowColor = "#e879f9";
+      oCtx.shadowBlur = 22;
+      oCtx.strokeStyle = prog > 0.7 ? "#fde047" : "#f0abfc";
+      oCtx.lineWidth = 2.6 + prog * 2.2;
+      oCtx.stroke();
+      oCtx.font = "800 15px Consolas, Microsoft YaHei UI";
+      oCtx.fillStyle = "#fde047";
+      oCtx.fillText(`撕裂空间 ${Math.round(prog * 100)}%`, ex + 16, ey - 14);
+      oCtx.restore();
+    }
+  }
+
+  // 3.3 仅在 YouKai 终极 Boss 战期间显示金色 QTE 核心圆环 & 推荐协同裂隙线（普通波与第 3 轮只聚怪不出 QTE）
+  if (game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && now < game.gravityWell.until) {
+    const lineInfo = getGravityWellScreenLine();
+    if (lineInfo) {
+      const { gwScr, p0: a, p1: b } = lineInfo;
+      const rem = Math.max(0, game.gravityWell.until - now);
+      const chg = game.gravityWell.hoverCharge || 0;
+      oCtx.save();
+      oCtx.strokeStyle = `rgba(253, 224, 71, ${0.72 + 0.25 * Math.sin(now * 9)})`;
+      oCtx.shadowColor = "#fde047";
+      oCtx.shadowBlur = 16;
+      oCtx.lineWidth = 3.2;
+      oCtx.setLineDash([12, 8]);
+      oCtx.beginPath();
+      oCtx.moveTo(a.x, a.y);
+      oCtx.lineTo(b.x, b.y);
+      oCtx.stroke();
+      oCtx.setLineDash([]);
+
+      // QTE 核心瞄准环（指向此处快速充能触发 QTE）
+      const coreR = 34 + Math.sin(now * 10) * 3;
+      oCtx.strokeStyle = chg > 0.05 ? "#67e8f9" : "#fde047";
+      oCtx.lineWidth = 2.4;
+      oCtx.beginPath();
+      oCtx.arc(gwScr.x, gwScr.y, coreR, 0, Math.PI * 2);
+      oCtx.stroke();
+      if (chg > 0.02) {
+        oCtx.strokeStyle = "#fde047";
+        oCtx.lineWidth = 5;
+        oCtx.beginPath();
+        oCtx.arc(gwScr.x, gwScr.y, coreR + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * chg);
+        oCtx.stroke();
+      }
+
+      oCtx.font = "800 13px Microsoft YaHei UI, sans-serif";
+      oCtx.textAlign = "center";
+      oCtx.fillStyle = "#fef08a";
+      oCtx.fillText(`⚡ QTE · 精准指向核心 或 贴近金线平行划过 (+${getModeBal().coopSpRefund}% SP · ${rem.toFixed(1)}s)`, gwScr.x, gwScr.y - coreR - 14);
+      oCtx.restore();
+    }
+  }
+
+  // 3.4 普通攻击剑指瞬闪刀光
+  for (let i = game.slashFx.length - 1; i >= 0; i--) {
+    const sf = game.slashFx[i];
+    sf.life -= dt;
+    if (sf.life <= 0) {
+      game.slashFx.splice(i, 1);
+      continue;
+    }
+    const a = sf.life / sf.maxLife;
+    const dx = Math.cos(sf.ang) * sf.len * 0.5;
+    const dy = Math.sin(sf.ang) * sf.len * 0.5;
+    oCtx.save();
+    oCtx.globalAlpha = a;
+    oCtx.strokeStyle = "#67e8f9";
+    oCtx.shadowColor = "#38bdf8";
+    oCtx.shadowBlur = 14;
+    oCtx.lineWidth = 4 * a + 1.2;
+    oCtx.lineCap = "round";
+    oCtx.beginPath();
+    oCtx.moveTo(sf.x - dx, sf.y - dy);
+    oCtx.lineTo(sf.x + dx, sf.y + dy);
+    oCtx.stroke();
+    oCtx.restore();
+  }
+
+  // 3.45 W 技能 & Boss 技能高电压 2D 分叉闪电电弧叠加层（粗亮白芯 + 外围电光分支）
+  for (let i = game.lightningFx2D.length - 1; i >= 0; i--) {
+    const lf = game.lightningFx2D[i];
+    lf.life -= dt;
+    if (lf.life <= 0) {
+      game.lightningFx2D.splice(i, 1);
+      continue;
+    }
+    const a = Math.max(0, lf.life / lf.maxLife);
+    const s0 = worldToScreen(lf.p0);
+    const s1 = worldToScreen(lf.p1);
+    const segs = 9;
+    const pts = [];
+    const dx = s1.x - s0.x;
+    const dy = s1.y - s0.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let k = 0; k <= segs; k++) {
+      const u = k / segs;
+      const env = Math.sin(u * Math.PI);
+      const jit = (k === 0 || k === segs) ? 0 : Math.sin(k * 7.3 + lf.seed + now * 45) * Math.min(34, len * 0.14) * env;
+      pts.push({ x: s0.x + dx * u + nx * jit, y: s0.y + dy * u + ny * jit });
+    }
+    oCtx.save();
+    oCtx.globalAlpha = a;
+    oCtx.lineCap = "round";
+    oCtx.lineJoin = "round";
+    oCtx.shadowColor = lf.color;
+    oCtx.shadowBlur = 22;
+    oCtx.strokeStyle = lf.color;
+    oCtx.lineWidth = 5.5 * a + 1.5;
+    oCtx.beginPath();
+    oCtx.moveTo(pts[0].x, pts[0].y);
+    for (let k = 1; k < pts.length; k++) oCtx.lineTo(pts[k].x, pts[k].y);
+    oCtx.stroke();
+
+    // 炽白核心电弧
+    oCtx.shadowBlur = 0;
+    oCtx.strokeStyle = "#ffffff";
+    oCtx.lineWidth = 2.0 * a + 0.6;
+    oCtx.stroke();
+
+    // 2 条分叉细电弧
+    oCtx.strokeStyle = lf.color;
+    oCtx.lineWidth = 1.8 * a;
+    for (const bi of [3, 6]) {
+      const bp = pts[bi];
+      const side = bi === 3 ? 1 : -1;
+      oCtx.beginPath();
+      oCtx.moveTo(bp.x, bp.y);
+      oCtx.lineTo(bp.x + nx * 28 * side + dx * 0.08, bp.y + ny * 28 * side + dy * 0.08);
+      oCtx.lineTo(bp.x + nx * 52 * side + dx * 0.15, bp.y + ny * 46 * side + dy * 0.15);
+      oCtx.stroke();
+    }
+    oCtx.restore();
+  }
+
+  // 3.48 YouKai「算力虹吸黑洞」引导期间：血红吸能光束 + 可打断进度条提示
+  if (game.youkaiSkill.siphon && game.youkaiSkill.siphon.active && youkaiSiphonGroup.visible) {
+    const sip = game.youkaiSkill.siphon;
+    const rem = Math.max(0, sip.until - now);
+    const total = Math.max(0.1, sip.until - sip.startAt);
+    const frac = Math.min(1, rem / total);
+    const coreScr = worldToScreen(CORE_POS);
+    const bhScr = worldToScreen(youkaiSiphonGroup.position);
+
+    oCtx.save();
+    // 3 道从玩家核心抽向黑洞的血红曲线能量丝束
+    for (let k = -1; k <= 1; k++) {
+      oCtx.strokeStyle = k === 0 ? "rgba(255, 42, 109, 0.88)" : "rgba(232, 121, 249, 0.55)";
+      oCtx.shadowColor = "#ff2a6d";
+      oCtx.shadowBlur = 18;
+      oCtx.lineWidth = k === 0 ? 4.0 : 2.2;
+      oCtx.setLineDash([16, 10]);
+      oCtx.lineDashOffset = now * 160;
+      const ctrlX = (coreScr.x + bhScr.x) * 0.5 + k * 95 + Math.sin(now * 9 + k) * 18;
+      const ctrlY = (coreScr.y + bhScr.y) * 0.5 - 30;
+      oCtx.beginPath();
+      oCtx.moveTo(coreScr.x, coreScr.y);
+      oCtx.quadraticCurveTo(ctrlX, ctrlY, bhScr.x, bhScr.y);
+      oCtx.stroke();
+    }
+    oCtx.setLineDash([]);
+
+    // 黑洞上方醒目打断进度条
+    const bw = 240;
+    const bx = bhScr.x - bw * 0.5;
+    const by = bhScr.y - 74;
+    oCtx.fillStyle = "rgba(24, 4, 14, 0.86)";
+    oCtx.strokeStyle = "#ff2a6d";
+    oCtx.lineWidth = 1.6;
+    oCtx.fillRect(bx, by, bw, 12);
+    oCtx.strokeRect(bx, by, bw, 12);
+    oCtx.fillStyle = "#ff2a6d";
+    oCtx.fillRect(bx + 2, by + 2, (bw - 4) * frac, 8);
+    oCtx.font = "800 13px Microsoft YaHei UI, sans-serif";
+    oCtx.textAlign = "center";
+    oCtx.fillStyle = "#fda4af";
+    oCtx.fillText(`🌀 算力虹吸中 (-MP/-SP) · 攻击 YouKai 打断！(${rem.toFixed(1)}s)`, bhScr.x, by - 7);
+    oCtx.restore();
+  }
+
+  // 3.5 终极大招：高清真·宇宙次元空间裂隙撕裂演出（支持单道 & 人机协同 X 型双子交叉裂隙）
+  if (game.riftAnim.active && game.riftAnim.jagsTop && game.riftAnim.jagsTop.length > 0) {
+    drawSpatialRift2D(game.riftAnim, oCtx, w, h, dt, now, true);
+  }
+  if (game.riftSecondary && game.riftSecondary.active && game.riftSecondary.jagsTop) {
+    drawSpatialRift2D(game.riftSecondary, oCtx, w, h, dt, now, false);
+  }
+
+  // 3.8 AI Agent 锁定目标动态红框（2x 易伤标识）
+  for (const e of game.enemies) {
+    if (now < (e.markedUntil || 0)) {
+      const scr = worldToScreen(e.mesh.position);
+      const r = e.kind === "boss" ? 56 : 30;
+      oCtx.save();
+      oCtx.strokeStyle = "#fb7185";
+      oCtx.lineWidth = 2;
+      oCtx.shadowColor = "#ff2a6d";
+      oCtx.shadowBlur = 12;
+      oCtx.translate(scr.x, scr.y);
+      oCtx.rotate(now * 1.8);
+      for (let k = 0; k < 4; k++) {
+        oCtx.rotate(Math.PI / 2);
+        oCtx.beginPath();
+        oCtx.moveTo(r - 10, -r);
+        oCtx.lineTo(r, -r);
+        oCtx.lineTo(r, -r + 10);
+        oCtx.stroke();
+      }
+      oCtx.restore();
+      oCtx.save();
+      oCtx.font = "700 11px Consolas, Microsoft YaHei UI";
+      oCtx.fillStyle = "#fda4af";
+      oCtx.textAlign = "center";
+      oCtx.fillText("AGENT LOCK · 2x", scr.x, scr.y - r - 8);
+      oCtx.restore();
+    }
+  }
+
+  // 4. 漂浮伤害/得分数字
+  for (let i = game.floatTexts.length - 1; i >= 0; i--) {
+    const ft = game.floatTexts[i];
+    ft.life -= dt;
+    ft.y -= 42 * dt;
+    if (ft.life <= 0) {
+      game.floatTexts.splice(i, 1);
+      continue;
+    }
+    oCtx.save();
+    oCtx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+    oCtx.font = `800 ${ft.size}px Microsoft YaHei UI, sans-serif`;
+    oCtx.textAlign = "center";
+    oCtx.fillStyle = "#000000";
+    oCtx.fillText(ft.text, ft.x + 1, ft.y + 1);
+    oCtx.fillStyle = ft.color;
+    oCtx.fillText(ft.text, ft.x, ft.y);
+    oCtx.restore();
+  }
+}
+
+function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
+  const u = Math.min(1, ra.t / ra.dur);
+  // 阶段：0..0.12 一闪刀光劈开；0.12..0.62 漆黑宇宙裂隙大张；0.62..1.0 震颤缝合
+  let openRatio = 0;
+  if (u < 0.12) openRatio = (u / 0.12) ** 0.6;
+  else if (u < 0.62) openRatio = 1.0 + Math.sin((u - 0.12) * 28) * 0.04;
+  else openRatio = Math.max(0, 1.0 - (u - 0.62) / 0.38) ** 1.3;
+
+  const { s0, s1, nrmX, nrmY, jagsTop, jagsBot, stars, branches, shards } = ra;
+  const tint = ra.tint || "#d946ef";
+  const maxHalfW = Math.min(w, h) * 0.135 * (ra.widthScale || 1.0) * openRatio;
+
+  ctx.save();
+
+  // 1. 压暗周围战场，瞬间突出中央撕开的宇宙裂隙
+  if (dimBg) {
+    ctx.fillStyle = `rgba(4, 2, 14, ${0.46 * openRatio})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 2. 构造上下锯齿撕裂多边形路径
+  const buildPath = (scaleW) => {
+    ctx.beginPath();
+    for (let i = 0; i < jagsTop.length; i++) {
+      const jt = jagsTop[i];
+      const jitter = Math.sin(now * 38 + i * 1.9) * 3.5 * openRatio;
+      const bx = s0.x + (s1.x - s0.x) * jt.u;
+      const by = s0.y + (s1.y - s0.y) * jt.u;
+      const off = maxHalfW * scaleW * jt.bulge + jt.zig * openRatio + jitter;
+      const px = bx + nrmX * off;
+      const py = by + nrmY * off;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    for (let i = jagsBot.length - 1; i >= 0; i--) {
+      const jb = jagsBot[i];
+      const jitter = Math.cos(now * 35 + i * 2.1) * 3.5 * openRatio;
+      const bx = s0.x + (s1.x - s0.x) * jb.u;
+      const by = s0.y + (s1.y - s0.y) * jb.u;
+      const off = maxHalfW * scaleW * jb.bulge - jb.zig * openRatio + jitter;
+      const px = bx - nrmX * off;
+      const py = by - nrmY * off;
+      ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  };
+
+  // 3. 外层紫金 / 青金高能撕裂辉光
+  buildPath(1.22);
+  ctx.shadowColor = tint;
+  ctx.shadowBlur = 34 * openRatio;
+  ctx.strokeStyle = tint;
+  ctx.globalAlpha = 0.85 * openRatio;
+  ctx.lineWidth = 8 * openRatio;
+  ctx.stroke();
+  ctx.globalAlpha = 1.0;
+
+  // 4. 漆黑宇宙深空虚空内部（裁剪后绘制星云与璀璨星辰）
+  buildPath(1.0);
+  const cx = (s0.x + s1.x) * 0.5;
+  const cy = (s0.y + s1.y) * 0.5;
+  const grad = ctx.createLinearGradient(cx - nrmX * maxHalfW, cy - nrmY * maxHalfW, cx + nrmX * maxHalfW, cy + nrmY * maxHalfW);
+  grad.addColorStop(0.0, "#1d0638");
+  grad.addColorStop(0.25, "#05020f");
+  grad.addColorStop(0.5, "#020007");
+  grad.addColorStop(0.75, "#09031c");
+  grad.addColorStop(1.0, "#240846");
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // 裁剪在裂隙虚空内部绘制 72 颗闪烁星辰
+  ctx.save();
+  ctx.clip();
+  for (const st of stars) {
+    const bx = s0.x + (s1.x - s0.x) * st.u;
+    const by = s0.y + (s1.y - s0.y) * st.u;
+    const sx = bx + nrmX * st.v * maxHalfW * 0.72;
+    const sy = by + nrmY * st.v * maxHalfW * 0.72;
+    const alpha = (0.45 + 0.55 * Math.sin(now * 10 + st.twinkle)) * openRatio;
+    ctx.fillStyle = st.col;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(sx, sy, st.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 5. 锐利亮白 + 黄金裂缝锯齿边缘（核心“空间撕裂”辨识度！）
+  buildPath(1.0);
+  ctx.shadowColor = "#fde047";
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = Math.max(1.5, 3.2 * openRatio);
+  ctx.stroke();
+
+  // 6. 爆发瞬间（0..0.24）贯穿全屏的极亮一闪白金斩击刀光
+  if (u < 0.24) {
+    const slashAlpha = 1 - u / 0.24;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 252, 235, ${slashAlpha})`;
+    ctx.shadowColor = "#fde047";
+    ctx.shadowBlur = 28;
+    ctx.lineWidth = 14 * slashAlpha;
+    ctx.beginPath();
+    ctx.moveTo(s0.x, s0.y);
+    ctx.lineTo(s1.x, s1.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 7. 裂隙向外崩裂的 12 条空间蜘蛛网裂纹闪电
+  ctx.save();
+  ctx.shadowColor = "#67e8f9";
+  ctx.shadowBlur = 12;
+  ctx.lineCap = "round";
+  for (const br of branches) {
+    ctx.strokeStyle = `rgba(240, 171, 252, ${0.78 * openRatio})`;
+    ctx.lineWidth = 2.0 * openRatio;
+    ctx.beginPath();
+    for (let i = 0; i < br.pts.length; i++) {
+      const p = br.pts[i];
+      const jx = (i === 0 ? 0 : Math.sin(now * 45 + i * 3 + br.u * 20) * 3.5);
+      const jy = (i === 0 ? 0 : Math.cos(now * 42 + i * 2 + br.u * 17) * 3.5);
+      if (i === 0) ctx.moveTo(p.x + jx, p.y + jy); else ctx.lineTo(p.x + jx, p.y + jy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 8. 28 块从空间裂口崩飞旋转的菱形玻璃碎片
+  for (const sh of shards) {
+    sh.x += sh.vx * dt;
+    sh.y += sh.vy * dt;
+    sh.vx *= 0.965;
+    sh.vy *= 0.965;
+    sh.rot += sh.vrot * dt;
+    const sAlpha = Math.max(0, 1 - u * 1.12);
+    if (sAlpha <= 0.02) continue;
+    ctx.save();
+    ctx.translate(sh.x, sh.y);
+    ctx.rotate(sh.rot);
+    ctx.globalAlpha = sAlpha;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.strokeStyle = sh.col;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -sh.size);
+    ctx.lineTo(sh.size * 0.58, 0);
+    ctx.lineTo(0, sh.size);
+    ctx.lineTo(-sh.size * 0.58, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+requestAnimationFrame(animate);
