@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
-  <link rel="stylesheet" href="./style.css?v=20261209_v10" />
+  <link rel="stylesheet" href="./style.css?v=20261209_v11" />
   <script type="importmap">
     {
       "imports": {
@@ -55,6 +55,7 @@
           <div id="sp-fill" class="bar-fill sp-fill" style="width:0%"></div>
         </div>
       </div>
+      <div id="overdrive-pill" class="overdrive-pill hidden">⚡ 危急超频 · MP/SP 加速恢复</div>
     </div>
 
     <!-- 中央轻量播报区（按需出现，平时完全留白） -->
@@ -105,7 +106,7 @@
       <div class="air-title-wrap">
         <span id="air-dot" class="air-dot"></span>
         <span class="air-title">AIR CANVAS</span>
-        <span class="air-sub">隔空画符区 · v10</span>
+        <span class="air-sub">隔空画符区 · v11</span>
       </div>
       <div class="air-head-actions">
         <span id="cam-label" class="air-state-pill">待命</span>
@@ -218,14 +219,14 @@
 
       <div class="mode-grid">
         <button id="btn-start-gesture" class="mode-card mode-gesture">
-          <div class="m-badge cyan">推荐 · 体感沉浸</div>
+          <div class="m-badge cyan">体感沉浸</div>
           <div class="m-title">纯手势模式</div>
-          <div class="m-desc">仅摄像头单手操控（<b>☝单指</b>普攻不画符，<b>✌双指</b>起手画 <b>V/Z/W</b>，<b>🖐五指</b>开盾，捏指拉裂隙），小幅削弱</div>
+          <div class="m-desc">摄像头单手操控：<b>☝单指</b>普攻 · <b>✌双指</b>画 <b>V/Z/W</b> · <b>🖐五指</b>护盾 · <b>🤏捏指</b>裂隙</div>
         </button>
         <button id="btn-start-mouse" class="mode-card mode-mouse">
-          <div class="m-badge gold">硬核 · 键鼠挑战</div>
+          <div class="m-badge gold">键鼠精准</div>
           <div class="m-title">纯鼠标模式</div>
-          <div class="m-desc">仅鼠标操控（左键画符，右键拖拽拉裂隙），基础技能<b>大幅削弱</b>以匹配精准操作</div>
+          <div class="m-desc">键鼠精准操控：左键拖拽画符 · 右键拖拽拉裂隙 · 空格瞬发大招</div>
         </button>
       </div>
 
@@ -237,19 +238,6 @@
         <input type="checkbox" id="chk-left-hand" />
         <span>开启 <b>左手模式</b>（AIR CANVAS 移至左侧 + 左手优先追踪，局内可随时切换）</span>
       </label>
-    </div>
-  </div>
-
-  <!-- 蓝方受限技能锻造弹窗（第 2/4/6 波后触发，整局上限 3 次） -->
-  <div id="screen-forge" class="screen-overlay hidden">
-    <div class="title-card forge-card">
-      <div class="eyebrow">FAIRY CONSTRAINED FORGE</div>
-      <h2>蓝方战术技能锻造</h2>
-      <p id="forge-subtitle" class="subtitle">剩余改装次数：3 / 3（单技能限改 1 次 · 有得必有失）</p>
-      <div id="forge-grid" class="forge-grid"></div>
-      <div class="btn-row">
-        <button id="btn-forge-skip" class="btn-ghost">暂不改装</button>
-      </div>
     </div>
   </div>
 
@@ -349,11 +337,11 @@
         <div class="setting-row">
           <div class="setting-info">
             <div class="setting-title">BGM 默认音量</div>
-            <div class="setting-desc">柔和背景铺垫（默认 24%，不压过语音对白）</div>
+            <div class="setting-desc">默认 30%，柔和背景铺垫不抢语音对白</div>
           </div>
           <div class="vol-wrap">
-            <input type="range" id="rng-bgm-vol" class="vol-slider" min="0" max="100" value="24" />
-            <span id="bgm-vol-val" class="vol-val">24%</span>
+            <input type="range" id="rng-bgm-vol" class="vol-slider" min="0" max="100" value="30" />
+            <span id="bgm-vol-val" class="vol-val">30%</span>
           </div>
         </div>
         <label class="setting-row">
@@ -399,9 +387,13 @@
     </div>
   </div>
 
-  <!-- 电影级黑屏渐变过渡幕 -->
+  <!-- 电影级黑屏渐变过渡幕 & 终局纯黑叙事字幕层 -->
   <div id="cinematic-fade" aria-hidden="true"></div>
+  <div id="cinematic-caption" class="hidden" aria-live="polite">
+    <div id="cinematic-caption-text" class="cinematic-caption-text"></div>
+    <div class="cinematic-caption-hint">点击或按空格继续</div>
+  </div>
 
-  <script type="module" src="./game3d.js?v=20261209_v10"></script>
+  <script type="module" src="./game3d.js?v=20261209_v11"></script>
 </body>
 </html>

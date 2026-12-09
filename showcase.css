@@ -1,0 +1,961 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #040711;
+  color: #f1f5f9;
+  font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
+
+#showcase-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+.ambient-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, rgba(4, 7, 17, 0.10) 40%, rgba(2, 5, 12, 0.82) 100%),
+    linear-gradient(180deg, rgba(2, 6, 16, 0.72) 0%, rgba(2, 6, 16, 0.08) 18%, rgba(2, 6, 16, 0.08) 82%, rgba(2, 6, 16, 0.78) 100%);
+}
+
+/* 顶部栏 */
+.sc-topbar {
+  position: fixed;
+  top: 16px;
+  left: 24px;
+  right: 24px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.sc-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(8, 14, 28, 0.72);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 99px;
+  padding: 7px 16px;
+}
+
+.sc-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 12px #38bdf8;
+  animation: scPulse 1.4s infinite alternate;
+}
+
+@keyframes scPulse {
+  from { opacity: 0.45; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.2); }
+}
+
+.sc-brand-tag {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #7dd3fc;
+  font-family: Consolas, monospace;
+}
+
+.sc-chapter-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  padding-left: 10px;
+  border-left: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.sc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 99px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(10, 18, 36, 0.78);
+  backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.sc-btn:hover {
+  border-color: #38bdf8;
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(56, 189, 248, 0.22);
+}
+
+.sc-btn.sm { padding: 5px 11px; font-size: 11.5px; }
+.sc-btn.lg { padding: 12px 24px; font-size: 14px; }
+
+.sc-btn.primary {
+  border-color: rgba(56, 189, 248, 0.75);
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.75), rgba(30, 58, 138, 0.75));
+  color: #e0f2fe;
+}
+
+.sc-btn.accent {
+  border-color: rgba(244, 63, 94, 0.8);
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.88), rgba(147, 51, 234, 0.86));
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(244, 63, 94, 0.35);
+}
+
+.sc-btn.active {
+  border-color: #facc15;
+  color: #fef08a;
+  background: rgba(161, 98, 7, 0.42);
+}
+
+/* 右侧导览圆点 */
+.sc-rail {
+  position: fixed;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rail-dot {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.8);
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.rail-dot.active {
+  border-color: #38bdf8;
+  background: #38bdf8;
+  box-shadow: 0 0 14px #38bdf8;
+  transform: scale(1.28);
+}
+
+.rail-dot::before {
+  content: attr(data-label);
+  position: absolute;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%) translateX(6px);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: rgba(8, 13, 25, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 6px;
+  padding: 3px 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.18s ease;
+}
+
+.rail-dot:hover::before {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* 主舞台容器 */
+.sc-viewport {
+  position: fixed;
+  inset: 68px 54px 62px 54px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sc-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(22px) scale(0.985);
+  pointer-events: none;
+  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sc-stage.active {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.sc-eyebrow {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 2.2px;
+  color: #67e8f9;
+  font-family: Consolas, monospace;
+  margin-bottom: 6px;
+}
+
+.stage-head {
+  text-align: center;
+  margin-bottom: 22px;
+}
+
+.stage-head h2 {
+  font-size: clamp(22px, 2.5vw, 32px);
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  color: #f8fafc;
+}
+
+/* Stage 01: Hero */
+.hero-layout {
+  display: grid;
+  grid-template-columns: 240px 1fr 240px;
+  align-items: center;
+  gap: 28px;
+  max-width: 1260px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.hero-eye-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.eye-halo {
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  padding: 10px;
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.92), rgba(4, 7, 17, 0.96));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eye-halo.fairy {
+  border: 2px solid rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 42px rgba(56, 189, 248, 0.32);
+}
+
+.eye-halo.youkai {
+  border: 2px solid rgba(244, 63, 94, 0.68);
+  box-shadow: 0 0 42px rgba(244, 63, 94, 0.32);
+}
+
+.eye-halo canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.eye-caption {
+  font-size: 11.5px;
+  font-weight: 800;
+  font-family: Consolas, monospace;
+  letter-spacing: 1.6px;
+}
+
+.eye-caption.fairy { color: #7dd3fc; }
+.eye-caption.youkai { color: #fda4af; }
+
+.hero-core {
+  text-align: center;
+}
+
+.hero-title {
+  font-size: clamp(36px, 4.4vw, 58px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  margin-bottom: 14px;
+  text-shadow: 0 8px 34px rgba(0, 0, 0, 0.65);
+}
+
+.g-3d {
+  background: linear-gradient(135deg, #38bdf8, #e879f9, #facc15);
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+.hero-lead {
+  font-size: 15.5px;
+  line-height: 1.8;
+  color: #cbd5e1;
+  max-width: 640px;
+  margin: 0 auto 22px;
+}
+
+.hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.metric-chip {
+  background: rgba(10, 18, 36, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 12px;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  backdrop-filter: blur(8px);
+}
+
+.metric-chip strong {
+  font-size: 20px;
+  font-weight: 900;
+  color: #67e8f9;
+}
+
+.metric-chip span {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.hero-cta {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* Stage 02: 双通道 AI 架构 */
+.arch-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 20px;
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+  align-items: stretch;
+}
+
+.arch-nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.arch-node {
+  text-align: left;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(10, 17, 34, 0.82);
+  backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.arch-node:hover,
+.arch-node.active {
+  border-color: #38bdf8;
+  background: rgba(14, 42, 78, 0.68);
+  transform: translateX(4px);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.22);
+}
+
+.n-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #67e8f9;
+  font-family: Consolas, monospace;
+}
+
+.arch-node h3 {
+  font-size: 15px;
+  margin: 3px 0;
+}
+
+.arch-node p {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.arch-inspector {
+  background: rgba(8, 14, 28, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 16px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+}
+
+.ins-badge {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 800;
+  font-family: Consolas, monospace;
+  color: #fde047;
+  background: rgba(161, 98, 7, 0.3);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  border-radius: 99px;
+  padding: 3px 10px;
+}
+
+.arch-inspector h3 {
+  font-size: 21px;
+  color: #f8fafc;
+}
+
+.ins-desc {
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: #cbd5e1;
+}
+
+.ins-specs {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+}
+
+.ins-specs li::before {
+  content: "◆ ";
+  color: #38bdf8;
+}
+
+.ins-code {
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  color: #a5f3fc;
+  background: rgba(4, 9, 20, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+}
+
+/* Stage 03: 手势与画符实验室 */
+.lab-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.08fr;
+  gap: 20px;
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+  align-items: center;
+}
+
+.gesture-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.g-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: rgba(10, 17, 34, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.g-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: rgba(14, 116, 144, 0.35);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.g-card h4 { font-size: 14.5px; margin-bottom: 3px; color: #f8fafc; }
+.g-card p { font-size: 12px; line-height: 1.5; color: #94a3b8; }
+
+.rune-lab {
+  background: rgba(6, 12, 26, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58);
+}
+
+.rune-lab-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #67e8f9;
+  font-family: Consolas, monospace;
+}
+
+#rune-lab-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at center, rgba(56, 189, 248, 0.08), rgba(2, 6, 16, 0.96)),
+    linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px, 28px 28px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.rune-lab-foot {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rune-result {
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.rune-presets {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Stage 04: 技能分化 + 怪群图鉴 */
+.triad-layout {
+  display: grid;
+  grid-template-columns: 1.12fr 0.95fr;
+  gap: 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+  align-items: stretch;
+}
+
+.skills-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skill-tab {
+  background: rgba(10, 17, 34, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  padding: 12px 15px;
+}
+
+.sk-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.sk-head strong { display: block; font-size: 14.5px; color: #f8fafc; }
+.sk-head span { font-size: 11.5px; color: #94a3b8; }
+
+.sk-key {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  font-family: Consolas, monospace;
+  font-weight: 900;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sk-key.v { background: rgba(56, 189, 248, 0.25); color: #67e8f9; border: 1px solid #38bdf8; }
+.sk-key.w { background: rgba(250, 204, 21, 0.24); color: #fde047; border: 1px solid #facc15; }
+.sk-key.z { background: rgba(251, 146, 60, 0.25); color: #fdba74; border: 1px solid #fb923c; }
+
+.skill-tab p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #cbd5e1;
+  margin-bottom: 8px;
+}
+
+.stat-bars {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.stat-bars div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.stat-bars i {
+  display: block;
+  height: 5px;
+  border-radius: 99px;
+}
+
+.bestiary-column {
+  background: rgba(10, 17, 34, 0.86);
+  border: 1px solid rgba(250, 204, 21, 0.32);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bestiary-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.mob-card {
+  background: #040711;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 10px;
+  padding: 8px 6px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.16s ease;
+}
+
+.mob-card img {
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+}
+
+.mob-card.active,
+.mob-card:hover {
+  border-color: #facc15;
+  color: #fef08a;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.25);
+}
+
+.mob-detail {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #03060f;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.mob-detail img {
+  width: 148px;
+  height: 148px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.mob-detail h4 { font-size: 17px; margin-bottom: 8px; color: #f8fafc; }
+.mob-detail p { font-size: 12.5px; line-height: 1.65; color: #cbd5e1; margin-bottom: 10px; }
+.mob-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #67e8f9;
+  background: rgba(14, 116, 144, 0.35);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 99px;
+  padding: 3px 10px;
+}
+
+/* Stage 05: YouKai Boss 时间轴 */
+.boss-timeline {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.phase-card {
+  background: rgba(10, 17, 34, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-radius: 16px;
+  padding: 20px 20px;
+}
+
+.phase-card.danger {
+  border-color: rgba(244, 63, 94, 0.65);
+  box-shadow: 0 0 28px rgba(244, 63, 94, 0.16);
+}
+
+.phase-card.gold {
+  border-color: rgba(250, 204, 21, 0.55);
+  box-shadow: 0 0 28px rgba(250, 204, 21, 0.14);
+}
+
+.p-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(14, 116, 144, 0.35);
+  border-radius: 99px;
+  padding: 3px 10px;
+  margin-bottom: 10px;
+}
+
+.p-badge.red { color: #fecdd3; background: rgba(190, 18, 60, 0.5); }
+.p-badge.gold { color: #fef08a; background: rgba(161, 98, 7, 0.5); }
+
+.phase-card h3 { font-size: 18px; margin-bottom: 12px; color: #f8fafc; }
+.phase-card ul { list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 12.8px; line-height: 1.65; color: #cbd5e1; }
+.phase-card code { color: #fde047; font-family: Consolas, monospace; font-weight: 800; }
+
+/* Stage 06: ZZZ 对峙与三结局 */
+.zzz-showcase-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 20px;
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+  align-items: center;
+}
+
+.zzz-stage-mock {
+  background: rgba(6, 10, 22, 0.92);
+  border: 1px solid rgba(244, 63, 94, 0.42);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mock-split {
+  position: relative;
+  height: 220px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #03060f;
+}
+
+.mock-fairy,
+.mock-youkai {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.mock-fairy {
+  background: radial-gradient(circle at 30% 50%, rgba(14, 116, 144, 0.55), rgba(6, 16, 36, 0.96));
+  clip-path: polygon(0 0, 52.6% 0, 46.6% 100%, 0 100%);
+  padding-right: 46%;
+}
+
+.mock-youkai {
+  background: radial-gradient(circle at 70% 50%, rgba(190, 18, 60, 0.58), rgba(20, 5, 18, 0.96));
+  clip-path: polygon(53.4% 0, 100% 0, 100% 100%, 47.4% 100%);
+  padding-left: 46%;
+}
+
+.mock-fairy canvas,
+.mock-youkai canvas {
+  width: 138px;
+  height: 138px;
+}
+
+.mock-fairy span,
+.mock-youkai span {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  margin-top: 4px;
+}
+
+.mock-controls,
+.voice-audition {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.endings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.end-card {
+  background: rgba(10, 17, 34, 0.86);
+  border-radius: 12px;
+  padding: 13px 16px;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.end-card.e2 { border-color: rgba(244, 63, 94, 0.48); }
+.end-card.e3 { border-color: rgba(250, 204, 21, 0.52); }
+.e-num { font-size: 11px; font-weight: 800; color: #7dd3fc; font-family: Consolas, monospace; }
+.end-card.e2 .e-num { color: #fda4af; }
+.end-card.e3 .e-num { color: #fde047; }
+.end-card h4 { font-size: 15.5px; margin: 3px 0 4px; color: #f8fafc; }
+.end-card p { font-size: 12px; line-height: 1.55; color: #cbd5e1; }
+
+/* Stage 07: Launchpad */
+.launchpad-wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.launch-title {
+  font-size: clamp(28px, 3.6vw, 44px);
+  font-weight: 900;
+  margin-bottom: 10px;
+}
+
+.launch-sub {
+  font-size: 15px;
+  color: #cbd5e1;
+  margin-bottom: 24px;
+}
+
+.hotkey-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  margin-bottom: 26px;
+  text-align: left;
+}
+
+.hk-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: rgba(10, 17, 34, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.hk-card kbd {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  font-family: Consolas, monospace;
+  font-weight: 800;
+  color: #fde047;
+  white-space: nowrap;
+}
+
+.launch-cta {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+}
+
+/* 底部控条 */
+.sc-bottom {
+  position: fixed;
+  bottom: 16px;
+  left: 24px;
+  right: 24px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sc-nav-btn {
+  padding: 8px 16px;
+  border-radius: 99px;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  background: rgba(8, 14, 28, 0.78);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.sc-nav-btn:hover { border-color: #38bdf8; color: #ffffff; }
+.sc-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.sc-hint {
+  font-size: 12px;
+  color: rgba(148, 163, 184, 0.82);
+}
+
+@media (max-width: 1080px) {
+  .hero-layout { grid-template-columns: 1fr; }
+  .hero-eye-col { display: none; }
+  .arch-grid, .lab-grid, .triad-layout, .boss-timeline, .zzz-showcase-grid {
+    grid-template-columns: 1fr;
+  }
+}

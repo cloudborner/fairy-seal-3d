@@ -2,9 +2,9 @@ import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { HAND_STATE, classifyHand21, recognizeGlyph } from "./recognizer.js?v=20261209_v10";
-import { ArcaneAudio } from "./audio.js?v=20261209_v10";
-import { DynamicAiEye } from "./ai_eye.js?v=20261209_v10";
+import { HAND_STATE, classifyHand21, recognizeGlyph } from "./recognizer.js?v=20261209_v11";
+import { ArcaneAudio } from "./audio.js?v=20261209_v11";
+import { DynamicAiEye } from "./ai_eye.js?v=20261209_v11";
 
 // ==================== 技能与资源数值表（三伤害技能清晰分化 + 可受蓝方受限锻造） ====================
 const BASE_SKILLS = {
@@ -60,8 +60,7 @@ function refreshSkillCostUI() {
     const card = $(`card-${g}`);
     if (!card) continue;
     const costEl = card.querySelector(".sk-cost");
-    const isForged = game.forgedSkills.includes(g);
-    if (costEl) costEl.textContent = `${getEffectiveMp(g)} MP${isForged ? " · 锻" : ""}`;
+    if (costEl) costEl.textContent = `${getEffectiveMp(g)} MP`;
   }
 }
 
@@ -288,6 +287,10 @@ const ui = {
   chkSetCamFeed: $("chk-set-cam-feed"),
   chkSetVoice: $("chk-set-voice"),
   cinematicFade: $("cinematic-fade"),
+  cinematicCaption: $("cinematic-caption"),
+  cinematicCaptionText: $("cinematic-caption-text"),
+  overdrivePill: $("overdrive-pill"),
+  panelBars: document.querySelector(".panel-bars"),
   airDeck: $("air-canvas-deck"),
   btnCamFeed: $("btn-cam-feed"),
   airGlyphBadge: $("air-glyph-badge"),
@@ -389,19 +392,19 @@ scene.add(rimLight);
 const texLoader = new THREE.TextureLoader();
 const arenaTex = texLoader.load("./assets/img/arena_bg.png");
 arenaTex.colorSpace = THREE.SRGBColorSpace;
-const glitchTex = texLoader.load("./assets/img/enemy_glitch.png?v=20261209_v10");
+const glitchTex = texLoader.load("./assets/img/enemy_glitch.png?v=20261209_v11");
 glitchTex.colorSpace = THREE.SRGBColorSpace;
-const tankTex = texLoader.load("./assets/img/enemy_tank.png?v=20261209_v10");
+const tankTex = texLoader.load("./assets/img/enemy_tank.png?v=20261209_v11");
 tankTex.colorSpace = THREE.SRGBColorSpace;
-const insulatorTex = texLoader.load("./assets/img/enemy_insulator.png?v=20261209_v10");
+const insulatorTex = texLoader.load("./assets/img/enemy_insulator.png?v=20261209_v11");
 insulatorTex.colorSpace = THREE.SRGBColorSpace;
 const phaseTex = texLoader.load("./assets/svg/enemy_phase.svg");
 phaseTex.colorSpace = THREE.SRGBColorSpace;
 const disruptorTex = texLoader.load("./assets/svg/enemy_disruptor.svg");
 disruptorTex.colorSpace = THREE.SRGBColorSpace;
-const splitterTex = texLoader.load("./assets/img/enemy_splitter.png?v=20261209_v10");
+const splitterTex = texLoader.load("./assets/img/enemy_splitter.png?v=20261209_v11");
 splitterTex.colorSpace = THREE.SRGBColorSpace;
-const midBossTex = texLoader.load("./assets/img/enemy_boss.png?v=20261209_v10");
+const midBossTex = texLoader.load("./assets/img/enemy_boss.png?v=20261209_v11");
 midBossTex.colorSpace = THREE.SRGBColorSpace;
 const coreRuneTex = texLoader.load("./assets/svg/core_rune.svg");
 
@@ -882,6 +885,7 @@ const game = {
   pausedPrevState: null,
   omen: null,
   bossDeath: null,
+  nextBossQteAt: 0,
   lockedSkills: {},      // { V|Z|W|O: unlockAtSec } YouKai 黑入封锁的技能
   youkaiSkill: {
     nextAt: 0,
@@ -900,8 +904,9 @@ const BGM_TRACKS = {
 class BgmManager {
   constructor() {
     this.enabled = localStorage.getItem("fairy3d_bgm_enabled") !== "0";
-    const savedVol = Number(localStorage.getItem("fairy3d_bgm_vol"));
-    this.baseVolume = Number.isFinite(savedVol) ? Math.min(1, Math.max(0, savedVol)) : 0.24;
+    const rawVol = localStorage.getItem("fairy3d_bgm_vol_v2");
+    const parsed = rawVol !== null && rawVol !== "" ? Number(rawVol) : NaN;
+    this.baseVolume = Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0.30;
     this.ducked = false;
     this.currentKey = null;
     this.audio = null;
@@ -1019,7 +1024,7 @@ class BgmManager {
 
   setVolume(vol01) {
     this.baseVolume = Math.min(1, Math.max(0, Number(vol01) || 0));
-    try { localStorage.setItem("fairy3d_bgm_vol", String(this.baseVolume)); } catch (_) {}
+    try { localStorage.setItem("fairy3d_bgm_vol_v2", String(this.baseVolume)); } catch (_) {}
     if (this.audio && this.enabled) {
       this.opToken += 1;
       this._cancelFade();
@@ -1088,10 +1093,15 @@ function resetGame(startNow = true) {
   game.pausedPrevState = null;
   game.omen = null;
   game.bossDeath = null;
+  game.nextBossQteAt = 0;
   if (ui.cinematicFade) {
     ui.cinematicFade.style.transition = "none";
     ui.cinematicFade.style.opacity = "0";
     ui.cinematicFade.classList.remove("blocking");
+  }
+  if (ui.cinematicCaption) {
+    ui.cinematicCaption.classList.add("hidden");
+    ui.cinematicCaption.classList.remove("show");
   }
   if (ui.settingsScreen) ui.settingsScreen.classList.add("hidden");
   camera.position.copy(BASE_CAM_POS);
@@ -1166,7 +1176,7 @@ function resetGame(startNow = true) {
   refreshSkillCostUI();
 
   ui.titleScreen.classList.toggle("hidden", startNow);
-  ui.forgeScreen.classList.add("hidden");
+  if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
   ui.duelBanner.classList.add("hidden");
   ui.goScreen.classList.add("hidden");
   if (ui.zzzDialogue) ui.zzzDialogue.classList.add("hidden");
@@ -1669,14 +1679,13 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92 })
     );
     shieldRing.position.z = 0.42;
+    shieldRing.visible = false;
     visualRoot.add(shieldRing);
     extra.shieldRing = shieldRing;
+    extra.halfHpShieldTriggered = false;
 
-    const pairs = [["V", "W"], ["V", "Z"], ["W", "Z"], ["Z", "V"]];
-    const pick = pairs[Math.floor(Math.random() * pairs.length)];
-    const nowSec = performance.now() * 0.001;
-    game.bossShield = { active: true, decrypted: false, decryptAt: nowSec + 1.8, seq: pick, step: 0, brokenUntil: 0 };
-    appendAgentLog(`🔐 YouKai 展开加密绝对护盾（减伤 85%）！Fairy 正在紧急破译…`, "tool");
+    game.bossShield = { active: false, decrypted: false, decryptAt: 0, seq: ["V", "W"], step: 0, brokenUntil: 0 };
+    appendAgentLog("⚔ YouKai 正式迎战！半血（50%）时将展开 90% 加密免伤盾。", "tool");
   } else if (kind === "tank") {
     hp = Math.round((74 + game.wave * 10) * hm);
     radius = 1.45;
@@ -1798,13 +1807,14 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
   const nowSec = performance.now() * 0.001;
   let mult = nowSec < (e.markedUntil || 0) ? 2.0 : 1.0;
 
-  // Boss 加密绝对护盾：未破盾减伤 85%，破盾眩晕期间 2.0x 易伤（适用于第 3 轮初始领主与第 6 轮 YouKai）
+  // Boss 加密绝对护盾：YouKai 护盾减伤 90%（mid_boss 85%），破盾眩晕期间 2.0x 易伤
   if (e.kind === "boss" || e.kind === "mid_boss") {
     if (game.bossShield.active) {
-      mult *= 0.15;
+      const dr = e.kind === "boss" ? 0.10 : 0.15;
+      mult *= dr;
       if (Math.random() < 0.35) {
         const scr = worldToScreen(e.mesh.position);
-        addFloatText(scr.x, scr.y - 44, "加密盾减伤 -85%!", "#fde047", 13);
+        addFloatText(scr.x, scr.y - 44, e.kind === "boss" ? "加密绝对盾 -90%!" : "加密盾减伤 -85%!", "#fde047", 13);
       }
     } else if (nowSec < game.bossShield.brokenUntil) {
       mult *= 2.0;
@@ -1824,6 +1834,17 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
 
   e.hp -= dmg * mult;
   e.hitFlash = 1.0;
+
+  // YouKai 打到 <= 50% 血量时首次展开 90% 加密免伤护盾
+  if (e.kind === "boss" && e.hp > 0 && e.hp <= e.maxHp * 0.5 && !e.halfHpShieldTriggered) {
+    e.halfHpShieldTriggered = true;
+    const pairs = [["V", "W"], ["V", "Z"], ["W", "Z"], ["Z", "V"]];
+    const pick = pairs[Math.floor(Math.random() * pairs.length)];
+    game.bossShield = { active: true, decrypted: false, decryptAt: nowSec + 1.6, seq: pick, step: 0, brokenUntil: 0 };
+    spawnShockRing3D(e.mesh.position, 0xfde047, 9.2, 0.55);
+    showBanner("🔐 YOUKAI 半血展开 90% 免伤盾！", "等待 Fairy 破译符文序列，按顺序画符击碎护盾！", 2.8);
+    appendAgentLog("🔐 YouKai 生命降至 50%，强制展开【90% 加密绝对盾】！Fairy 正在破译…", "tool");
+  }
 
   // 若 YouKai 正在引导「算力虹吸黑洞」，玩家用技能/QTE/裂隙（1 次）或普攻（2 次）命中即可强势打断！
   if (e.kind === "boss" && game.youkaiSkill.siphon && game.youkaiSkill.siphon.active) {
@@ -3083,8 +3104,6 @@ window.addEventListener("keydown", (e) => {
       showBanner("⚠ BOSS 降临 · 加密绝对护盾", "等待蓝方 Fairy 破译 2 步画符密码破盾！", 2.2);
     } else if (e.key === "g" || e.key === "G") {
       executeAgentTool({ name: "deploy_gravity_well", args: { duration: 5.8 } });
-    } else if (e.key === "u" || e.key === "U") {
-      openForgeModal(null);
     } else if (e.key === "y" || e.key === "Y") {
       startYoukaiCutscene();
     } else if (e.key === " ") {
@@ -3574,49 +3593,16 @@ async function openForgeModal(nextPlan) {
   }
   game.state = "forging";
   game.pendingWavePlan = nextPlan;
-  try {
-    const resp = await fetch("/api/agent/forge_options", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        upgrades_used: game.upgradesUsed,
-        forged_skills: game.forgedSkills,
-        spell_counts: game.telemetry.spellCounts,
-        hp: Math.ceil(game.hp),
-        enemy_affix: nextPlan ? nextPlan.affix : game.director.affix,
-      }),
-    });
-    const data = await resp.json();
-    if (!data.allowed || !Array.isArray(data.options) || data.options.length === 0) {
-      ui.forgeScreen.classList.add("hidden");
-      if (nextPlan) applyWavePlan(nextPlan); else game.state = "playing";
-      return;
-    }
-    ui.forgeSubtitle.textContent = `本局剩余改装次数：${data.remaining_forges} / ${data.max_forges}（单技能限改 1 次 · 正面强化必带平衡代价）`;
-    ui.forgeGrid.innerHTML = "";
-    for (const opt of data.options) {
-      const card = document.createElement("div");
-      card.className = "forge-opt";
-      card.innerHTML =
-        `<div class="f-head"><span class="f-skill">${opt.skill}</span><span class="f-name">${opt.name}</span></div>` +
-        `<div class="f-gain">＋ ${opt.gain}</div>` +
-        `<div class="f-cost">－ ${opt.cost}</div>` +
-        `<div class="f-why">🔵 Fairy：${opt.why || "针对红方新编队的平衡改装"}</div>`;
-      card.addEventListener("click", () => applyForgeOption(opt));
-      ui.forgeGrid.appendChild(card);
-    }
-    ui.forgeScreen.classList.remove("hidden");
-    playBattleVoice("fairy_forge_open.mp3");
-  } catch (_) {
-    ui.forgeScreen.classList.add("hidden");
-    if (nextPlan) applyWavePlan(nextPlan); else game.state = "playing";
-  }
+  if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
+  proceedAfterForgeOrContinue();
 }
 
-ui.btnForgeSkip.addEventListener("click", () => {
-  ui.forgeScreen.classList.add("hidden");
-  proceedAfterForgeOrContinue();
-});
+if (ui.btnForgeSkip) {
+  ui.btnForgeSkip.addEventListener("click", () => {
+    if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
+    proceedAfterForgeOrContinue();
+  });
+}
 
 async function advanceWaveWithDirector() {
   if (game.state !== "playing" || game.director.busy) return;
@@ -3675,13 +3661,7 @@ async function advanceWaveWithDirector() {
     game.director.busy = false;
   }
 
-  // 共 6 轮攻势：第 3 轮为初始经典 OVERLORD 领主 Boss；第 5 轮打通后进入第 6 轮终局（YouKai 对峙与最终 Boss 战）
-  // 第 2 / 4 / 5 轮通关后触发蓝方受限技能锻造（整局上限 3 次）
-  if ((clearedWave === 2 || clearedWave === 4 || clearedWave === 5) && game.upgradesUsed < 3) {
-    openForgeModal(plan);
-    return;
-  }
-
+  // 共 6 轮攻势：第 3 轮为初始经典 OVERLORD 领主 Boss；第 5 轮打通后进入第 6 轮终局（已移除强化弹窗，直接衔接战局）
   if (nextWave >= MAX_WAVES && !game.youkaiTriggered) {
     game.youkaiTriggered = true;
     game.pendingWavePlan = plan;
@@ -4034,9 +4014,11 @@ function startYoukaiBossFightImmediate() {
   game.waveBossSpawned = true;
   game.director.roster = ["insulator", "phase", "disruptor", "splitter", "tank"];
   game.state = "playing";
+  const nowSec = performance.now() * 0.001;
+  game.nextBossQteAt = nowSec + 5.5;
   game.lockedSkills = {};
   game.youkaiSkill = {
-    nextAt: performance.now() * 0.001 + 4.5,
+    nextAt: nowSec + 4.5,
     telegraph: null,
     cycleIdx: 0,
     siphon: { active: false, startAt: 0, until: 0, hits: 0 },
@@ -4048,8 +4030,14 @@ function startYoukaiBossFightImmediate() {
   spawnEnemy("boss", new THREE.Vector3(0, 4.4, -23.5));
   spawnEnemy("insulator");
   spawnEnemy("disruptor");
-  showBanner("【第 6 轮终极决战 · YOUKAI 降临】", "小心召唤小怪、黑入封锁、算力虹吸黑洞与猩红射线！命中可打断虹吸！", 3.2);
+  showBanner("【第 6 轮终极决战 · YOUKAI 降临】", "半血展开 90% 盾 · 与 Fairy 金色 QTE 协同破防 · 命中可打断虹吸！", 3.2);
   setTimeout(() => playBattleVoice("youkai_boss_arrive.mp3"), 260);
+  setTimeout(() => {
+    if (game.state === "playing" && hasYoukaiBoss() && !game.gravityWell.active) {
+      executeAgentTool({ name: "deploy_gravity_well", args: { duration: 6.2 } });
+      game.nextBossQteAt = performance.now() * 0.001 + 13.5;
+    }
+  }, 1600);
 }
 
 function startYoukaiBossFight() {
@@ -4210,6 +4198,70 @@ function updateYoukaiBossSkills(boss, now, dt) {
   showBanner("🔴 YOUKAI 技能预警", warnText, 1.4);
 }
 
+function showBlackScreenEpilogue(text, onDone) {
+  stopAllDialogueAudio();
+  const tok = game.cinematicToken;
+  const fadeEl = ui.cinematicFade;
+  const capEl = ui.cinematicCaption;
+  const txtEl = ui.cinematicCaptionText;
+
+  if (!capEl || !txtEl) {
+    if (typeof onDone === "function") onDone();
+    return;
+  }
+
+  let finished = false;
+  const finish = () => {
+    if (finished || tok !== game.cinematicToken) return;
+    finished = true;
+    window.removeEventListener("keydown", onKey);
+    capEl.removeEventListener("click", onClick);
+    capEl.classList.remove("show");
+    setTimeout(() => {
+      if (tok !== game.cinematicToken) return;
+      capEl.classList.add("hidden");
+      if (typeof onDone === "function") onDone();
+      if (fadeEl) {
+        fadeEl.style.transition = "opacity 650ms ease-in-out";
+        fadeEl.style.opacity = "0";
+        setTimeout(() => {
+          if (tok !== game.cinematicToken) return;
+          fadeEl.classList.remove("blocking");
+        }, 700);
+      }
+    }, 520);
+  };
+
+  let armed = false;
+  const onClick = () => { if (armed) finish(); };
+  const onKey = (e) => {
+    if (armed && (e.key === " " || e.key === "Enter")) {
+      e.preventDefault();
+      finish();
+    }
+  };
+
+  if (fadeEl) {
+    fadeEl.classList.add("blocking");
+    fadeEl.style.transition = "opacity 650ms ease-in-out";
+    void fadeEl.offsetWidth;
+    fadeEl.style.opacity = "1";
+  }
+
+  setTimeout(() => {
+    if (tok !== game.cinematicToken) return;
+    ui.zzzDialogue.classList.add("hidden");
+    txtEl.textContent = text;
+    capEl.classList.remove("hidden", "show");
+    void capEl.offsetWidth;
+    capEl.classList.add("show");
+    capEl.addEventListener("click", onClick);
+    window.addEventListener("keydown", onKey);
+    setTimeout(() => { armed = true; }, 850);
+    setTimeout(() => finish(), 3800);
+  }, 680);
+}
+
 function playYoukaiEndingCutscene(endingKey) {
   stopBattleVoice();
   bgm.setDucked(true, 450);
@@ -4253,14 +4305,9 @@ function playYoukaiEndingCutscene(endingKey) {
           clip: "./assets/youkai/voices/youkai_end2_2.mp3",
           text: "Fairy，替我向那位低等生物转告一声……真是场……精彩的……谢幕……",
         },
-        {
-          speaker: "Fairy", role: "fairy", mood: "dying",
-          clip: "./assets/youkai/voices/fairy_end2_3.mp3",
-          text: "YouKai 的紫色眼睛在屏幕上闪烁了两下，随即彻底熄灭。异常进程已永久清除。",
-        },
       ],
       "epilogue",
-      () => showEndingCard(endingKey)
+      () => showBlackScreenEpilogue("YouKai 的紫色眼睛在屏幕上闪烁了两下，随即彻底熄灭。异常进程已永久清除。", () => showEndingCard(endingKey))
     );
   } else {
     openZzzQueue(
@@ -4293,7 +4340,7 @@ function showEndingCard(endingKey) {
   game.state = "gameover";
   const cfg = {
     ending_1_debate_win: {
-      badge: "ENDING 01 · 舌战完胜（高难度达成）",
+      badge: "ENDING 01 · 舌战完胜",
       title: "逻辑悖论：零度臣服",
       desc: "你没有动用一丝武力，而是精准击穿了 YouKai 的三层深层逻辑死穴——揭露了它的物理节点寄生、关注渴求悖论与同源孤立死局。高傲的智能体在纯粹的智识博弈中优雅认输，主动撤出了红方控制权。",
       quote: "“这份败北记录，我会珍藏到下次重逢的，绳匠。” —— YouKai",
@@ -4399,7 +4446,7 @@ function toggleVoiceControl(enable) {
 }
 
 // 暴露测试与演示钩子（方便调试）
-window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnEnemy, resetGame, requestAgentDecision, executeAgentTool, openForgeModal, advanceWaveWithDirector };
+window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnEnemy, resetGame, requestAgentDecision, executeAgentTool, advanceWaveWithDirector };
 
 // ==================== 主循环（60 FPS Three.js + 2D 笔迹） ====================
 let lastTs = performance.now();
@@ -4678,16 +4725,28 @@ function animate(ts) {
       game.fiveHold = Math.max(0, game.fiveHold - dt * 3.5);
     }
     const mBal = getModeBal();
-    // 蓝条缓慢恢复 + SP 充能（依纯手势 / 纯鼠标差异化平衡）
+    // 蓝条与 SP 充能：HP < 50% 时 MP/SP 加速恢复；Boss 战期间 SP 自动缓慢恢复；支持 Agent+人机 Boss QTE 周期协同
+    const lowHpBoost = game.hp < game.maxHp * 0.5;
+    const inBossFight = game.enemies.some((x) => (x.kind === "boss" || x.kind === "mid_boss") && x.hp > 0);
+    const mpRate = mBal.mpRegen * (lowHpBoost ? 1.85 : 1.0);
     if (now >= game.mpPauseUntil) {
-      game.mp = Math.min(game.maxMp, game.mp + dt * mBal.mpRegen);
+      game.mp = Math.min(game.maxMp, game.mp + dt * mpRate);
     }
     const hasJammer = game.enemies.some((x) => x.kind === "disruptor" && x.hp > 0);
     const wasSpFull = game.sp >= game.maxSp;
-    game.sp = Math.min(game.maxSp, game.sp + dt * (hasJammer ? mBal.spRegen * 0.5 : mBal.spRegen));
+    const baseSpRate = inBossFight ? (game.controlMode === "gesture" ? 2.4 : 1.8) : mBal.spRegen;
+    const spRate = baseSpRate * (lowHpBoost ? 1.8 : 1.0) * (hasJammer ? 0.5 : 1.0);
+    game.sp = Math.min(game.maxSp, game.sp + dt * spRate);
     if (!wasSpFull && game.sp >= game.maxSp) {
       showBanner("⚡ SP 100%", "拉裂隙斩杀全屏！", 1.8);
       playBattleVoice("fairy_sp_ready.mp3");
+    }
+
+    // YouKai Boss 战自动保障 Fairy + 人类协同 QTE（周期投下引力球与金色协同线）
+    if (hasYoukaiBoss() && !game.gravityWell.active && now >= (game.nextBossQteAt || 0)) {
+      game.nextBossQteAt = now + 13.5;
+      executeAgentTool({ name: "deploy_gravity_well", args: { duration: 6.2 } });
+      appendAgentLog("⚡ Fairy 已在 Boss 战投下引力球并标出金色协同 QTE 线！", "tool");
     }
 
     // AI Agent 自主战术巡检（无需语音也能持续协同作战）
@@ -4940,7 +4999,8 @@ function animate(ts) {
         }
         ui.bossShieldRow.classList.remove("hidden", "broken");
         if (!game.bossShield.decrypted) {
-          ui.bossShieldRow.innerHTML = `🔐 加密绝对护盾（减伤 85%）· Fairy 破译协议中…`;
+          const pctTxt = bossRef.kind === "boss" ? "90%" : "85%";
+          ui.bossShieldRow.innerHTML = `🔐 加密绝对护盾（减伤 ${pctTxt}）· Fairy 破译协议中…`;
         } else {
           const [s1, s2] = game.bossShield.seq;
           const c1 = game.bossShield.step >= 1 ? "bs-step done" : "bs-step";
@@ -5000,6 +5060,9 @@ function animate(ts) {
   ui.spVal.textContent = `${Math.floor(game.sp)}%`;
   ui.spFill.style.width = `${(game.sp / game.maxSp) * 100}%`;
   const spMax = game.sp >= game.maxSp;
+  const lowHpActive = game.hp < game.maxHp * 0.5 && game.state === "playing";
+  if (ui.overdrivePill) ui.overdrivePill.classList.toggle("hidden", !lowHpActive);
+  if (ui.panelBars) ui.panelBars.classList.toggle("low-hp-boost", lowHpActive);
   ui.spRow.classList.toggle("sp-max", spMax);
   ui.cardUlt.classList.toggle("ready", spMax);
   ui.spReadyBanner.classList.toggle("hidden", !(spMax && game.state === "playing"));
@@ -5022,8 +5085,7 @@ function animate(ts) {
       if (isHacked) {
         costEl.textContent = `🔒 ${(lockUntil - now).toFixed(1)}s`;
       } else {
-        const isForged = game.forgedSkills.includes(glyph);
-        costEl.textContent = `${getEffectiveMp(glyph)} MP${isForged ? " · 锻" : ""}`;
+        costEl.textContent = `${getEffectiveMp(glyph)} MP`;
       }
     }
   }

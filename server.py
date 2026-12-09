@@ -227,6 +227,7 @@ ALLY_TOOLS = [
 ALLY_SYSTEM_PROMPT = (
     "你是《FAIRY 结印防线 · 3D》的蓝方 AI 战术副官 Fairy，正与人类玩家联手对抗红方 AI 导演 OVERLORD。"
     "回复简短（不超过28个中文字符），每次必须调用 1~2 个工具切实协同玩家："
+    "0) 若 boss_alive 为 True（YouKai Boss 战），优先调用 deploy_gravity_well 触发金色协同 QTE 线配合玩家；"
     "1) 若敌人>=3，可优先 deploy_gravity_well 聚怪（仅 YouKai Boss 战开启金色 QTE 线）；"
     "2) 若在场有 disruptor(SP干扰塔) 优先 deploy_drone_strike 点杀；"
     "3) 若有 phase(相位幽灵) 优先 mark_priority_target 瘫痪其闪现；"
@@ -355,10 +356,10 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any]) -> dict[st
     if boss_alive:
         return {
             "source": "local",
-            "thought": "Boss 在场！按护盾提示画符破盾，我同步过载 SP！",
+            "thought": "YouKai 在场！已部署引力球与金色 QTE 协同线，快切入破防！",
             "tool_calls": [
+                {"name": "deploy_gravity_well", "args": {"duration": 6.0}},
                 {"name": "mark_priority_target", "args": {"target_kind": "boss"}},
-                {"name": "overclock_sp", "args": {"amount": 12}},
             ],
         }
     return {
