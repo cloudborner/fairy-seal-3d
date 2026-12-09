@@ -3582,7 +3582,7 @@ function applyForgeOption(opt) {
   }
   refreshSkillCostUI();
   appendAgentLog(`🛠 锻造生效 (${game.upgradesUsed}/3)：[${opt.skill}] ${opt.name}`, "tool");
-  ui.forgeScreen.classList.add("hidden");
+  if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
   proceedAfterForgeOrContinue();
 }
 
@@ -3902,7 +3902,7 @@ function openYoukaiCutsceneImmediate() {
   zzz.history = [];
   zzz.busy = false;
   ui.zzzHudBar.classList.add("hidden");
-  ui.forgeScreen.classList.add("hidden");
+  if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
   ui.duelBanner.classList.add("hidden");
   updateZzzDebateHud();
 
@@ -3926,7 +3926,7 @@ function startYoukaiCutscene() {
   game.youkaiTriggered = true;
   game.shake = Math.max(game.shake, 0.72);
   audio.playIntrusionGlitch();
-  ui.forgeScreen.classList.add("hidden");
+  if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
   ui.duelBanner.classList.add("hidden");
   showBanner("⚠ 高阶未知信号强制接入…", "底层终端通道已被红方劫持", 1.5);
   setTimeout(() => {

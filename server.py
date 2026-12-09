@@ -1124,15 +1124,18 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                 self.send_header("Content-Length", str(length))
                 self.end_headers()
-                with fs_path.open("rb") as f:
-                    f.seek(start)
-                    rem = length
-                    while rem > 0:
-                        chunk = f.read(min(65536, rem))
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-                        rem -= len(chunk)
+                try:
+                    with fs_path.open("rb") as f:
+                        f.seek(start)
+                        rem = length
+                        while rem > 0:
+                            chunk = f.read(min(65536, rem))
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                            rem -= len(chunk)
+                except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, OSError):
+                    return
                 return
 
         super().do_GET()
@@ -1194,6 +1197,10 @@ class ReusableThreadingHTTPServer(ThreadingHTTPServer):
 
 
 def main() -> None:
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     base_port = 8765
     auto_open = False
     open_path = "/"
