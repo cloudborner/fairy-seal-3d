@@ -29,9 +29,11 @@ function readUtf8(relPath) {
 }
 
 function httpRequest({ port, method = "GET", reqPath = "/", headers = {}, body = null }) {
+  // Always send Content-Length like browser fetch does: Python's BaseHTTPRequestHandler cannot read chunked bodies.
+  const finalHeaders = body !== null ? { ...headers, "Content-Length": Buffer.byteLength(body) } : headers;
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: "127.0.0.1", port, method, path: reqPath, headers, timeout: 6000 },
+      { host: "127.0.0.1", port, method, path: reqPath, headers: finalHeaders, timeout: 6000 },
       (res) => {
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
@@ -221,6 +223,19 @@ function checkRouteParity() {
   }
 }
 
+// Ask the OS for a free loopback port so C7 never collides with a running dev server.
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const probe = http.createServer();
+    probe.unref();
+    probe.on("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 // ---------- C7: Offline Contract Smoke Tests (Electron Node + Pythonw) ----------
 async function checkBackendContracts() {
   const savedKeys = {};
@@ -234,6 +249,7 @@ async function checkBackendContracts() {
   const { startLocalServer } = createRequire(__filename)(localModPath);
   const { server: srv1, port: port1 } = await startLocalServer({ rootDir: ROOT });
   try {
+    const nodeErrBase = errors.length;
     const st = await httpRequest({ port: port1, reqPath: "/api/agent/status" });
     const stJson = JSON.parse(st.body);
     if (st.status !== 200 || stJson.ok !== true || typeof stJson.llm_ready !== "boolean") {
@@ -276,7 +292,7 @@ async function checkBackendContracts() {
     if (idx.status !== 200 || !idx.body.includes("FAIRY")) {
       fail("C7 Node Static", `GET /index.html failed: ${idx.status}`);
     }
-    ok("C7 Node Contracts", "5 offline API & static routes verified on ephemeral port");
+    if (errors.length === nodeErrBase) ok("C7 Node Contracts", "5 offline API & static routes verified on ephemeral port");
   } catch (err) {
     fail("C7 Node Contracts", String(err));
   } finally {
@@ -290,7 +306,7 @@ async function checkBackendContracts() {
     "python",
   ];
   const pyExe = pyExeCandidates.find((p) => p === "python" || p === "pythonw" || fs.existsSync(p)) || "python";
-  const pyPort = 19876;
+  const pyPort = await getFreePort();
   const child = spawn(pyExe, ["server.py", String(pyPort)], {
     cwd: ROOT,
     env: {
@@ -319,6 +335,7 @@ async function checkBackendContracts() {
     if (!up) {
       fail("C7 Python Server", `Failed to respond on port ${pyPort} via ${pyExe}`);
     } else {
+      const pyErrBase = errors.length;
       const sc = await httpRequest({ port: pyPort, reqPath: "/showcase.html" });
       if (sc.status !== 200) fail("C7 Python Showcase", `Status ${sc.status}`);
 
@@ -340,7 +357,33 @@ async function checkBackendContracts() {
       if (!debJson.ok || !debJson.youkai_reply || !debJson.fairy_reply) {
         fail("C7 Python Debate", `Invalid schema: ${deb.body}`);
       }
-      ok("C7 Python Contracts", `${path.basename(pyExe)} boot, Range 206 & API schema verified`);
+
+      // Same payloads & schema assertions as the Node backend above (dual-backend parity).
+      const pyDec = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/decide",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trigger: "auto", text: "", state: { hp: 80, mp: 60, sp: 10, boss_alive: true } }),
+      });
+      const pyDecJson = JSON.parse(pyDec.body);
+      if (pyDec.status !== 200 || !pyDecJson.ok || !Array.isArray(pyDecJson.tool_calls) || typeof pyDecJson.thought !== "string") {
+        fail("C7 Python Decide", `Invalid schema: ${pyDec.status} ${pyDec.body}`);
+      }
+
+      const pyDir = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/enemy_director",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ next_wave: 6, spell_counts: { V: 2, Z: 1, W: 3 } }),
+      });
+      const pyDirJson = JSON.parse(pyDir.body);
+      if (pyDir.status !== 200 || !pyDirJson.ok || !Array.isArray(pyDirJson.roster) || pyDirJson.has_boss !== true) {
+        fail("C7 Python Director", `Invalid schema: ${pyDir.status} ${pyDir.body}`);
+      }
+
+      if (errors.length === pyErrBase) ok("C7 Python Contracts", `${path.basename(pyExe)} boot on free port ${pyPort}, Range 206 & 3 API schemas (debate/decide/enemy_director) verified`);
     }
   } catch (err) {
     fail("C7 Python Contracts", String(err));

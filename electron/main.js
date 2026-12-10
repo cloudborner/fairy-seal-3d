@@ -12,12 +12,10 @@ async function createAppWindow() {
     userDataDir: app.getPath("userData"),
   });
 
+  // Only camera/microphone (MediaPipe hand tracking) are granted; everything else is denied.
+  const ALLOWED_PERMISSIONS = new Set(["media", "audioCapture", "videoCapture"]);
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    if (permission === "media" || permission === "audioCapture" || permission === "videoCapture") {
-      callback(true);
-      return;
-    }
-    callback(true);
+    callback(ALLOWED_PERMISSIONS.has(permission));
   });
 
   mainWin = new BrowserWindow({
