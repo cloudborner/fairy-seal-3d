@@ -1,0 +1,501 @@
+#!/usr/bin/env node
+/**
+ * FAIRY 结印防线 3D — 零依赖自动化不变量与契约检查 (C1, C3-C8, C11-C12)
+ * Run: node tools/checks/check_all.mjs (or `npm run check`)
+ */
+import fs from "fs";
+import path from "path";
+import http from "http";
+import { execFileSync, spawn, spawnSync } from "child_process";
+import { createRequire } from "module";
+import { fileURLToPath } from "url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, "..", "..");
+const errors = [];
+const passes = [];
+
+function ok(name, detail = "") {
+  passes.push(detail ? `${name}: ${detail}` : name);
+}
+
+function fail(name, detail) {
+  errors.push(`${name}: ${detail}`);
+}
+
+function readUtf8(relPath) {
+  return fs.readFileSync(path.join(ROOT, relPath), "utf-8");
+}
+
+function httpRequest({ port, method = "GET", reqPath = "/", headers = {}, body = null }) {
+  // Always send Content-Length like browser fetch does: Python's BaseHTTPRequestHandler cannot read chunked bodies.
+  const finalHeaders = body !== null ? { ...headers, "Content-Length": Buffer.byteLength(body) } : headers;
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: "127.0.0.1", port, method, path: reqPath, headers: finalHeaders, timeout: 6000 },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString("utf-8"),
+          });
+        });
+      }
+    );
+    req.on("error", reject);
+    req.on("timeout", () => {
+      req.destroy(new Error("timeout"));
+    });
+    if (body !== null) req.write(body);
+    req.end();
+  });
+}
+
+// ---------- C1: DOM ID & Null-Safety Guard ----------
+function checkDomIds() {
+  const indexHtml = readUtf8("index.html");
+  const gameJs = readUtf8("game3d.js");
+  const indexIds = new Set([...indexHtml.matchAll(/\bid\s*=\s*"([^"]+)"/g)].map((m) => m[1]));
+
+  const uiBlockMatch = gameJs.match(/const ui\s*=\s*\{([\s\S]*?)\n\};/);
+  const aliasMap = new Map();
+  if (uiBlockMatch) {
+    for (const line of uiBlockMatch[1].split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z0-9_]+)\s*:\s*\$\("([^"]+)"\)/);
+      if (m) aliasMap.set(m[2], m[1]);
+    }
+  }
+
+  const unguardedMissing = [];
+  for (const m of gameJs.matchAll(/\$\("([^"]+)"\)/g)) {
+    const domId = m[1];
+    if (indexIds.has(domId)) continue;
+    const alias = aliasMap.get(domId);
+    if (!alias) {
+      unguardedMissing.push(`${domId} (direct $() not in index.html)`);
+      continue;
+    }
+    const accRe = new RegExp(`(?<!if\\s*\\(\\s*ui\\.${alias}\\s*\\)\\s*)\\bui\\.${alias}\\s*\\.`, "g");
+    const lines = gameJs.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line.includes(`ui.${alias}.`)) continue;
+      const winStart = Math.max(0, i - 5);
+      const nearby = lines.slice(winStart, i + 1).join("\n");
+      if (
+        nearby.includes(`if (ui.${alias})`) ||
+        nearby.includes(`ui.${alias} &&`) ||
+        nearby.includes(`!ui.${alias}`) ||
+        line.includes(`ui.${alias}?.`) ||
+        /card-\$\{/.test(line)
+      ) {
+        continue;
+      }
+      if (accRe.test(line)) {
+        unguardedMissing.push(`ui.${alias} (#${domId}) at game3d.js:${i + 1}`);
+      }
+    }
+  }
+
+  const scHtml = readUtf8("showcase.html");
+  const scJs = readUtf8("showcase.js");
+  const scIds = new Set([...scHtml.matchAll(/\bid\s*=\s*"([^"]+)"/g)].map((m) => m[1]));
+  const scLines = scJs.split(/\r?\n/);
+  for (let i = 0; i < scLines.length; i++) {
+    const m = scLines[i].match(/const\s+([A-Za-z0-9_]+)\s*=\s*document\.getElementById\("([^"]+)"\)/);
+    if (!m) continue;
+    const [, varName, domId] = m;
+    if (scIds.has(domId)) continue;
+    const nextBlock = scLines.slice(i, i + 4).join("\n");
+    if (!nextBlock.includes(`if (${varName})`) && !nextBlock.includes(`${varName}?.`)) {
+      unguardedMissing.push(`showcase.js #${domId} (${varName})`);
+    }
+  }
+
+  if (unguardedMissing.length > 0) {
+    fail("C1 DOM Guard", `Unguarded missing IDs: ${unguardedMissing.join("; ")}`);
+  } else {
+    ok("C1 DOM Guard", `${indexIds.size} index IDs & ${scIds.size} showcase IDs verified`);
+  }
+}
+
+// ---------- C3: Asset Reference Existence ----------
+function checkAssets() {
+  const filesToScan = ["index.html", "game3d.js", "showcase.html", "showcase.js", "style.css", "showcase.css"];
+  const referenced = new Set();
+  const re = /(?:\.\/)?(assets\/[A-Za-z0-9_/\-\.]+\.(?:png|jpg|jpeg|svg|mp3|mp4|wav|ico))/g;
+  for (const rel of filesToScan) {
+    const txt = readUtf8(rel);
+    for (const m of txt.matchAll(re)) {
+      referenced.add(m[1]);
+    }
+  }
+  const missing = [];
+  for (const assetRel of referenced) {
+    if (!fs.existsSync(path.join(ROOT, assetRel))) missing.push(assetRel);
+  }
+  if (missing.length > 0) {
+    fail("C3 Assets", `Missing referenced files: ${missing.join(", ")}`);
+  } else {
+    ok("C3 Assets", `${referenced.size} literal asset references exist on disk`);
+  }
+}
+
+// ---------- C4/C5: Electron Packaging & Secret Hygiene ----------
+function checkPackagingAndSecrets() {
+  const pkg = JSON.parse(readUtf8("package.json"));
+  const buildFiles = (pkg.build && pkg.build.files) || [];
+  const forbiddenPatterns = ["assets/video", "showcase", "animations", ".env", "*.py"];
+  const badGlobs = buildFiles.filter((g) => forbiddenPatterns.some((p) => String(g).includes(p)));
+  if (badGlobs.length > 0) {
+    fail("C4 Electron Glob", `Pure-game package.json includes forbidden globs: ${badGlobs.join(", ")}`);
+  } else {
+    ok("C4 Electron Glob", `${buildFiles.length} clean build.files entries`);
+  }
+
+  const gitignore = readUtf8(".gitignore");
+  for (const reqIgnore of [".env", "node_modules/", "dist_electron/"]) {
+    if (!gitignore.includes(reqIgnore)) fail("C5 Gitignore", `Missing '${reqIgnore}' in .gitignore`);
+  }
+
+  const asarPath = path.join(ROOT, "dist_electron", "win-unpacked", "resources", "app.asar");
+  if (fs.existsSync(asarPath)) {
+    const sizeMb = fs.statSync(asarPath).size / (1024 * 1024);
+    if (sizeMb > 25) {
+      fail("C5 app.asar Size", `Expected pure-game app.asar <= 25 MB, got ${sizeMb.toFixed(2)} MB`);
+    } else {
+      ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 25 MB pure-game bound)`);
+    }
+  }
+
+  const trackedOut = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf-8" });
+  const tracked = trackedOut.split(/\r?\n/).filter(Boolean);
+  const trackedEnv = tracked.filter((f) => path.basename(f) === ".env" || (f.endsWith(".env") && !f.endsWith(".env.example")));
+  if (trackedEnv.length > 0) {
+    fail("C5 Secret Hygiene", `Tracked .env file(s): ${trackedEnv.join(", ")}`);
+  }
+  const secretRe = /\bsk-[A-Za-z0-9]{20,}\b|(?:DEEPSEEK_API_KEY|DOUBAO_API_KEY|DOUBAO_ACCESS_KEY)[ \t]*=[ \t]*["']?[A-Za-z0-9\-_]{16,}/;
+  const leaky = [];
+  for (const rel of tracked) {
+    if (!/\.(js|mjs|py|html|css|json|md|txt|bat|example)$/.test(rel)) continue;
+    const abs = path.join(ROOT, rel);
+    if (!fs.existsSync(abs)) continue;
+    const content = readUtf8(rel);
+    if (secretRe.test(content)) leaky.push(rel);
+  }
+  if (leaky.length > 0) {
+    fail("C5 Secret Scan", `Potential secret literal in tracked files: ${leaky.join(", ")}`);
+  } else {
+    ok("C5 Secret Hygiene", `${tracked.length} tracked files clean`);
+  }
+}
+
+// ---------- C6: Dual-Backend API Route Parity ----------
+function checkRouteParity() {
+  const gameJs = readUtf8("game3d.js");
+  const serverPy = readUtf8("server.py");
+  const localJs = readUtf8("electron/local_server.js");
+
+  const feRoutes = new Set([...gameJs.matchAll(/fetch\(\s*["'](\/api\/[^"']+)["']/g)].map((m) => m[1]));
+  const pyRoutes = new Set([...serverPy.matchAll(/path\s*==\s*["'](\/api\/[^"']+)["']/g)].map((m) => m[1]));
+  const nodeRoutes = new Set([...localJs.matchAll(/cleanPath\s*===\s*["'](\/api\/[^"']+)["']/g)].map((m) => m[1]));
+
+  const routeIssues = [];
+  for (const r of feRoutes) {
+    if (!pyRoutes.has(r)) routeIssues.push(`missing in server.py: ${r}`);
+    if (!nodeRoutes.has(r)) routeIssues.push(`missing in local_server.js: ${r}`);
+  }
+  for (const r of pyRoutes) {
+    if (!feRoutes.has(r)) routeIssues.push(`dead route in server.py: ${r}`);
+  }
+  for (const r of nodeRoutes) {
+    if (!feRoutes.has(r)) routeIssues.push(`dead route in local_server.js: ${r}`);
+  }
+
+  if (routeIssues.length > 0) {
+    fail("C6 Route Parity", routeIssues.join("; "));
+  } else {
+    ok("C6 Route Parity", `All ${feRoutes.size} /api/* routes aligned across frontend, Python, and Electron`);
+  }
+}
+
+// Ask the OS for a free loopback port so C7 never collides with a running dev server.
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const probe = http.createServer();
+    probe.unref();
+    probe.on("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+// ---------- C7: Offline Contract Smoke Tests (Electron Node + Pythonw) ----------
+async function checkBackendContracts() {
+  const savedKeys = {};
+  for (const k of ["DEEPSEEK_API_KEY", "DOUBAO_API_KEY", "DOUBAO_ACCESS_KEY", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]) {
+    savedKeys[k] = process.env[k];
+    process.env[k] = "";
+  }
+
+  // 1. Electron Node backend
+  const localModPath = path.join(ROOT, "electron", "local_server.js");
+  const { startLocalServer } = createRequire(__filename)(localModPath);
+  const { server: srv1, port: port1 } = await startLocalServer({ rootDir: ROOT });
+  try {
+    const nodeErrBase = errors.length;
+    const st = await httpRequest({ port: port1, reqPath: "/api/agent/status" });
+    const stJson = JSON.parse(st.body);
+    if (st.status !== 200 || stJson.ok !== true || typeof stJson.llm_ready !== "boolean") {
+      fail("C7 Node Status", `Unexpected status: ${st.status} ${st.body}`);
+    }
+    const dec = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/agent/decide",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trigger: "auto", text: "", state: { hp: 80, mp: 60, sp: 10, boss_alive: true } }),
+    });
+    const decJson = JSON.parse(dec.body);
+    if (!decJson.ok || !Array.isArray(decJson.tool_calls) || typeof decJson.thought !== "string") {
+      fail("C7 Node Decide", `Invalid schema: ${dec.body}`);
+    }
+    const dir = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/agent/enemy_director",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ next_wave: 6, spell_counts: { V: 2, Z: 1, W: 3 } }),
+    });
+    const dirJson = JSON.parse(dir.body);
+    if (!dirJson.ok || !Array.isArray(dirJson.roster) || dirJson.has_boss !== true) {
+      fail("C7 Node Director", `Invalid schema: ${dir.body}`);
+    }
+    const deb = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/youkai/debate",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "你只是远程借壳演戏", broken: [], resonance: 0, turn: 1 }),
+    });
+    const debJson = JSON.parse(deb.body);
+    if (!debJson.ok || !debJson.youkai_reply || !debJson.fairy_reply || !debJson.outcome) {
+      fail("C7 Node Debate", `Invalid schema: ${deb.body}`);
+    }
+    const idx = await httpRequest({ port: port1, reqPath: "/index.html" });
+    if (idx.status !== 200 || !idx.body.includes("FAIRY")) {
+      fail("C7 Node Static", `GET /index.html failed: ${idx.status}`);
+    }
+    if (errors.length === nodeErrBase) ok("C7 Node Contracts", "5 offline API & static routes verified on ephemeral port");
+  } catch (err) {
+    fail("C7 Node Contracts", String(err));
+  } finally {
+    await new Promise((r) => srv1.close(r));
+  }
+
+  // 2. Python backend (testing pythonw stdout/stderr=None safety + Range 206 + offline APIs)
+  const pyExeCandidates = [
+    path.resolve(ROOT, "..", "SkyDesk-main", "AirDesk-main", ".venv", "Scripts", "pythonw.exe"),
+    "pythonw",
+    "python",
+  ];
+  const pyExe = pyExeCandidates.find((p) => p === "python" || p === "pythonw" || fs.existsSync(p)) || "python";
+  const pyPort = await getFreePort();
+  const child = spawn(pyExe, ["server.py", String(pyPort)], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      DEEPSEEK_API_KEY: "your_offline_test",
+      OPENAI_API_KEY: "your_offline_test",
+      DOUBAO_API_KEY: "disabled",
+      DOUBAO_ACCESS_KEY: "disabled",
+    },
+    stdio: "ignore",
+    windowsHide: true,
+  });
+
+  try {
+    let up = false;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      try {
+        const probe = await httpRequest({ port: pyPort, reqPath: "/api/agent/status" });
+        if (probe.status === 200) {
+          up = true;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (!up) {
+      fail("C7 Python Server", `Failed to respond on port ${pyPort} via ${pyExe}`);
+    } else {
+      const pyErrBase = errors.length;
+      const sc = await httpRequest({ port: pyPort, reqPath: "/showcase.html" });
+      if (sc.status !== 200) fail("C7 Python Showcase", `Status ${sc.status}`);
+
+      const vid = await httpRequest({
+        port: pyPort,
+        reqPath: "/assets/video/pv_final_1080p.mp4",
+        headers: { Range: "bytes=0-1023" },
+      });
+      if (vid.status !== 206) fail("C7 Python Range 206", `Expected 206, got ${vid.status}`);
+
+      const deb = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/youkai/debate",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "测试", broken: [], resonance: 0, turn: 1 }),
+      });
+      const debJson = JSON.parse(deb.body);
+      if (!debJson.ok || !debJson.youkai_reply || !debJson.fairy_reply) {
+        fail("C7 Python Debate", `Invalid schema: ${deb.body}`);
+      }
+
+      // Same payloads & schema assertions as the Node backend above (dual-backend parity).
+      const pyDec = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/decide",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trigger: "auto", text: "", state: { hp: 80, mp: 60, sp: 10, boss_alive: true } }),
+      });
+      const pyDecJson = JSON.parse(pyDec.body);
+      if (pyDec.status !== 200 || !pyDecJson.ok || !Array.isArray(pyDecJson.tool_calls) || typeof pyDecJson.thought !== "string") {
+        fail("C7 Python Decide", `Invalid schema: ${pyDec.status} ${pyDec.body}`);
+      }
+
+      const pyDir = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/enemy_director",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ next_wave: 6, spell_counts: { V: 2, Z: 1, W: 3 } }),
+      });
+      const pyDirJson = JSON.parse(pyDir.body);
+      if (pyDir.status !== 200 || !pyDirJson.ok || !Array.isArray(pyDirJson.roster) || pyDirJson.has_boss !== true) {
+        fail("C7 Python Director", `Invalid schema: ${pyDir.status} ${pyDir.body}`);
+      }
+
+      if (errors.length === pyErrBase) ok("C7 Python Contracts", `${path.basename(pyExe)} boot on free port ${pyPort}, Range 206 & 3 API schemas (debate/decide/enemy_director) verified`);
+    }
+  } catch (err) {
+    fail("C7 Python Contracts", String(err));
+  } finally {
+    try {
+      child.kill();
+    } catch (_) {}
+    for (const [k, v] of Object.entries(savedKeys)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+// ---------- C8: Showcase Spoiler Guard ----------
+function checkSpoilers() {
+  const scHtml = readUtf8("showcase.html");
+  const scJs = readUtf8("showcase.js");
+  const combined = scHtml + "\n" + scJs;
+  const forbidden = ["youkai_end", "fairy_end", "break_1", "break_2", "break_3", "逻辑死穴", "SYMBIOSIS"];
+  const hits = forbidden.filter((w) => combined.includes(w));
+  if (hits.length > 0) {
+    fail("C8 Spoiler Guard", `Spoiler keywords found in showcase: ${hits.join(", ")}`);
+  } else {
+    ok("C8 Spoiler Guard", "showcase.html & showcase.js clean of ending spoilers");
+  }
+}
+
+// ---------- C11: Syntax & Core Gameplay Invariants ----------
+function checkSyntaxAndInvariants() {
+  const jsFiles = [
+    "game3d.js",
+    "recognizer.js",
+    "audio.js",
+    "ai_eye.js",
+    "showcase.js",
+    "electron/local_server.js",
+    "electron/main.js",
+  ];
+  for (const rel of jsFiles) {
+    const r = spawnSync(process.execPath, ["--check", path.join(ROOT, rel)], { encoding: "utf-8" });
+    if (r.status !== 0) {
+      fail("C11 JS Syntax", `${rel}: ${r.stderr || r.stdout}`);
+    }
+  }
+  const py = spawnSync("python", ["-m", "py_compile", path.join(ROOT, "server.py")], { encoding: "utf-8" });
+  if (py.status !== 0) {
+    fail("C11 Python Syntax", `server.py: ${py.stderr || py.stdout}`);
+  }
+
+  const gameJs = readUtf8("game3d.js");
+  if (!/const MAX_WAVES\s*=\s*6;/.test(gameJs)) fail("C11 Wave Count", "MAX_WAVES !== 6");
+  if (!/fairy3d_bgm_vol_v2[\s\S]{0,180}:\s*0\.30?\b/.test(gameJs)) fail("C11 BGM Volume", "Default BGM volume !== 0.3");
+  if (!/game\.gravityWell\.qteEnabled\s*&&\s*hasYoukaiBoss\(\)/.test(gameJs)) {
+    fail("C11 QTE Guard", "QTE must be strictly gated on hasYoukaiBoss()");
+  }
+  if (!errors.some((e) => e.startsWith("C11"))) {
+    ok("C11 Syntax & Invariants", `${jsFiles.length} JS + 1 Py files compile; core gameplay invariants hold`);
+  }
+}
+
+// ---------- C12: Doc Budget & Backtick Path Guard ----------
+function checkDocs() {
+  const agentsPath = path.join(ROOT, "AGENTS.md");
+  if (fs.existsSync(agentsPath)) {
+    const bytes = fs.statSync(agentsPath).size;
+    if (bytes > 1500) {
+      fail("C12 Doc Budget", `fairy_seal_3d/AGENTS.md is ${bytes} B (> 1500 B budget)`);
+    } else {
+      ok("C12 AGENTS Budget", `fairy_seal_3d/AGENTS.md is ${bytes} B (<= 1500 B)`);
+    }
+  }
+  const mdFiles = ["README.md", "AGENTS.md"].filter((f) => fs.existsSync(path.join(ROOT, f)));
+  const broken = [];
+  for (const rel of mdFiles) {
+    const txt = readUtf8(rel);
+    for (const m of txt.matchAll(/`([A-Za-z0-9_.\-\/]+\.(?:js|mjs|py|html|css|json|bat|md|txt|ico|png|svg|mp3|mp4))`/g)) {
+      const target = m[1];
+      if (target.startsWith("http") || target.includes("*")) continue;
+      if (!fs.existsSync(path.join(ROOT, target))) {
+        broken.push(`${rel} -> \`${target}\``);
+      }
+    }
+  }
+  if (broken.length > 0) {
+    fail("C12 Backtick Paths", `Broken local file references: ${broken.join(", ")}`);
+  } else {
+    ok("C12 Doc Paths", `${mdFiles.length} markdown doc(s) have 0 dangling local paths`);
+  }
+}
+
+async function main() {
+  checkDomIds();
+  checkAssets();
+  checkPackagingAndSecrets();
+  checkRouteParity();
+  await checkBackendContracts();
+  checkSpoilers();
+  checkSyntaxAndInvariants();
+  checkDocs();
+
+  console.log("=== FAIRY SEAL 3D INVARIANT CHECKS ===");
+  for (const p of passes) console.log(`  [PASS] ${p}`);
+  if (errors.length > 0) {
+    console.error(`\nFAILED (${errors.length} issue(s)):`);
+    for (const e of errors) console.error(`  [FAIL] ${e}`);
+    process.exit(1);
+  }
+  console.log(`\nALL CHECKS PASSED (${passes.length}/${passes.length})`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

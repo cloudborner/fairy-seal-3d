@@ -10,3 +10,4 @@ dist_electron/
 *.log
 .DS_Store
 Thumbs.db
+perf_logs/

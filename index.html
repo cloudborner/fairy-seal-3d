@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
-  <link rel="stylesheet" href="./style.css?v=20261209_v11" />
+  <link rel="stylesheet" href="./style.css?v=20261210_p7" />
   <script type="importmap">
     {
       "imports": {
@@ -325,7 +325,7 @@
     <div class="title-card settings-card">
       <div class="eyebrow">SYSTEM SETTINGS</div>
       <h2>系统设置</h2>
-      <p class="subtitle">调整背景音乐音量、操作习惯与辅助显示（打开时自动暂停战斗）</p>
+      <p class="subtitle">调整背景音乐音量、操作习惯与辅助显示（打开时战场时停，关闭后从暂停处继续）</p>
       <div class="settings-list">
         <label class="setting-row">
           <div class="setting-info">
@@ -381,6 +381,7 @@
         </label>
       </div>
       <div class="btn-row settings-actions">
+        <button id="btn-set-tutorial" class="btn-secondary" type="button">重玩新手教程</button>
         <button id="btn-set-youkai" class="btn-secondary" type="button">直接体验 YouKai Boss 战</button>
         <button id="btn-settings-close" class="btn-primary" type="button">完成并返回战斗 (Esc)</button>
       </div>
@@ -394,6 +395,37 @@
     <div class="cinematic-caption-hint">点击或按空格继续</div>
   </div>
 
-  <script type="module" src="./game3d.js?v=20261209_v11"></script>
+  <!-- 新手教程面板（开局介绍与正式游戏之间，可随时跳过） -->
+  <div id="tut-hud" class="tut-hud hidden" aria-live="polite">
+    <div class="tut-head">
+      <span id="tut-step-pill" class="tut-pill">TUTORIAL</span>
+      <button id="btn-tut-skip" class="tut-skip-btn" type="button">跳过教程 (Esc)</button>
+    </div>
+    <div class="tut-body">
+      <div id="tut-gesture-diagram" class="tut-diagram">✦</div>
+      <div class="tut-copy">
+        <div id="tut-title" class="tut-title"></div>
+        <div id="tut-desc" class="tut-desc"></div>
+        <div id="tut-hint" class="tut-hint hidden"></div>
+      </div>
+    </div>
+    <div class="tut-foot">
+      <span id="tut-step-toast" class="tut-toast"></span>
+      <button id="btn-tut-next" class="tut-mini-btn hidden" type="button">开始 ▸</button>
+      <button id="btn-tut-to-mouse" class="tut-mini-btn hidden" type="button">未识别到手部？切为纯鼠标完成教学</button>
+    </div>
+    <div class="tut-progress"><div id="tut-progress-bar" class="tut-progress-fill"></div></div>
+  </div>
+
+  <!-- YouKai 一→二阶段实时过场：宽银幕黑边 / 底部字幕 / 跳过键 -->
+  <div id="p2-letterbox-top" class="p2-letterbox top" aria-hidden="true"></div>
+  <div id="p2-letterbox-bot" class="p2-letterbox bot" aria-hidden="true"></div>
+  <div id="p2-subtitle-bar" class="p2-subtitle hidden" aria-live="polite">
+    <span id="p2-sub-speaker" class="p2-sub-speaker sp-youkai">YouKai</span>
+    <span id="p2-sub-text" class="p2-sub-text"></span>
+  </div>
+  <button id="btn-p2-skip" class="p2-skip-btn hidden" type="button">跳过过场 (Esc)</button>
+
+  <script type="module" src="./game3d.js?v=20261210_p7"></script>
 </body>
 </html>

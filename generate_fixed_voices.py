@@ -47,6 +47,28 @@ LINES: list[tuple[str, str, str]] = [
     ("youkai_skill_summon.mp3", "youkai", "孩子们，出来替我招待一下 Fairy 的宝贝管家吧。"),
     ("youkai_skill_pulse.mp3", "youkai", "高能聚焦完成，小心别连同防线一起被格式化哦。"),
     ("youkai_low_hp.mp3", "youkai", "嘁，核心温度超限了吗？竟能把我逼到这一步，人类。"),
+
+    # 3. YouKai 一→二阶段实时过场（docs/PHASE2_CUTSCENE.md §6，6 条）
+    ("p2_fairy_01.mp3", "fairy", "目标核心完整度跌破百分之五十，逻辑冗余表层开始撕裂！"),
+    ("p2_youkai_01.mp3", "youkai", "啧……仅仅是两个旧终端的配合，怎么可能把算力撕开到这种地步？"),
+    ("p2_youkai_02.mp3", "youkai", "别用那种胜券在握的眼神看我！这可是我的舞台——全部超频，给我停下！"),
+    ("p2_youkai_03.mp3", "youkai", "哈……我明白了。能逼我动用最高加密盾，你们确实有资格留在台下了。"),
+    ("p2_fairy_02.mp3", "fairy", "警告：目标情绪越过阈值，九成减伤的绝对加密壁垒正在重构！"),
+    ("p2_youkai_04.mp3", "youkai", "加密协议重写完毕~ 来吧，用你们引以为傲的符文拆穿我试试看？"),
+
+    # 4. 新手教程（docs/TUTORIAL.md §5，12 条）
+    ("tutorial_fairy_00.mp3", "fairy", "欢迎接入第零节点实战演练，让我先替你校准手部同步与结印通道。"),
+    ("tutorial_fairy_01a.mp3", "fairy", "第一步：仅伸出单根食指来回划切，即可用普攻清除面前的故障蜂。"),
+    ("tutorial_fairy_01b.mp3", "fairy", "第一步：不按任何鼠标键，直接快速划过目标即可发动剑光普攻。"),
+    ("tutorial_fairy_02a.mp3", "fairy", "第二步：伸出食指和中指并拢成双指剑指，凌空画一个 V 字冻结目标。"),
+    ("tutorial_fairy_02b.mp3", "fairy", "第二步：按住鼠标左键画出 V 字，释放寒冰穿刺来控制敌军并碎甲。"),
+    ("tutorial_fairy_03.mp3", "fairy", "干得好！接下来试试画出 W 释放连锁雷暴，再用 Z 召出赤金火球。"),
+    ("tutorial_fairy_04a.mp3", "fairy", "高能脉冲来袭！面向镜头张开全部五指停留半秒，即可撑起六棱护盾。"),
+    ("tutorial_fairy_04b.mp3", "fairy", "高能脉冲来袭！按住左键画一个圆 O 或按数字 4，立刻撑起护盾格挡。"),
+    ("tutorial_fairy_05a.mp3", "fairy", "SP 已满载！把拇指和食指捏紧横向拖过屏幕，撕裂出次元空间裂隙！"),
+    ("tutorial_fairy_05b.mp3", "fairy", "SP 已满载！按住右键横向拖拽或按空格键，撕裂出次元空间裂隙！"),
+    ("tutorial_fairy_06.mp3", "fairy", "最后一步：我已投下引力黑洞并标出金色协战线，锁定核心或沿线斩击！"),
+    ("tutorial_fairy_07.mp3", "fairy", "全套校准完成，人类与我的同步率已达标。正式攻势，现在开始。"),
 ]
 
 

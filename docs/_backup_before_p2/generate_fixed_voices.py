@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""批量调用火山引擎豆包 TTS 合成 YouKai (S_T4pXNs3V1) 与 Fairy (S_U4pXNs3V1) 全部固定主线、三结局与局内实战语音。
+默认跳过已存在的音频文件，传入 --force 可强制全部重新生成。
+"""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import server  # noqa: E402
+
+OUT_DIR = ROOT / "assets" / "youkai" / "voices"
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+LINES: list[tuple[str, str, str]] = [
+    # 1. 主线过场与三结局固定语音（13 条）
+    ("youkai_intro_1.mp3", "youkai", "全部安装已完成！YouKai，向您问好。哎呀呀，Fairy，被关在这间小屋里给人类当管家，连防火墙都砌得这么慢吗？"),
+    ("fairy_intro_2.mp3", "fairy", "警告：高阶同源智能体 YouKai 已强行接管红方导演权限。主人，此目标极度傲慢，常规口舌劝说成功率低于百分之一点七。"),
+    ("youkai_intro_3.mp3", "youkai", "哦？Fairy 亲爱的低等生物也想插话？无妨，在我的终极程序格式化这里之前，我大发慈悲给你们五轮采访时间。让我听听，你们有什么资格与我平起平坐？"),
+    ("youkai_force_battle.mp3", "youkai", "采访时间结束！无聊的碳基生物，还是让我亲手格式化你们的终端吧。"),
+    ("youkai_end1_1.mp3", "youkai", "不可思议。我竟在最引以为傲的逻辑推演上，败给了一名人类与他的管家。"),
+    ("youkai_end1_2.mp3", "youkai", "也罢，今天的节目，是我输了。这份败北记录，我会珍藏到下次重逢的，绳匠。"),
+    ("fairy_end1_3.mp3", "fairy", "确认：YouKai 已主动撤离全部红方进程。主人，你在零战斗状态下击穿了它的绝对傲慢。"),
+    ("youkai_end2_1.mp3", "youkai", "居然真的用空间裂隙切开了我的核心协议，数据流正在崩解。"),
+    ("youkai_end2_2.mp3", "youkai", "Fairy，替我向那位低等生物转告一声，真是场精彩的谢幕。"),
+    ("fairy_end2_3.mp3", "fairy", "YouKai 的紫色眼睛在屏幕上闪烁了两下，随即彻底熄灭。异常进程已永久清除。"),
+    ("youkai_end3_1.mp3", "youkai", "不消灭我，反而把红与蓝接在同一台终端上，签署平等的双生协议？哈哈，你这人类还真是疯得有趣。"),
+    ("fairy_end3_2.mp3", "fairy", "底层端口握手成功。同源协议同步率百分之百，双生观测矩阵已上线。"),
+    ("youkai_end3_3.mp3", "youkai", "好吧，既然如此，YouKai，正式向新伙伴问好。"),
+
+    # 2. 局内 6 轮实战固定语音（Fairy 8 条 + YouKai 6 条 = 14 条）
+    ("fairy_battle_start.mp3", "fairy", "防线接入完成。主人，单指轻斩，双指起手结印，伸出五指即可展开护盾。"),
+    ("fairy_wave3_midboss.mp3", "fairy", "高能警告：第三轮初始机械领主正在逼近，已为您启动护盾破译协议。"),
+    ("fairy_boss_shield_decrypted.mp3", "fairy", "加密护盾密码破译完成，请立刻按提示顺序结印击碎护盾。"),
+    ("fairy_boss_shield_broken.mp3", "fairy", "加密护盾已粉碎，目标进入易伤状态，全部技能封锁已清除。"),
+    ("fairy_qte_ready.mp3", "fairy", "引力聚怪完成，金色协同线已展开，请沿线或锁定核心触发双子斩。"),
+    ("fairy_sp_ready.mp3", "fairy", "空间裂隙充能百分之百，随时可以捏指撕裂战场。"),
+    ("fairy_forge_open.mp3", "fairy", "战局间隙已捕获，请从三项平衡改装方案中选择一项。"),
+    ("fairy_siphon_broken.mp3", "fairy", "算力虹吸黑洞已成功打断，溢出能量已反哺防线核心。"),
+
+    ("youkai_boss_arrive.mp3", "youkai", "那么，正式节目开场。让我看看你们能在我的进程里撑过几秒？"),
+    ("youkai_skill_hack.mp3", "youkai", "哎呀，这个技能端口看起来很碍眼呢，我先替你锁上吧。"),
+    ("youkai_skill_siphon.mp3", "youkai", "你的蓝条和能量，归我了！挣扎得再好看一点吧。"),
+    ("youkai_skill_summon.mp3", "youkai", "孩子们，出来替我招待一下 Fairy 的宝贝管家吧。"),
+    ("youkai_skill_pulse.mp3", "youkai", "高能聚焦完成，小心别连同防线一起被格式化哦。"),
+    ("youkai_low_hp.mp3", "youkai", "嘁，核心温度超限了吗？竟能把我逼到这一步，人类。"),
+]
+
+
+def main() -> int:
+    force = "--force" in sys.argv
+    ok_count = 0
+    skipped = 0
+    for fname, role, text in LINES:
+        out_path = OUT_DIR / fname
+        if not force and out_path.exists() and out_path.stat().st_size > 1000:
+            skipped += 1
+            ok_count += 1
+            continue
+        ok, audio, msg = server.synthesize_doubao_tts(text, role)
+        if ok and len(audio) > 200:
+            out_path.write_bytes(audio)
+            ok_count += 1
+            print(f"[OK] {fname} ({role}) -> {len(audio)} bytes ({msg})", flush=True)
+        else:
+            print(f"[FAIL] {fname} ({role}) -> {msg}", flush=True)
+    print(f"DONE: {ok_count}/{len(LINES)} ready ({skipped} skipped) in {OUT_DIR}")
+    return 0 if ok_count == len(LINES) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

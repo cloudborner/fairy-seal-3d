@@ -5,6 +5,9 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { HAND_STATE, classifyHand21, recognizeGlyph } from "./recognizer.js?v=20261209_v11";
 import { ArcaneAudio } from "./audio.js?v=20261209_v11";
 import { DynamicAiEye } from "./ai_eye.js?v=20261209_v11";
+import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261210_p7";
+import { createTutorial } from "./tutorial.js?v=20261210_p7";
+import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
 // ==================== 技能与资源数值表（三伤害技能清晰分化 + 可受蓝方受限锻造） ====================
 const BASE_SKILLS = {
@@ -242,6 +245,24 @@ const RIFT_FRAG = `
 
 // ==================== DOM 引用 ====================
 const $ = (id) => document.getElementById(id);
+// 每帧更新 HUD 时只在内容真正变化时才写 DOM：重复写入相同文字也会触发样式重算与重排
+function setText(el, s) {
+  if (el && el.textContent !== s) el.textContent = s;
+}
+function setHtml(el, s) {
+  if (el && el.__html !== s) {
+    el.innerHTML = s;
+    el.__html = s;
+  }
+}
+function setWidthPct(el, pct) {
+  if (!el) return;
+  const v = `${(Math.round(pct * 2) / 2).toFixed(1)}%`;
+  if (el.__w !== v) {
+    el.style.width = v;
+    el.__w = v;
+  }
+}
 const ui = {
   wrap: $("canvas-wrap"),
   overlay: $("overlay-canvas"),
@@ -278,6 +299,7 @@ const ui = {
   settingsScreen: $("screen-settings"),
   btnSettingsClose: $("btn-settings-close"),
   btnSetYoukai: $("btn-set-youkai"),
+  btnSetTutorial: $("btn-set-tutorial"),
   chkSetBgm: $("chk-set-bgm"),
   rngBgmVol: $("rng-bgm-vol"),
   bgmVolVal: $("bgm-vol-val"),
@@ -364,6 +386,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.14;
+renderer.info.autoReset = false; // 每帧手动 reset，统计整条后处理链的 draw call（供性能监测）
 ui.wrap.appendChild(renderer.domElement);
 
 const composer = new EffectComposer(renderer);
@@ -413,12 +436,23 @@ const youkaiDlgEye = new DynamicAiEye(ui.canvasYoukaiEye, "youkai");
 const fairyDlgEye = new DynamicAiEye(ui.canvasFairyEye, "fairy");
 
 const youkaiBossCanvas = document.createElement("canvas");
+// 战斗中用 512（每帧 Canvas2D 重绘 + 上传，成本是 1024 的 1/4），并限制到 30 帧刷新
 youkaiBossCanvas.width = 512;
 youkaiBossCanvas.height = 512;
 const youkaiBossEye = new DynamicAiEye(youkaiBossCanvas, "youkai");
 youkaiBossEye.render(0, 0.016);
 const youkaiBossTex = new THREE.CanvasTexture(youkaiBossCanvas);
 youkaiBossTex.colorSpace = THREE.SRGBColorSpace;
+const BOSS_EYE_INTERVAL = 1 / 30;
+let bossEyeLastAt = 0;
+// 二阶段过场有瞳孔近景特写，只在过场期间使用 1024 的高清光瞳
+const youkaiBossCanvasHi = document.createElement("canvas");
+youkaiBossCanvasHi.width = 1024;
+youkaiBossCanvasHi.height = 1024;
+const youkaiBossEyeHi = new DynamicAiEye(youkaiBossCanvasHi, "youkai");
+youkaiBossEyeHi.render(0, 0.016);
+const youkaiBossTexHi = new THREE.CanvasTexture(youkaiBossCanvasHi);
+youkaiBossTexHi.colorSpace = THREE.SRGBColorSpace;
 
 // 1. 精致 3D 全息纵深战线地面（暗黑黑曜石底板 + 赛博底纹 + 青金透视光轨 + 滚动脉冲横线 + 两侧光柱阵 + 远端地平线裂口穹门）
 const arenaDeckGroup = new THREE.Group();
@@ -862,6 +896,15 @@ const game = {
   pinchActive: false,
   pinchLastSeenAt: 0,
   pinchStart: null,
+  pinchArmed: false,     // 捏指已稳定锁定（防误触）
+  pinchSeenAt: 0,
+  pinchFrames: 0,
+  pinchTotalFrames: 0,
+  pinchArmDelay: 0.16,
+  attackPoseAt: 0,
+  bossQteCount: 0,       // 本场 YouKai 决战已出现的协同 QTE 次数
+  endingKey: null,       // 已进入的结局（仅用于性能监测标注）
+  pauseStartNow: 0,      // 设置面板时停起点
   pinchCur: null,
   pinchFiredThisHold: false,
 
@@ -886,6 +929,7 @@ const game = {
   omen: null,
   bossDeath: null,
   nextBossQteAt: 0,
+  tutorial: null,        // 新手教程进行中时为教程状态对象（隔离刷怪/波次/AI 请求/结算）
   lockedSkills: {},      // { V|Z|W|O: unlockAtSec } YouKai 黑入封锁的技能
   youkaiSkill: {
     nextAt: 0,
@@ -894,6 +938,12 @@ const game = {
     siphon: { active: false, startAt: 0, until: 0, hits: 0 },
   },
 };
+
+// 性能监测打点（监测程序未运行时为空操作）
+let perfProbe = null;
+function perfMark(name, data = null) {
+  if (perfProbe) perfProbe.mark(name, data);
+}
 
 // ==================== 双 BGM 互斥循环播放器（普通关卡 vs YouKai Boss 战，绝不混播） ====================
 const BGM_TRACKS = {
@@ -1039,6 +1089,41 @@ function hasYoukaiBoss() {
   return game.enemies.some((e) => e.kind === "boss" && e.hp > 0);
 }
 
+// QTE 开关：正式战斗严格限定 YouKai Boss 战；唯一例外是新手教程第 6 步的沙盒预览
+function qteGateOpen() {
+  return (game.gravityWell.qteEnabled && hasYoukaiBoss()) || (game.gravityWell.qteEnabled && Boolean(game.tutorial) && tutorial.allowsQte());
+}
+// Boss 战协同 QTE 调度：数量受控（单场上限 + 两次之间最短间隔），每次判定的出现概率与 YouKai 剩余血量成反比
+//   p = clamp(pBase / 血量比例, pBase, pMax)：满血 7%、半血 14%、25% 血 28%、≤14% 血 50%（每 3s 判定一次）
+//   预期间隔约：满血 ~69s / 半血 ~47s / 1/4 血 ~37s；单场最多 5 次（含开场演示 1 次）；3 分钟决战通常 3~5 次
+const BOSS_QTE = { maxPerFight: 5, minGapSec: 20, checkEverySec: 3.0, pBase: 0.07, pMax: 0.5, durSec: 6.2 };
+function bossQteChance(hpFrac) {
+  return Math.min(BOSS_QTE.pMax, Math.max(BOSS_QTE.pBase, BOSS_QTE.pBase / Math.max(0.05, hpFrac)));
+}
+function rollBossQte(now, force = false) {
+  const boss = game.enemies.find((e) => e.kind === "boss" && e.hp > 0);
+  if (!boss || game.gravityWell.active) return false;
+  if (game.bossQteCount >= BOSS_QTE.maxPerFight) {
+    game.nextBossQteAt = Number.POSITIVE_INFINITY;
+    return false;
+  }
+  const hpFrac = Math.max(0, boss.hp / boss.maxHp);
+  const p = bossQteChance(hpFrac);
+  if (!force && Math.random() >= p) {
+    game.nextBossQteAt = now + BOSS_QTE.checkEverySec;
+    return false;
+  }
+  game.bossQteCount += 1;
+  game.nextBossQteAt = now + BOSS_QTE.durSec + BOSS_QTE.minGapSec;
+  executeAgentTool({ name: "deploy_gravity_well", args: { duration: BOSS_QTE.durSec, qte: true } });
+  appendAgentLog(`⚡ Fairy 投下引力球并标出金色协同 QTE 线！（本场第 ${game.bossQteCount}/${BOSS_QTE.maxPerFight} 次）`, "tool");
+  perfMark("qte_deploy", { n: game.bossQteCount, hp: Math.round(hpFrac * 100), p: Math.round(p * 100), force });
+  return true;
+}
+function qteHoverRadius() {
+  return game.tutorial ? tutorial.qteHoverPx() : 38;
+}
+
 let currentBattleVoiceAudio = null;
 function stopBattleVoice() {
   if (currentBattleVoiceAudio) {
@@ -1066,13 +1151,31 @@ function playBattleVoice(filename) {
 }
 
 const MAX_WAVES = 6;
+// 捏指大招防误触（不要求停顿，支持「捏住直接横拉」一气呵成）：
+// - 锁定：捏指持续 PINCH_ARM_SEC 秒，且这段时间内 ≥ PINCH_ARM_RATIO 的帧识别为捏指（过滤普攻/画符时一闪而过的误判）
+//   刚在画符（0.35s 内）或普攻（0.25s 内）时，锁定时长自动延长
+// - 释放：锁定后，从捏指起点累计拖过 PINCH_FIRE_GESTURE 屏宽；松手补发门槛 PINCH_RELEASE_GESTURE
+// - 鼠标右键是明确操作，按下即锁定
+const PINCH_ARM_SEC = 0.16;
+const PINCH_ARM_SEC_AFTER_ATTACK = 0.24;
+const PINCH_ARM_SEC_AFTER_DRAW = 0.32;
+const PINCH_ARM_RATIO = 0.7;
+const PINCH_GRACE_SEC = 0.22;
+const PINCH_FIRE_GESTURE = 0.18;
+const PINCH_RELEASE_GESTURE = 0.14;
+const PINCH_FIRE_MOUSE = 0.16;
+const PINCH_RELEASE_MOUSE = 0.10;
+function pinchFireRatio() { return game.controlMode === "mouse" ? PINCH_FIRE_MOUSE : PINCH_FIRE_GESTURE; }
+function pinchReleaseRatio() { return game.controlMode === "mouse" ? PINCH_RELEASE_MOUSE : PINCH_RELEASE_GESTURE; }
 const WAVE_QUOTAS = [0, 8, 9, 9, 10, 11, 6];
 
-function resetGame(startNow = true) {
+function resetGame(startNow = true, opts = {}) {
+  tutorial.cleanup();
+  phase2Cutscene.reset();
   stopAllDialogueAudio();
   stopBattleVoice();
   for (const e of game.enemies) enemiesGroup.remove(e.mesh);
-  for (const p of game.particles3d) vfxGroup.remove(p.mesh);
+  particleMesh.count = 0;
   for (const v of game.vfx3d) vfxGroup.remove(v.mesh);
   game.enemies = [];
   game.particles3d = [];
@@ -1091,9 +1194,15 @@ function resetGame(startNow = true) {
   game.youkaiLowHpVoiced = false;
   game.cinematicToken += 1;
   game.pausedPrevState = null;
+  game.pauseStartNow = 0;
+  pausedMedia.length = 0;
+  document.body.classList.remove("time-stopped");
+  if (audio.ctx && audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
   game.omen = null;
   game.bossDeath = null;
   game.nextBossQteAt = 0;
+  game.bossQteCount = 0;
+  game.endingKey = null;
   if (ui.cinematicFade) {
     ui.cinematicFade.style.transition = "none";
     ui.cinematicFade.style.opacity = "0";
@@ -1117,7 +1226,7 @@ function resetGame(startNow = true) {
   youkaiSiphonGroup.visible = false;
   if (startNow) {
     bgm.play("normal", { ducked: false, fadeMs: 500 });
-    setTimeout(() => playBattleVoice("fairy_battle_start.mp3"), 380);
+    if (!opts.skipStartVoice) setTimeout(() => playBattleVoice("fairy_battle_start.mp3"), 380);
   } else {
     bgm.fadeOutStop(300);
   }
@@ -1184,7 +1293,7 @@ function resetGame(startNow = true) {
   if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.add("hidden");
   game.youkaiTriggered = false;
   game.isFinalBossFight = false;
-  showBanner(`WAVE 1 · ${getModeBal().label}模式`, "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾 · 第 6 波决战 YouKai", 2.0);
+  if (!opts.quiet) showBanner(`WAVE 1 · ${getModeBal().label}模式`, "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾 · 第 6 波决战 YouKai", 2.0);
 }
 
 function showBanner(title, sub, dur = 2.1) {
@@ -1208,40 +1317,64 @@ function addFloatText(sx, sy, text, color = "#67e8f9", size = 18) {
 }
 
 // ==================== 3D 敌人与粒子工厂 ====================
+// 全部碎屑粒子合并到一个 InstancedMesh（原来每个粒子一套 Mesh + 材质 = 一次 draw call，爆发时 200+ 次）
+const PARTICLE_MAX = 900;
 const particleGeo = new THREE.OctahedronGeometry(0.12, 0);
+particleGeo.userData.shared = true;
+const particleMesh = new THREE.InstancedMesh(
+  particleGeo,
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+  PARTICLE_MAX
+);
+particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+particleMesh.setColorAt(0, new THREE.Color(0x000000));
+particleMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+particleMesh.count = 0;
+particleMesh.frustumCulled = false;
+particleMesh.renderOrder = 5;
+scene.add(particleMesh);
+const _pMat = new THREE.Matrix4();
+const _pQuat = new THREE.Quaternion();
+const _pEuler = new THREE.Euler();
+const _pScale = new THREE.Vector3();
+const _pCol = new THREE.Color();
+
+function pushParticle(rec) {
+  if (game.particles3d.length >= PARTICLE_MAX) game.particles3d.splice(0, game.particles3d.length - PARTICLE_MAX + 1);
+  game.particles3d.push(rec);
+}
+
 function spawnParticles3D(pos, colorHex, count = 18, speed = 8.5, scale = 1.0) {
   for (let i = 0; i < count; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1.0 });
-    const m = new THREE.Mesh(particleGeo, mat);
-    m.position.copy(pos);
-    m.scale.setScalar(scale * (0.5 + Math.random() * 0.9));
     const theta = Math.random() * Math.PI * 2;
     const spd = speed * (0.35 + Math.random() * 0.85);
-    const vel = new THREE.Vector3(Math.cos(theta) * spd, Math.sin(theta) * spd, (Math.random() - 0.25) * 4.5);
-    vfxGroup.add(m);
-    game.particles3d.push({ mesh: m, vel, life: 0.35 + Math.random() * 0.45, maxLife: 0.8 });
+    pushParticle({
+      pos: new THREE.Vector3().copy(pos),
+      vel: new THREE.Vector3(Math.cos(theta) * spd, Math.sin(theta) * spd, (Math.random() - 0.25) * 4.5),
+      col: new THREE.Color(colorHex),
+      scale: scale * (0.5 + Math.random() * 0.9),
+      rx: 0, ry: 0,
+      life: 0.35 + Math.random() * 0.45,
+      maxLife: 0.8,
+    });
   }
 }
 
 function spawnGroundSparks3D(pos, count = 7) {
   const palette = [0xff4500, 0xfb923c, 0xfde047, 0xf43f5e];
   for (let i = 0; i < count; i++) {
-    const col = palette[Math.floor(Math.random() * palette.length)];
-    const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1.0 });
-    const m = new THREE.Mesh(particleGeo, mat);
-    m.position.set(
-      pos.x + (Math.random() - 0.5) * 2.8,
-      Math.max(0.14, pos.y + (Math.random() - 0.3) * 0.7),
-      pos.z + (Math.random() - 0.5) * 1.9
-    );
-    m.scale.setScalar(0.45 + Math.random() * 0.75);
     const ang = Math.random() * Math.PI * 2;
     const hSpd = 1.6 + Math.random() * 4.8;
-    const vel = new THREE.Vector3(Math.cos(ang) * hSpd, 2.2 + Math.random() * 4.2, Math.sin(ang) * hSpd);
-    vfxGroup.add(m);
-    game.particles3d.push({
-      mesh: m,
-      vel,
+    pushParticle({
+      pos: new THREE.Vector3(
+        pos.x + (Math.random() - 0.5) * 2.8,
+        Math.max(0.14, pos.y + (Math.random() - 0.3) * 0.7),
+        pos.z + (Math.random() - 0.5) * 1.9
+      ),
+      vel: new THREE.Vector3(Math.cos(ang) * hSpd, 2.2 + Math.random() * 4.2, Math.sin(ang) * hSpd),
+      col: new THREE.Color(palette[Math.floor(Math.random() * palette.length)]),
+      scale: 0.45 + Math.random() * 0.75,
+      rx: 0, ry: 0,
       gravity: 13.5,
       floorY: 0.08,
       life: 0.45 + Math.random() * 0.55,
@@ -1249,6 +1382,16 @@ function spawnGroundSparks3D(pos, count = 7) {
     });
   }
 }
+
+// 特效 / 敌人移出场景时释放它们自建的几何体（原来只移除不释放，几何体数和显存只增不减）
+// 只释放几何体：材质不释放，避免同类着色器程序被回收后下次出现时重新编译卡顿
+function disposeSceneTree(obj) {
+  if (!obj || (obj.userData && obj.userData.noDispose)) return;
+  if (obj.geometry && !(obj.geometry.userData && obj.geometry.userData.shared)) obj.geometry.dispose();
+  for (const c of obj.children) disposeSceneTree(c);
+}
+enemiesGroup.addEventListener("childremoved", (ev) => disposeSceneTree(ev.child));
+vfxGroup.addEventListener("childremoved", (ev) => disposeSceneTree(ev.child));
 
 function runBlackFadeTransition(fadeOutMs, holdMs, fadeInMs, onDark) {
   const fadeEl = ui.cinematicFade;
@@ -1644,6 +1787,7 @@ function spawnEnemy(kind, customPos = null) {
     );
     disc.position.z = 0.28;
     visualRoot.add(disc);
+    extra.discMesh = disc;
 
     const yOuterGear = new THREE.Mesh(
       new THREE.TorusGeometry(2.85, 0.085, 12, 64),
@@ -1685,6 +1829,7 @@ function spawnEnemy(kind, customPos = null) {
     extra.halfHpShieldTriggered = false;
 
     game.bossShield = { active: false, decrypted: false, decryptAt: 0, seq: ["V", "W"], step: 0, brokenUntil: 0 };
+    perfMark("boss_spawn", { kind: "youkai", hp });
     appendAgentLog("⚔ YouKai 正式迎战！半血（50%）时将展开 90% 加密免伤盾。", "tool");
   } else if (kind === "tank") {
     hp = Math.round((74 + game.wave * 10) * hm);
@@ -1838,6 +1983,8 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
   // YouKai 打到 <= 50% 血量时首次展开 90% 加密免伤护盾
   if (e.kind === "boss" && e.hp > 0 && e.hp <= e.maxHp * 0.5 && !e.halfHpShieldTriggered) {
     e.halfHpShieldTriggered = true;
+    // 一→二阶段：进入引擎内实时渲染过场（结束/跳过时由过场模块展开 90% 加密护盾并恢复战斗）
+    if (game.state === "playing" && phase2Cutscene.start(e)) return false;
     const pairs = [["V", "W"], ["V", "Z"], ["W", "Z"], ["Z", "V"]];
     const pick = pairs[Math.floor(Math.random() * pairs.length)];
     game.bossShield = { active: true, decrypted: false, decryptAt: nowSec + 1.6, seq: pick, step: 0, brokenUntil: 0 };
@@ -1859,6 +2006,7 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
       game.shake = Math.max(game.shake, 0.85);
       spawnShockRing3D(e.mesh.position, 0x38bdf8, 10.5, 0.55);
       spawnParticles3D(e.mesh.position, 0x67e8f9, 34, 12.0, 1.15);
+      perfMark("boss_skill_end:siphon_blackhole", { interrupted: true });
       showBanner("💥 算力虹吸黑洞已打断！", "反哺 +14 MP / +8% SP · YouKai 陷入 2.4s 僵直！", 2.2);
       appendAgentLog("💥 你成功打断了 YouKai 的【算力虹吸黑洞】，能量已反哺核心！", "tool");
       playBattleVoice("fairy_siphon_broken.mp3");
@@ -1984,6 +2132,8 @@ function castGlyphSpell(glyph, strokePts = []) {
   game.lastCastAt = now;
   game.spellsCast += 1;
   game.telemetry.spellCounts[glyph] = (game.telemetry.spellCounts[glyph] || 0) + 1;
+  if (game.tutorial) tutorial.onEvent("cast", glyph);
+  perfMark("spell", { glyph });
 
   // 检查 Boss 加密护盾 2 步破译序列（蓝方破译 -> 人类按顺序结印破盾！）
   if (game.bossShield.active && game.bossShield.decrypted) {
@@ -2267,13 +2417,15 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
   const nowSec = performance.now() * 0.001;
   const ultMod = game.forgedMods.ULT || {};
   const mBal = getModeBal();
-  const isCoopWell = game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && nowSec < game.gravityWell.until;
+  const isCoopWell = game.gravityWell.active && qteGateOpen() && nowSec < game.gravityWell.until;
   const isTwinX = isCoopWell || ultMod.mech === "cross_rift";
 
   game.sp = isCoopWell ? mBal.coopSpRefund : 0; // 配合蓝方引力聚怪触发协同裂隙 -> 返还 SP！
   if (ultMod.mp_pause) game.mpPauseUntil = nowSec + ultMod.mp_pause;
   game.riftsUsed += 1;
   game.telemetry.riftsThisWave += 1;
+  perfMark("rift_ultimate", { coop: isCoopWell, mode: game.controlMode });
+  if (game.tutorial) tutorial.onEvent("rift");
   game.hitstop = 0.18;
   game.shake = isTwinX ? 1.55 : 1.35;
 
@@ -2349,7 +2501,7 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
 
 // ==================== QTE 协同触发系统（严格限定仅在 YouKai 终极 Boss 战期间激活！） ====================
 function getGravityWellScreenLine() {
-  if (!game.gravityWell.active || !game.gravityWell.qteEnabled || !hasYoukaiBoss()) return null;
+  if (!game.gravityWell.active || !qteGateOpen()) return null;
   const gwScr = worldToScreen(game.gravityWell.pos3D);
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -2362,7 +2514,7 @@ function getGravityWellScreenLine() {
 
 function checkStrokeMatchesQteLine(pts) {
   const nowSec = performance.now() * 0.001;
-  if (!game.gravityWell.active || !game.gravityWell.qteEnabled || !hasYoukaiBoss() || nowSec >= game.gravityWell.until) return false;
+  if (!game.gravityWell.active || !qteGateOpen() || nowSec >= game.gravityWell.until) return false;
   if (!pts || pts.length < 2) return false;
   const lineInfo = getGravityWellScreenLine();
   if (!lineInfo) return false;
@@ -2408,7 +2560,7 @@ function checkStrokeMatchesQteLine(pts) {
 }
 
 function triggerCoopQte(reason = "line") {
-  if (game.state !== "playing" || !game.gravityWell.active || !game.gravityWell.qteEnabled || !hasYoukaiBoss()) return;
+  if (game.state !== "playing" || !game.gravityWell.active || !qteGateOpen()) return;
   const lineInfo = getGravityWellScreenLine();
   if (!lineInfo) return;
   const { gwScr, p0, p1 } = lineInfo;
@@ -2416,6 +2568,8 @@ function triggerCoopQte(reason = "line") {
   game.gravityWell.active = false;
   game.gravityWell.hoverCharge = 0;
   gravityWellGroup.visible = false;
+  if (game.tutorial) tutorial.onEvent("qte");
+  perfMark("qte_hit", { reason });
   game.drawStroke = [];
   game.isDrawing = false;
   game.liveGlyph = null;
@@ -2483,6 +2637,8 @@ function finishStrokeAndCast() {
       const res = recognizeGlyph(game.drawStroke, game.controlMode === "mouse");
       if (res.glyph) {
         castGlyphSpell(res.glyph, game.drawStroke);
+      } else if (game.tutorial) {
+        tutorial.onEvent("glyph_fail");
       }
     }
   }
@@ -2500,31 +2656,50 @@ function handleGestureUpdate(state, sx, sy, now) {
 
   if (game.state !== "playing") return;
 
-  // 1. 捏指平移大招（满 SP 撕裂全屏，或 YouKai Boss 战沿金线拉 QTE；含 0.22s 丢帧宽限与顺畅 16% 触发门槛）
+  // 1. 捏指平移大招（满 SP 撕裂全屏，或 YouKai Boss 战沿金线拉 QTE）—— 锁定规则见 PINCH_* 常量
   const spReady = game.sp >= game.maxSp - 0.01;
+  const vw = Math.max(1, window.innerWidth);
+  if (state === HAND_STATE.ATTACK) game.attackPoseAt = now;
+  if (game.pinchActive && !game.pinchArmed) game.pinchTotalFrames += 1;
   if (state === HAND_STATE.PINCH) {
-    if (game.isDrawing) finishStrokeAndCast();
     game.pinchLastSeenAt = now;
+    const isMouse = game.controlMode === "mouse";
     if (!game.pinchActive) {
       game.pinchActive = true;
+      game.pinchArmed = isMouse;
+      game.pinchSeenAt = now;
+      game.pinchFrames = 1;
+      game.pinchTotalFrames = 1;
+      game.pinchArmDelay = now - (game.sealLastSeenAt || 0) < 0.35 ? PINCH_ARM_SEC_AFTER_DRAW
+        : (now - (game.attackPoseAt || 0) < 0.25 ? PINCH_ARM_SEC_AFTER_ATTACK : PINCH_ARM_SEC);
       game.pinchStart = { x: game.cursor.x, y: game.cursor.y };
       game.pinchCur = { x: game.cursor.x, y: game.cursor.y };
       game.pinchFiredThisHold = false;
     } else {
       game.pinchCur = { x: game.cursor.x, y: game.cursor.y };
+      if (!game.pinchArmed) {
+        game.pinchFrames += 1;
+        const ratio = game.pinchFrames / Math.max(1, game.pinchTotalFrames);
+        if (now - game.pinchSeenAt >= game.pinchArmDelay && ratio >= PINCH_ARM_RATIO) {
+          game.pinchArmed = true;
+          perfMark("pinch_armed", { sp: Math.round(game.sp) });
+          if (spReady) audio.playSealStart();
+        }
+      }
     }
+    if (!game.pinchArmed) {
+      riftUniforms.uCharge.value = 0;
+      return;
+    }
+    if (game.isDrawing) finishStrokeAndCast();
 
     if (spReady && !game.pinchFiredThisHold) {
-      const dx = game.pinchCur.x - game.pinchStart.x;
-      const dy = game.pinchCur.y - game.pinchStart.y;
-      const pullRatio = Math.hypot(dx, dy) / Math.max(1, window.innerWidth);
-      const prog = Math.min(1.0, pullRatio / 0.16);
-
+      const fireAt = pinchFireRatio();
+      const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / vw;
       riftUniforms.uP0.value.set(game.pinchStart.x / window.innerWidth, 1.0 - game.pinchStart.y / window.innerHeight);
       riftUniforms.uP1.value.set(game.pinchCur.x / window.innerWidth, 1.0 - game.pinchCur.y / window.innerHeight);
-      riftUniforms.uCharge.value = prog * 0.95;
-
-      if (pullRatio >= 0.16) {
+      riftUniforms.uCharge.value = Math.min(1.0, pullRatio / fireAt) * 0.95;
+      if (pullRatio >= fireAt) {
         game.pinchFiredThisHold = true;
         triggerSpatialRiftUltimate(
           { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
@@ -2533,7 +2708,7 @@ function handleGestureUpdate(state, sx, sy, now) {
       }
     } else if (!spReady) {
       riftUniforms.uCharge.value = 0;
-      if (!game.pinchFiredThisHold && game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && checkStrokeMatchesQteLine([game.pinchStart, game.pinchCur])) {
+      if (!game.pinchFiredThisHold && game.gravityWell.active && qteGateOpen() && checkStrokeMatchesQteLine([game.pinchStart, game.pinchCur])) {
         game.pinchFiredThisHold = true;
         triggerCoopQte("line");
       }
@@ -2541,17 +2716,19 @@ function handleGestureUpdate(state, sx, sy, now) {
     return;
   }
 
-  // 松开捏指（含短暂 0.22s 摄像头抖动宽限；若拉到 10%+ 且 SP 满则顺势释放！）
+  // 非捏指帧：手势模式下 0.22s 内视为摄像头抖动
   if (game.pinchActive) {
-    if (game.controlMode === "gesture" && now - game.pinchLastSeenAt < 0.22 && state !== HAND_STATE.FIVE) {
+    const inGrace = game.controlMode === "gesture" && now - game.pinchLastSeenAt < PINCH_GRACE_SEC && state !== HAND_STATE.FIVE;
+    if (inGrace && game.pinchArmed) {
+      // 已锁定：继续跟随拖拽，拉够距离照样释放
       game.pinchCur = { x: game.cursor.x, y: game.cursor.y };
       if (spReady && !game.pinchFiredThisHold && game.pinchStart) {
-        const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / Math.max(1, window.innerWidth);
-        const prog = Math.min(1.0, pullRatio / 0.16);
+        const fireAt = pinchFireRatio();
+        const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / vw;
         riftUniforms.uP0.value.set(game.pinchStart.x / window.innerWidth, 1.0 - game.pinchStart.y / window.innerHeight);
         riftUniforms.uP1.value.set(game.pinchCur.x / window.innerWidth, 1.0 - game.pinchCur.y / window.innerHeight);
-        riftUniforms.uCharge.value = prog * 0.95;
-        if (pullRatio >= 0.16) {
+        riftUniforms.uCharge.value = Math.min(1.0, pullRatio / fireAt) * 0.95;
+        if (pullRatio >= fireAt) {
           game.pinchFiredThisHold = true;
           triggerSpatialRiftUltimate(
             { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
@@ -2561,18 +2738,22 @@ function handleGestureUpdate(state, sx, sy, now) {
       }
       return;
     }
-    if (spReady && !game.pinchFiredThisHold && game.pinchStart && game.pinchCur) {
-      const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / Math.max(1, window.innerWidth);
-      if (pullRatio >= 0.10) {
-        triggerSpatialRiftUltimate(
-          { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
-          { x: game.pinchCur.x / window.innerWidth, y: game.pinchCur.y / window.innerHeight }
-        );
+    if (!inGrace) {
+      if (game.pinchArmed && spReady && !game.pinchFiredThisHold && game.pinchStart && game.pinchCur) {
+        const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / vw;
+        if (pullRatio >= pinchReleaseRatio()) {
+          triggerSpatialRiftUltimate(
+            { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
+            { x: game.pinchCur.x / window.innerWidth, y: game.pinchCur.y / window.innerHeight }
+          );
+        }
       }
+      game.pinchActive = false;
+      game.pinchArmed = false;
+      game.pinchFiredThisHold = false;
+      riftUniforms.uCharge.value = 0;
     }
-    game.pinchActive = false;
-    game.pinchFiredThisHold = false;
-    riftUniforms.uCharge.value = 0;
+    // 未锁定且仍在宽限期：保留捏指计时，但不吞掉这一帧，照常处理普攻/画符
   }
 
   // 2. 只有「✌ 双指剑指 (SEAL)」或鼠标按住左键才进入「结印画符模式」；单指普攻(ATTACK)与五指护盾(FIVE)绝不画符！
@@ -2587,7 +2768,7 @@ function handleGestureUpdate(state, sx, sy, now) {
       game.drawStroke.push({ x: game.cursor.x, y: game.cursor.y });
       game.drawLastMoveAt = now;
       if (game.drawStroke.length > 140) game.drawStroke.shift();
-      if (game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && game.drawStroke.length >= 6 && checkStrokeMatchesQteLine(game.drawStroke)) {
+      if (game.gravityWell.active && qteGateOpen() && game.drawStroke.length >= 6 && checkStrokeMatchesQteLine(game.drawStroke)) {
         triggerCoopQte("line");
         return;
       }
@@ -2692,6 +2873,7 @@ function setControlMode(mode, notify = true) {
   game.sealLastSeenAt = 0;
   game.pinchLastSeenAt = 0;
   game.pinchActive = false;
+  game.pinchArmed = false;
   riftUniforms.uCharge.value = 0;
 
   if (game.controlMode === "gesture") {
@@ -2716,7 +2898,8 @@ function setControlMode(mode, notify = true) {
 
 async function pumpWebcam() {
   if (!game.camActive || !mpHands || !ui.webcam) return;
-  if (!camBusy && ui.webcam.readyState >= 2) {
+  // 二阶段实时过场期间暂停 MediaPipe 推理，把算力留给过场渲染
+  if (!camBusy && ui.webcam.readyState >= 2 && game.state !== "boss_phase2_cutscene") {
     camBusy = true;
     try {
       await mpHands.send({ image: ui.webcam });
@@ -3005,23 +3188,26 @@ function renderAirCanvas(now, dt) {
 
   // 6. 更新底部状态文字
   if (ui.airGlyphBadge) {
-    if (game.controlMode === "gesture" && game.handState === HAND_STATE.FIVE && game.fiveHold > 0.02) {
-      ui.airGlyphBadge.textContent = `🖐 五指张开蓄力护盾 ${Math.round(game.fiveHold * 100)}%`;
+    if (game.controlMode === "gesture" && game.pinchActive && spFull && game.state === "playing") {
+      setText(ui.airGlyphBadge, game.pinchArmed ? "🤏 裂隙已锁定 · 继续横向拉开约 1/5 屏宽" : "🤏 识别捏指中…");
+      ui.airGlyphBadge.classList.add("locked");
+    } else if (game.controlMode === "gesture" && game.handState === HAND_STATE.FIVE && game.fiveHold > 0.02) {
+      setText(ui.airGlyphBadge, `🖐 五指张开蓄力护盾 ${Math.round(game.fiveHold * 10) * 10}%`);
       ui.airGlyphBadge.classList.add("locked");
     } else if (game.liveGlyph && SKILLS[game.liveGlyph]) {
-      ui.airGlyphBadge.textContent = `已锁定：${game.liveGlyph === "O" ? "🖐" : game.liveGlyph} · ${SKILLS[game.liveGlyph].name}`;
+      setText(ui.airGlyphBadge, `已锁定：${game.liveGlyph === "O" ? "🖐" : game.liveGlyph} · ${SKILLS[game.liveGlyph].name}`);
       ui.airGlyphBadge.classList.add("locked");
     } else if (game.controlMode === "gesture" && game.handState === HAND_STATE.SEAL) {
-      ui.airGlyphBadge.textContent = "✌ 结印模式已激活 · 请凌空画 V / Z / W";
+      setText(ui.airGlyphBadge, "✌ 结印模式已激活 · 请凌空画 V / Z / W");
       ui.airGlyphBadge.classList.add("locked");
     } else if (game.controlMode === "gesture" && game.handState === HAND_STATE.ATTACK) {
-      ui.airGlyphBadge.textContent = "☝ 单指普攻模式（不画符 · 切✌双指开始结印）";
+      setText(ui.airGlyphBadge, "☝ 单指普攻模式（不画符 · 切✌双指开始结印）");
       ui.airGlyphBadge.classList.remove("locked");
     } else if (spFull && game.state === "playing") {
-      ui.airGlyphBadge.textContent = "⚡ SP 100% · 捏指 / 右键全屏撕开裂隙！";
+      setText(ui.airGlyphBadge, "⚡ SP 100% · 捏指 / 右键全屏撕开裂隙！");
       ui.airGlyphBadge.classList.add("locked");
     } else {
-      ui.airGlyphBadge.textContent = "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾";
+      setText(ui.airGlyphBadge, "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾");
       ui.airGlyphBadge.classList.remove("locked");
     }
   }
@@ -3032,7 +3218,7 @@ window.addEventListener("contextmenu", (e) => e.preventDefault());
 
 window.addEventListener("mousedown", (e) => {
   if (game.state !== "playing" || game.controlMode !== "mouse") return;
-  if (e.target && typeof e.target.closest === "function" && (e.target.closest("button") || e.target.closest(".skill-card") || e.target.closest("#agent-panel"))) return;
+  if (e.target && typeof e.target.closest === "function" && (e.target.closest("button") || e.target.closest(".skill-card") || e.target.closest("#agent-panel") || e.target.closest("#tut-hud"))) return;
   const now = performance.now() * 0.001;
   if (e.button === 0) {
     game.mouseLeftDown = true;
@@ -3079,6 +3265,14 @@ window.addEventListener("keydown", (e) => {
       closeSettingsModal();
       return;
     }
+    if (phase2Cutscene.isActive()) {
+      phase2Cutscene.skip();
+      return;
+    }
+    if (game.state === "playing" && game.tutorial) {
+      tutorial.skip();
+      return;
+    }
     if (game.state === "playing") {
       openSettingsModal();
       return;
@@ -3099,12 +3293,12 @@ window.addEventListener("keydown", (e) => {
     else if (e.key === "f" || e.key === "F") {
       game.sp = game.maxSp;
       showBanner("⚡ SP 已满 100%！", "捏指平移或按空格 / 右键拖拽撕裂空间！", 2.0);
-    } else if (e.key === "b" || e.key === "B") {
+    } else if ((e.key === "b" || e.key === "B") && !game.tutorial) {
       spawnEnemy("boss");
       showBanner("⚠ BOSS 降临 · 加密绝对护盾", "等待蓝方 Fairy 破译 2 步画符密码破盾！", 2.2);
     } else if (e.key === "g" || e.key === "G") {
       executeAgentTool({ name: "deploy_gravity_well", args: { duration: 5.8 } });
-    } else if (e.key === "y" || e.key === "Y") {
+    } else if ((e.key === "y" || e.key === "Y") && !game.tutorial) {
       startYoukaiCutscene();
     } else if (e.key === " ") {
       e.preventDefault();
@@ -3114,16 +3308,22 @@ window.addEventListener("keydown", (e) => {
 });
 
 // UI 按钮事件（开局纯手势 / 纯鼠标选择 + 局内切换 + 可折叠 AI 抽屉）
-$("btn-start-gesture").addEventListener("click", () => {
-  setControlMode("gesture", false);
-  resetGame(true);
+// 开局流程：漫画开场（仅首次，待接入）→ 新手教程（未完成过才进入，可跳过）→ resetGame(true) 正式开始
+// R 键 / btn-restart / 结局重玩都直接 resetGame(true)，不经过这里
+function runPrologueComic(onDone) {
+  // docs/PROLOGUE_STORYBOARD.md 的漫画分镜出图完成后在此接入；当前直接进入下一环节
+  onDone();
+}
+function beginRunFromTitle(mode) {
+  setControlMode(mode, false);
+  runPrologueComic(() => {
+    if (tutorial.isDone()) resetGame(true);
+    else tutorial.start({ replay: false });
+  });
   if (ui.startVoiceChk && ui.startVoiceChk.checked && !game.voiceEnabled) toggleVoiceControl(true);
-});
-$("btn-start-mouse").addEventListener("click", () => {
-  setControlMode("mouse", false);
-  resetGame(true);
-  if (ui.startVoiceChk && ui.startVoiceChk.checked && !game.voiceEnabled) toggleVoiceControl(true);
-});
+}
+$("btn-start-gesture").addEventListener("click", () => beginRunFromTitle("gesture"));
+$("btn-start-mouse").addEventListener("click", () => beginRunFromTitle("mouse"));
 $("btn-restart").addEventListener("click", () => resetGame(true));
 ui.btnMode.addEventListener("click", () => setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true));
 function syncAudioAndSettingsUI() {
@@ -3197,12 +3397,71 @@ function setLeftHandMode(enabled, notify = true) {
   }
 }
 
+// ==================== 设置时停：打开设置时整个战场冻结，关闭后所有计时器按暂停时长整体顺延 ====================
+function shiftBattleTimers(shift) {
+  if (!(shift > 0)) return;
+  const bump = (obj, key) => {
+    if (obj && typeof obj[key] === "number" && obj[key] !== 0) obj[key] += shift;
+  };
+  for (const k of ["nextSpawnAt", "nextAgentTickAt", "nextBossQteAt", "mpPauseUntil", "lastCastAt", "lastNormalAttackAt",
+    "fiveCooldownUntil", "comboUntil", "bannerUntil", "drawLastMoveAt", "sealLastSeenAt", "pinchLastSeenAt", "pinchSeenAt"]) bump(game, k);
+  bump(game.director, "duelUntil");
+  bump(game.telemetry, "waveStartAt");
+  bump(game.bossShield, "decryptAt");
+  bump(game.bossShield, "brokenUntil");
+  bump(game.gravityWell, "until");
+  if (game.lockedSkills) for (const k of Object.keys(game.lockedSkills)) bump(game.lockedSkills, k);
+  if (game.youkaiSkill) {
+    bump(game.youkaiSkill, "nextAt");
+    if (game.youkaiSkill.telegraph) { bump(game.youkaiSkill.telegraph, "startAt"); bump(game.youkaiSkill.telegraph, "fireAt"); }
+    if (game.youkaiSkill.siphon) { bump(game.youkaiSkill.siphon, "startAt"); bump(game.youkaiSkill.siphon, "until"); }
+  }
+  for (const e of game.enemies) {
+    bump(e, "frozenUntil");
+    bump(e, "markedUntil");
+    bump(e, "nextBlinkAt");
+  }
+  for (const t of game.trail) t.t += shift;
+}
+
+const pausedMedia = [];
+function freezeMedia() {
+  pausedMedia.length = 0;
+  for (const a of [currentBattleVoiceAudio, currentVoiceAudio]) {
+    if (a && !a.paused) {
+      try { a.pause(); pausedMedia.push(a); } catch (_) {}
+    }
+  }
+  if (audio.ctx && audio.ctx.state === "running") audio.ctx.suspend().catch(() => {});
+  bgm.setDucked(true, 250);
+}
+function thawMedia() {
+  for (const a of pausedMedia) a.play().catch(() => {});
+  pausedMedia.length = 0;
+  if (audio.ctx && audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
+  bgm.setDucked(false, 350);
+}
+
 function openSettingsModal() {
   if (!ui.settingsScreen) return;
   syncAudioAndSettingsUI();
   if (game.state === "playing") {
     game.pausedPrevState = "playing";
     game.state = "paused";
+    game.pauseStartNow = performance.now() * 0.001;
+    // 进入时停：收起进行中的画符 / 捏指 / 护盾蓄力，避免恢复时误触发
+    game.isDrawing = false;
+    game.drawStroke = [];
+    game.liveGlyph = null;
+    game.pinchActive = false;
+    game.pinchArmed = false;
+    game.pinchFiredThisHold = false;
+    game.mouseLeftDown = false;
+    game.mouseRightDown = false;
+    game.fiveHold = 0;
+    riftUniforms.uCharge.value = 0;
+    freezeMedia();
+    document.body.classList.add("time-stopped");
   } else {
     game.pausedPrevState = null;
   }
@@ -3213,8 +3472,12 @@ function closeSettingsModal() {
   if (!ui.settingsScreen) return;
   ui.settingsScreen.classList.add("hidden");
   if (game.state === "paused" && game.pausedPrevState) {
+    shiftBattleTimers(performance.now() * 0.001 - (game.pauseStartNow || performance.now() * 0.001));
+    game.pauseStartNow = 0;
     game.state = game.pausedPrevState;
     game.pausedPrevState = null;
+    document.body.classList.remove("time-stopped");
+    thawMedia();
   }
 }
 
@@ -3236,6 +3499,12 @@ if (ui.btnSettingsClose) {
 if (ui.settingsScreen) {
   ui.settingsScreen.addEventListener("click", (e) => {
     if (e.target === ui.settingsScreen) closeSettingsModal();
+  });
+}
+if (ui.btnSetTutorial) {
+  ui.btnSetTutorial.addEventListener("click", () => {
+    closeSettingsModal();
+    tutorial.start({ replay: true });
   });
 }
 if (ui.btnSetYoukai) {
@@ -3381,7 +3650,8 @@ function executeAgentTool(call) {
     }
     const pos3D = new THREE.Vector3(gx, 1.45, gz);
     const scr = worldToScreen(pos3D);
-    const allowQte = hasYoukaiBoss();
+    // 正式战斗中 QTE 只能由 rollBossQte 调度（受数量与概率约束）；AI 副官 / 手动投下的引力球只聚怪
+    const allowQte = (args.qte === true && hasYoukaiBoss()) || Boolean(game.tutorial && tutorial.allowsQte());
     game.gravityWell = {
       active: true,
       qteEnabled: allowQte,
@@ -3481,7 +3751,7 @@ function executeAgentTool(call) {
 }
 
 async function requestAgentDecision(trigger = "auto", text = "") {
-  if (game.agentBusy || game.state !== "playing") return;
+  if (game.agentBusy || game.state !== "playing" || game.tutorial) return;
   game.agentBusy = true;
   if (ui.agentLed) ui.agentLed.classList.add("thinking");
   if (text) {
@@ -3495,9 +3765,11 @@ async function requestAgentDecision(trigger = "auto", text = "") {
     });
     const data = await resp.json();
     const calls = Array.isArray(data.tool_calls) ? data.tool_calls : [];
-    for (const c of calls) executeAgentTool(c);
+    // 请求返回时若已进入过场/对话等非战斗状态，丢弃本次工具调用，避免在过场中改动战场
+    if (game.state === "playing") for (const c of calls) executeAgentTool(c);
     appendAgentLog(`🧠 Fairy：${data.thought || "战术支援已执行"}`, "tool", calls);
   } catch (_) {
+    if (game.state !== "playing") return;
     const fallbackCall = game.mp < 40 ? { name: "supply_mp", args: { amount: 38 } } : { name: "overclock_sp", args: { amount: 30 } };
     executeAgentTool(fallbackCall);
     appendAgentLog("🧠 Fairy：已为你执行离线战术充能支援。", "tool", [fallbackCall]);
@@ -3755,6 +4027,77 @@ async function playDialogueVoice(role, text, staticClipUrl = null) {
   } catch (_) {}
 }
 
+// 过场 / 教程脚本语音：优先播放预合成 clip；文件缺失时回退到实时 TTS（已配置音色时），再不行按字数估算时长静默推进。
+// 返回 { done } 句柄，供过场在镜头边界等待语音说完。
+function playScriptVoice(role, text, clipId = null) {
+  stopAllDialogueAudio();
+  const myToken = dialogueVoiceToken;
+  const handle = { done: false };
+  const estSec = Math.max(1.8, (text || "").length / 5.2 + 0.6);
+  let timer = 0;
+  const finish = () => {
+    handle.done = true;
+    if (timer) clearTimeout(timer);
+    timer = 0;
+  };
+  const silentFallback = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(finish, estSec * 1000);
+  };
+  const playUrl = (url, isBlob) => {
+    const a = new Audio(url);
+    a.volume = 0.9;
+    currentVoiceAudio = a;
+    if (isBlob) currentVoiceUrl = url;
+    let settled = false;
+    a.onended = () => {
+      if (settled) return;
+      settled = true;
+      if (currentVoiceAudio === a) currentVoiceAudio = null;
+      finish();
+    };
+    return { a, fail: (cb) => { a.onerror = () => { if (!settled) { settled = true; cb(); } }; a.play().catch(() => { if (!settled) { settled = true; cb(); } }); } };
+  };
+  const tryLive = async () => {
+    if (myToken !== dialogueVoiceToken) { finish(); return; }
+    const ready = role === "youkai" ? game.ttsReady.youkai : (role === "fairy" ? game.ttsReady.fairy : false);
+    if (!ready || !text) { silentFallback(); return; }
+    const ac = new AbortController();
+    currentVoiceAbort = ac;
+    try {
+      const resp = await fetch("/api/tts/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, text }),
+        signal: ac.signal,
+      });
+      if (myToken !== dialogueVoiceToken) { finish(); return; }
+      if (resp.ok && (resp.headers.get("Content-Type") || "").includes("audio")) {
+        const blob = await resp.blob();
+        if (myToken !== dialogueVoiceToken) { finish(); return; }
+        playUrl(URL.createObjectURL(blob), true).fail(silentFallback);
+        timer = setTimeout(finish, (estSec + 8) * 1000);
+      } else {
+        silentFallback();
+      }
+    } catch (_) {
+      if (myToken === dialogueVoiceToken) silentFallback();
+      else finish();
+    }
+  };
+  if (!audio.enabled) {
+    silentFallback();
+    return handle;
+  }
+  if (clipId) {
+    playUrl(`./assets/youkai/voices/${clipId}.mp3`, false).fail(tryLive);
+    timer = setTimeout(finish, (estSec + 8) * 1000);
+  } else {
+    tryLive();
+  }
+  return handle;
+}
+
 const YOUKAI_INTRO_LINES = [
   {
     speaker: "YouKai",
@@ -3917,6 +4260,8 @@ function openYoukaiCutsceneImmediate() {
 }
 
 function startYoukaiCutscene() {
+  if (phase2Cutscene.isActive()) return;
+  if (tutorial.isActive()) tutorial.cleanup();
   if (game.state === "gameover" || game.state === "pre_boss_omen" || game.state === "boss_dying") return;
   const tok = game.cinematicToken;
   stopBattleVoice();
@@ -4015,7 +4360,8 @@ function startYoukaiBossFightImmediate() {
   game.director.roster = ["insulator", "phase", "disruptor", "splitter", "tank"];
   game.state = "playing";
   const nowSec = performance.now() * 0.001;
-  game.nextBossQteAt = nowSec + 5.5;
+  game.nextBossQteAt = nowSec + 8.0;
+  game.bossQteCount = 0;
   game.lockedSkills = {};
   game.youkaiSkill = {
     nextAt: nowSec + 4.5,
@@ -4033,10 +4379,8 @@ function startYoukaiBossFightImmediate() {
   showBanner("【第 6 轮终极决战 · YOUKAI 降临】", "半血展开 90% 盾 · 与 Fairy 金色 QTE 协同破防 · 命中可打断虹吸！", 3.2);
   setTimeout(() => playBattleVoice("youkai_boss_arrive.mp3"), 260);
   setTimeout(() => {
-    if (game.state === "playing" && hasYoukaiBoss() && !game.gravityWell.active) {
-      executeAgentTool({ name: "deploy_gravity_well", args: { duration: 6.2 } });
-      game.nextBossQteAt = performance.now() * 0.001 + 13.5;
-    }
+    // 开场演示 1 次协同 QTE（计入本场上限）
+    if (game.state === "playing" && hasYoukaiBoss() && !game.gravityWell.active) rollBossQte(performance.now() * 0.001, true);
   }, 1600);
 }
 
@@ -4060,6 +4404,7 @@ function updateYoukaiBossSkills(boss, now, dt) {
   const sip = game.youkaiSkill.siphon;
   if (sip && sip.active) {
     if (now >= sip.until || isFrozen) {
+      perfMark("boss_skill_end:siphon_blackhole", { interrupted: isFrozen });
       sip.active = false;
       youkaiSiphonGroup.visible = false;
       game.youkaiSkill.nextAt = now + 6.5;
@@ -4099,6 +4444,7 @@ function updateYoukaiBossSkills(boss, now, dt) {
     if (now >= tg.fireAt) {
       game.youkaiSkill.telegraph = null;
       game.youkaiSkill.nextAt = now + 6.8 + Math.random() * 1.8;
+      perfMark(`boss_skill:${tg.kind}`, { hp: Math.round((boss.hp / boss.maxHp) * 100) });
 
       if (tg.kind === "siphon_blackhole") {
         // 技能：算力虹吸黑洞（持续 3.8s，抽干 MP/SP 并回血，命中 YouKai 即可打断反哺！）
@@ -4194,6 +4540,7 @@ function updateYoukaiBossSkills(boss, now, dt) {
     kind === "summon_minions" ? "⚠ YOUKAI 正在撕裂传送门召唤小怪…" :
     "⚠ YOUKAI 蓄力猩红过载射线 · 快伸出五指展开护盾！";
   game.youkaiSkill.telegraph = { kind, startAt: now, fireAt: now + 1.35, label: warnText };
+  perfMark("boss_skill_telegraph", { kind, hp: Math.round((boss.hp / boss.maxHp) * 100) });
   spawnShockRing3D(boss.mesh.position, 0xff2a6d, 6.2, 0.55);
   showBanner("🔴 YOUKAI 技能预警", warnText, 1.4);
 }
@@ -4263,6 +4610,7 @@ function showBlackScreenEpilogue(text, onDone) {
 }
 
 function playYoukaiEndingCutscene(endingKey) {
+  game.endingKey = endingKey;
   stopBattleVoice();
   bgm.setDucked(true, 450);
   game.state = "dialogue";
@@ -4448,13 +4796,87 @@ function toggleVoiceControl(enable) {
 // 暴露测试与演示钩子（方便调试）
 window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnEnemy, resetGame, requestAgentDecision, executeAgentTool, advanceWaveWithDirector };
 
+// ==================== 一→二阶段实时过场 & 新手教程模块 ====================
+const phase2Cutscene = createPhase2Cutscene({
+  scene, camera, composer, bloomPass, coreLight, horizonLight, rimLight, pylonStripMat,
+  BASE_CAM_POS, BASE_CAM_LOOK, CORE_POS, game, youkaiBossEye: youkaiBossEyeHi, youkaiBossTex: youkaiBossTexHi,
+  combatTex: youkaiBossTex, enemiesGroup,
+  gravityWellGroup, youkaiSiphonGroup, riftUniforms, audio, bgm,
+  fx: { spawnShockRing3D, spawnParticles3D, spawnLightning3D, spawnBeam3D },
+  hooks: { playScriptVoice, stopAllDialogueAudio, stopBattleVoice, showBanner, appendAgentLog },
+});
+const tutorial = createTutorial({
+  scene, camera, game, CORE_POS, HAND_STATE, spawnEnemy, enemiesGroup, executeAgentTool, damageEnemy,
+  resetGame, showBanner, setControlMode, playScriptVoice, stopAllDialogueAudio, stopBattleVoice,
+  audio, worldToScreen, addFloatText,
+  fx: { spawnShockRing3D, spawnParticles3D, spawnLightning3D },
+});
+phase2Cutscene.warmup(renderer);
+
+const PERF_STATE_LABELS = {
+  title: "标题界面", paused: "设置时停", dialogue: "战前对话", pre_boss_omen: "YouKai 入侵前兆",
+  forging: "技能锻造", gameover: "防线失守结算", boss_dying: "YouKai 坠落演出", ending: "结局演出",
+};
+function perfStatus() {
+  const boss = game.enemies.find((e) => (e.kind === "boss" || e.kind === "mid_boss") && e.hp > 0);
+  const p2 = phase2Cutscene.debugInfo();
+  let label;
+  if (game.state === "boss_phase2_cutscene") label = `二阶段实时过场 ${p2.shot || ""}`.trim();
+  else if (game.tutorial) label = `新手教程 第${tutorial.debugStep()}步`;
+  else if (game.state === "playing") {
+    if (boss && boss.kind === "boss") label = `第${game.wave}波 YouKai${boss.p2Active ? "二阶段" : "一阶段"}`;
+    else if (boss) label = `第${game.wave}波 OVERLORD`;
+    else label = `第${game.wave}波`;
+  } else if (game.endingKey && (game.state === "dialogue" || game.state === "gameover")) {
+    const ek = { ending_1_debate_win: "结局1 舌战完胜", ending_2_battle_kill: "结局2 战斗通关", ending_3_hidden_symbiosis: "结局3 双生协议" }[game.endingKey] || game.endingKey;
+    label = game.state === "dialogue" ? `${ek} 对话` : `${ek} 结算`;
+  } else label = PERF_STATE_LABELS[game.state] || game.state;
+  return {
+    label,
+    state: game.state,
+    wave: game.wave,
+    p2shot: p2.shot,
+    tutStep: game.tutorial ? tutorial.debugStep() : null,
+    bossHp: boss ? Math.round((boss.hp / boss.maxHp) * 100) : null,
+    shield: Boolean(game.bossShield && game.bossShield.active),
+    qte: Boolean(game.gravityWell.active && game.gravityWell.qteEnabled),
+    qteCount: game.bossQteCount,
+    locked: Object.keys(game.lockedSkills || {}).filter((k) => performance.now() * 0.001 < game.lockedSkills[k]).join(""),
+    siphon: Boolean(game.youkaiSkill && game.youkaiSkill.siphon && game.youkaiSkill.siphon.active),
+    enemies: game.enemies.length,
+    fx: game.particles3d.length + game.vfx3d.length,
+    mode: game.controlMode,
+    cam: game.camActive,
+  };
+}
+perfProbe = createPerfProbe({ renderer, getStatus: perfStatus });
+window.__FAIRY_3D__.phase2Cutscene = phase2Cutscene;
+window.__FAIRY_3D__.tutorial = tutorial;
+
 // ==================== 主循环（60 FPS Three.js + 2D 笔迹） ====================
 let lastTs = performance.now();
+let lastRenderedW = 0;
+let lastRenderedH = 0;
 function animate(ts) {
   requestAnimationFrame(animate);
-  const rawDt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+  const frameDt = Math.max(0.001, (ts - lastTs) / 1000); // 真实帧间隔（性能监测用，不截断）
+  const rawDt = Math.min(0.05, frameDt);
   lastTs = ts;
   const now = ts * 0.001;
+
+  // 设置时停：画面完全定格（不推进动画、粒子、计时与战斗），仅重绘当前帧
+  // 画面不再重绘：WebGL 画布保留最后一帧，省掉时停期间整条后处理链和毛玻璃重算
+  if (game.state === "paused") {
+    // 时停期间窗口尺寸变化会清空画布，此时补画一帧
+    if (renderer.domElement.width !== lastRenderedW || renderer.domElement.height !== lastRenderedH) {
+      renderer.info.reset();
+      composer.render();
+      lastRenderedW = renderer.domElement.width;
+      lastRenderedH = renderer.domElement.height;
+    }
+    if (perfProbe) perfProbe.frame(frameDt);
+    return;
+  }
 
   riftUniforms.uTime.value = now;
 
@@ -4512,7 +4934,7 @@ function animate(ts) {
   coreOrb.rotation.y = now * 0.85;
   const pulse = 1.0 + Math.sin(now * 3.5) * 0.05 + (game.sp >= game.maxSp ? 0.12 : 0);
   coreOrb.scale.setScalar(pulse);
-  coreLight.color.setHex(game.sp >= game.maxSp ? 0xe879f9 : 0x38bdf8);
+  if (!phase2Cutscene.isActive()) coreLight.color.setHex(game.sp >= game.maxSp ? 0xe879f9 : 0x38bdf8);
   starPoints.rotation.y = now * 0.015;
 
   // 透视地面滚动脉冲光条
@@ -4545,7 +4967,7 @@ function animate(ts) {
     game.fullscreenDraw ||
     game.handState === HAND_STATE.ATTACK ||
     game.handState === HAND_STATE.SEAL ||
-    (game.pinchActive && game.sp >= game.maxSp)
+    (game.pinchActive && game.pinchArmed && game.sp >= game.maxSp)
   );
   cursorMesh.visible = showFieldCursor;
   cursorRing.visible = showFieldCursor;
@@ -4563,28 +4985,39 @@ function animate(ts) {
   }
 
   // 3D 粒子与特效更新
-  for (let i = game.particles3d.length - 1; i >= 0; i--) {
-    const p = game.particles3d[i];
-    p.life -= dt;
-    if (p.life <= 0) {
-      vfxGroup.remove(p.mesh);
-      game.particles3d.splice(i, 1);
-      continue;
+  {
+    let n = 0;
+    const alive = [];
+    for (const p of game.particles3d) {
+      p.life -= dt;
+      if (p.life <= 0) continue;
+      if (p.gravity) p.vel.y -= p.gravity * dt;
+      p.pos.addScaledVector(p.vel, dt);
+      if (p.floorY !== undefined && p.pos.y <= p.floorY) {
+        p.pos.y = p.floorY;
+        p.vel.y = Math.abs(p.vel.y) * 0.42;
+        p.vel.x *= 0.78;
+        p.vel.z *= 0.78;
+      }
+      p.vel.multiplyScalar(0.94);
+      p.rx += dt * 6;
+      p.ry += dt * 5;
+      const fade = Math.max(0, p.life / p.maxLife);
+      _pEuler.set(p.rx, p.ry, 0);
+      _pQuat.setFromEuler(_pEuler);
+      _pScale.setScalar(p.scale);
+      _pMat.compose(p.pos, _pQuat, _pScale);
+      particleMesh.setMatrixAt(n, _pMat);
+      particleMesh.setColorAt(n, _pCol.copy(p.col).multiplyScalar(fade));
+      n += 1;
+      alive.push(p);
     }
-    if (p.gravity) {
-      p.vel.y -= p.gravity * dt;
+    game.particles3d = alive;
+    particleMesh.count = n;
+    if (n > 0) {
+      particleMesh.instanceMatrix.needsUpdate = true;
+      particleMesh.instanceColor.needsUpdate = true;
     }
-    p.mesh.position.addScaledVector(p.vel, dt);
-    if (p.floorY !== undefined && p.mesh.position.y <= p.floorY) {
-      p.mesh.position.y = p.floorY;
-      p.vel.y = Math.abs(p.vel.y) * 0.42;
-      p.vel.x *= 0.78;
-      p.vel.z *= 0.78;
-    }
-    p.vel.multiplyScalar(0.94);
-    p.mesh.rotation.x += dt * 6;
-    p.mesh.rotation.y += dt * 5;
-    p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
   }
   for (let i = game.vfx3d.length - 1; i >= 0; i--) {
     const v = game.vfx3d[i];
@@ -4667,9 +5100,13 @@ function animate(ts) {
       boss.groundRing.position.y = -boss.mesh.position.y + 0.05;
       boss.groundRing.material.opacity = Math.max(0.08, 0.72 * (1.0 - dimProg));
     }
+    phase2Cutscene.onBossDying(boss, dimProg, now, rawDt);
     youkaiBossEye.setState({ speaking: false, mood: "dying", hitFlash: 0, frozen: false });
-    youkaiBossEye.render(now, rawDt);
-    youkaiBossTex.needsUpdate = true;
+    if (now - bossEyeLastAt >= BOSS_EYE_INTERVAL) {
+      youkaiBossEye.render(now, Math.min(0.1, now - bossEyeLastAt));
+      youkaiBossTex.needsUpdate = true;
+      bossEyeLastAt = now;
+    }
 
     // 3. 在地上不断冒出火星与微弱电火花声
     if (bd.t >= bd.nextSparkAt) {
@@ -4696,10 +5133,10 @@ function animate(ts) {
 
   // 游戏战斗更新
   if (game.state === "playing") {
-    if (game.controlMode === "gesture" && game.pinchActive && game.handState !== HAND_STATE.PINCH && now - game.pinchLastSeenAt >= 0.22) {
-      if (game.sp >= game.maxSp - 0.01 && !game.pinchFiredThisHold && game.pinchStart && game.pinchCur) {
+    if (game.controlMode === "gesture" && game.pinchActive && game.handState !== HAND_STATE.PINCH && now - game.pinchLastSeenAt >= PINCH_GRACE_SEC) {
+      if (game.pinchArmed && game.sp >= game.maxSp - 0.01 && !game.pinchFiredThisHold && game.pinchStart && game.pinchCur) {
         const pullRatio = Math.hypot(game.pinchCur.x - game.pinchStart.x, game.pinchCur.y - game.pinchStart.y) / Math.max(1, window.innerWidth);
-        if (pullRatio >= 0.10) {
+        if (pullRatio >= PINCH_RELEASE_GESTURE) {
           triggerSpatialRiftUltimate(
             { x: game.pinchStart.x / window.innerWidth, y: game.pinchStart.y / window.innerHeight },
             { x: game.pinchCur.x / window.innerWidth, y: game.pinchCur.y / window.innerHeight }
@@ -4707,6 +5144,7 @@ function animate(ts) {
         }
       }
       game.pinchActive = false;
+      game.pinchArmed = false;
       game.pinchFiredThisHold = false;
       riftUniforms.uCharge.value = 0;
     }
@@ -4743,25 +5181,21 @@ function animate(ts) {
     }
 
     // YouKai Boss 战自动保障 Fairy + 人类协同 QTE（周期投下引力球与金色协同线）
-    if (hasYoukaiBoss() && !game.gravityWell.active && now >= (game.nextBossQteAt || 0)) {
-      game.nextBossQteAt = now + 13.5;
-      executeAgentTool({ name: "deploy_gravity_well", args: { duration: 6.2 } });
-      appendAgentLog("⚡ Fairy 已在 Boss 战投下引力球并标出金色协同 QTE 线！", "tool");
-    }
+    if (hasYoukaiBoss() && !game.gravityWell.active && now >= (game.nextBossQteAt || 0)) rollBossQte(now);
 
     // AI Agent 自主战术巡检（无需语音也能持续协同作战）
-    if (ui.agentAuto && ui.agentAuto.checked && !game.agentBusy && now >= game.nextAgentTickAt && game.enemies.length > 0) {
+    if (!game.tutorial && ui.agentAuto && ui.agentAuto.checked && !game.agentBusy && now >= game.nextAgentTickAt && game.enemies.length > 0) {
       requestAgentDecision("auto", "");
     }
 
     // 波次推进 -> 交由红方 OVERLORD 导演分析遥测并保守挑兵（第 2/4/6 波触发蓝方受限锻造）
-    if (game.waveKills >= game.waveNeed && game.enemies.length === 0 && !game.director.busy) {
+    if (!game.tutorial && game.waveKills >= game.waveNeed && game.enemies.length === 0 && !game.director.busy) {
       advanceWaveWithDirector();
     }
 
     // 按红方导演编队刷怪：共 6 轮攻势；第 3 轮刷出最初经典 OVERLORD 领主（mid_boss），第 6 轮为 YouKai 终极决战
     const maxOnScreen = Math.min(6, 3 + game.wave);
-    if (now >= game.nextSpawnAt && game.waveSpawned < game.waveNeed && game.enemies.length < maxOnScreen) {
+    if (!game.tutorial && now >= game.nextSpawnAt && game.waveSpawned < game.waveNeed && game.enemies.length < maxOnScreen) {
       let kind = "glitch";
       if (game.wave === 3 && !game.waveBossSpawned && game.waveSpawned >= 2) {
         game.waveBossSpawned = true;
@@ -4779,12 +5213,12 @@ function animate(ts) {
     }
 
     // QTE 核心指向检测：严格限定仅在 YouKai Boss 战中激活，且需精准指到 QTE 核心（<= 38px）锁定 0.55s！
-    if (game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && now < game.gravityWell.until) {
+    if (game.gravityWell.active && qteGateOpen() && now < game.gravityWell.until) {
       const lineInfo = getGravityWellScreenLine();
       if (lineInfo) {
         const dCore = Math.hypot(game.cursor.x - lineInfo.gwScr.x, game.cursor.y - lineInfo.gwScr.y);
         const canPoint = game.controlMode === "mouse" || game.handState === HAND_STATE.ATTACK || game.handState === HAND_STATE.SEAL;
-        if (dCore <= 38 && canPoint) {
+        if (dCore <= qteHoverRadius() && canPoint) {
           game.gravityWell.hoverCharge = Math.min(1.0, (game.gravityWell.hoverCharge || 0) + dt * 1.85);
           if (game.gravityWell.hoverCharge >= 1.0) {
             triggerCoopQte("core");
@@ -4895,8 +5329,12 @@ function animate(ts) {
             hitFlash: e.hitFlash,
             frozen: isFrozen,
           });
-          youkaiBossEye.render(now, rawDt);
-          youkaiBossTex.needsUpdate = true;
+          if (now - bossEyeLastAt >= BOSS_EYE_INTERVAL) {
+            youkaiBossEye.render(now, Math.min(0.1, now - bossEyeLastAt));
+            youkaiBossTex.needsUpdate = true;
+            bossEyeLastAt = now;
+          }
+          if (e.p2Active) phase2Cutscene.updateCombatRig(e, now, dt);
         }
       }
 
@@ -4947,6 +5385,7 @@ function animate(ts) {
           game.waveKills += 1;
           enemiesGroup.remove(e.mesh);
         }
+        if (game.hp <= 0 && game.tutorial) game.hp = 25; // 新手教程不会失败
         if (game.hp <= 0) {
           game.state = "gameover";
           bgm.fadeOutStop(1000);
@@ -4976,12 +5415,12 @@ function animate(ts) {
       ui.bossWrap.classList.remove("hidden");
       const titleEl = ui.bossWrap.querySelector(".boss-title");
       if (titleEl) {
-        titleEl.textContent = bossRef.kind === "mid_boss"
+        setText(titleEl, bossRef.kind === "mid_boss"
           ? "OVERLORD · 初始机械领主（第 3 轮首领）"
-          : "YOUKAI · 高阶入侵智能体（第 6 轮终极决战）";
+          : "YOUKAI · 高阶入侵智能体（第 6 轮终极决战）");
       }
       const bossPct = Math.max(0, (bossRef.hp / bossRef.maxHp) * 100);
-      ui.bossFill.style.width = `${bossPct}%`;
+      setWidthPct(ui.bossFill, bossPct);
       // 隐藏结局战中路径：仅第 6 轮 YouKai 破盾且残血 <= 28% 时亮起金色「协议握手」按钮！
       const canSymbiosis = bossRef.kind === "boss" && game.isFinalBossFight && !game.bossShield.active && bossPct <= 28 && bossPct > 0;
       if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.toggle("hidden", !canSymbiosis);
@@ -5000,17 +5439,17 @@ function animate(ts) {
         ui.bossShieldRow.classList.remove("hidden", "broken");
         if (!game.bossShield.decrypted) {
           const pctTxt = bossRef.kind === "boss" ? "90%" : "85%";
-          ui.bossShieldRow.innerHTML = `🔐 加密绝对护盾（减伤 ${pctTxt}）· Fairy 破译协议中…`;
+          setHtml(ui.bossShieldRow, `🔐 加密绝对护盾（减伤 ${pctTxt}）· Fairy 破译协议中…`);
         } else {
           const [s1, s2] = game.bossShield.seq;
           const c1 = game.bossShield.step >= 1 ? "bs-step done" : "bs-step";
           const c2 = game.bossShield.step >= 2 ? "bs-step done" : "bs-step";
-          ui.bossShieldRow.innerHTML = `🔓 Fairy 破译完成：依次画 <span class="${c1}">${s1}</span> → <span class="${c2}">${s2}</span> 破盾！`;
+          setHtml(ui.bossShieldRow, `🔓 Fairy 破译完成：依次画 <span class="${c1}">${s1}</span> → <span class="${c2}">${s2}</span> 破盾！`);
         }
       } else if (now < game.bossShield.brokenUntil) {
         ui.bossShieldRow.classList.remove("hidden");
         ui.bossShieldRow.classList.add("broken");
-        ui.bossShieldRow.innerHTML = `💥 绝对护盾已粉碎 · 2.0x 破防易伤（剩余 ${(game.bossShield.brokenUntil - now).toFixed(1)}s）`;
+        setHtml(ui.bossShieldRow, `💥 绝对护盾已粉碎 · 2.0x 破防易伤（剩余 ${Math.ceil(game.bossShield.brokenUntil - now)}s）`);
       } else {
         ui.bossShieldRow.classList.add("hidden");
       }
@@ -5024,8 +5463,13 @@ function animate(ts) {
     }
   }
 
+  if (game.tutorial) tutorial.update(now, dt);
+
   // 相机震屏 + YouKai 死亡残骸微推近镜头（始终朝向纵深战线焦点）
-  if (game.state === "boss_dying" && game.bossDeath && game.bossDeath.boss) {
+  if (game.state === "boss_phase2_cutscene") {
+    // 一→二阶段实时过场：镜头 / 灯光 / 后处理 / 本体表演全部由过场模块驱动
+    phase2Cutscene.update(now, rawDt);
+  } else if (game.state === "boss_dying" && game.bossDeath && game.bossDeath.boss) {
     const bd = game.bossDeath;
     const bPos = bd.boss.mesh.position;
     const pushFrac = Math.min(1, bd.t / 1.5);
@@ -5052,13 +5496,13 @@ function animate(ts) {
   }
 
   // 更新 HUD DOM
-  ui.hpVal.textContent = `${Math.ceil(game.hp)} / ${game.maxHp}` + (game.shield > 0.5 ? ` (+${Math.ceil(game.shield)}盾)` : "");
-  ui.hpFill.style.width = `${(game.hp / game.maxHp) * 100}%`;
-  ui.shieldFill.style.width = `${Math.min(100, (game.shield / 80) * 100)}%`;
-  ui.mpVal.textContent = `${Math.floor(game.mp)} / ${game.maxMp}`;
-  ui.mpFill.style.width = `${(game.mp / game.maxMp) * 100}%`;
-  ui.spVal.textContent = `${Math.floor(game.sp)}%`;
-  ui.spFill.style.width = `${(game.sp / game.maxSp) * 100}%`;
+  setText(ui.hpVal, `${Math.ceil(game.hp)} / ${game.maxHp}` + (game.shield > 0.5 ? ` (+${Math.ceil(game.shield)}盾)` : ""));
+  setWidthPct(ui.hpFill, (game.hp / game.maxHp) * 100);
+  setWidthPct(ui.shieldFill, Math.min(100, (game.shield / 80) * 100));
+  setText(ui.mpVal, `${Math.floor(game.mp)} / ${game.maxMp}`);
+  setWidthPct(ui.mpFill, (game.mp / game.maxMp) * 100);
+  setText(ui.spVal, `${Math.floor(game.sp)}%`);
+  setWidthPct(ui.spFill, (game.sp / game.maxSp) * 100);
   const spMax = game.sp >= game.maxSp;
   const lowHpActive = game.hp < game.maxHp * 0.5 && game.state === "playing";
   if (ui.overdrivePill) ui.overdrivePill.classList.toggle("hidden", !lowHpActive);
@@ -5067,10 +5511,10 @@ function animate(ts) {
   ui.cardUlt.classList.toggle("ready", spMax);
   ui.spReadyBanner.classList.toggle("hidden", !(spMax && game.state === "playing"));
 
-  ui.waveVal.textContent = `W${game.wave}/${MAX_WAVES}`;
-  ui.scoreVal.textContent = String(game.score);
-  ui.comboVal.textContent = now < game.comboUntil && game.combo >= 2 ? `x${game.combo}` : "";
-  if (ui.remainVal) ui.remainVal.textContent = `剩余 ${Math.max(0, game.waveNeed - game.waveKills)}`;
+  setText(ui.waveVal, game.tutorial ? "教程" : `W${game.wave}/${MAX_WAVES}`);
+  setText(ui.scoreVal, String(game.score));
+  setText(ui.comboVal, now < game.comboUntil && game.combo >= 2 ? `x${game.combo}` : "");
+  if (ui.remainVal) setText(ui.remainVal, `剩余 ${Math.max(0, game.waveNeed - game.waveKills)}`);
   if (now > game.bannerUntil) ui.spellBanner.classList.add("hidden");
 
   for (const glyph of ["V", "Z", "W", "O"]) {
@@ -5083,9 +5527,9 @@ function animate(ts) {
     const costEl = card.querySelector(".sk-cost");
     if (costEl) {
       if (isHacked) {
-        costEl.textContent = `🔒 ${(lockUntil - now).toFixed(1)}s`;
+        setText(costEl, `🔒 ${Math.ceil(lockUntil - now)}s`);
       } else {
-        costEl.textContent = `${getEffectiveMp(glyph)} MP`;
+        setText(costEl, `${getEffectiveMp(glyph)} MP`);
       }
     }
   }
@@ -5097,13 +5541,29 @@ function animate(ts) {
   }
 
   // 渲染 3D 场景（含 UnrealBloom 泛光）
+  renderer.info.reset();
   composer.render();
+  lastRenderedW = renderer.domElement.width;
+  lastRenderedH = renderer.domElement.height;
 
-  // 渲染 60FPS 右上精致 AIR CANVAS · 隔空画符区（手骨 + 鼠标映射 + 发光符文）
-  renderAirCanvas(now, rawDt);
+  // 渲染 60FPS 右上精致 AIR CANVAS · 隔空画符区（手骨 + 鼠标映射 + 发光符文）；过场期间面板隐藏，跳过绘制
+  if (game.state !== "boss_phase2_cutscene") renderAirCanvas(now, rawDt);
 
   // 绘制 2D 叠加层：满 SP 裂隙、协同线、Agent 锁定框、漂浮数字（以及可选全屏画符轨迹）
   drawOverlay2D(rawDt, now);
+  if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
+  if (perfProbe) perfProbe.frame(frameDt);
+}
+
+// 低成本发光：用一道宽的半透明描边代替 shadowBlur（shadowBlur 每次描边都要做一次模糊，是 Canvas2D 最贵的操作之一）
+function glowStroke(ctx, color, width, alpha = 0.24) {
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha *= alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawOverlay2D(dt, now) {
@@ -5160,8 +5620,6 @@ function drawOverlay2D(dt, now) {
       const cdFrac = Math.min(1, Math.max(0, (now - game.lastNormalAttackAt) / 0.55));
       oCtx.save();
       oCtx.strokeStyle = "#67e8f9";
-      oCtx.shadowColor = "#38bdf8";
-      oCtx.shadowBlur = 14;
       oCtx.lineWidth = 2.2;
       oCtx.beginPath();
       oCtx.arc(cx, cy, 18, 0, Math.PI * 2);
@@ -5169,6 +5627,7 @@ function drawOverlay2D(dt, now) {
       oCtx.moveTo(cx + 10, cy); oCtx.lineTo(cx + 26, cy);
       oCtx.moveTo(cx, cy - 26); oCtx.lineTo(cx, cy - 10);
       oCtx.moveTo(cx, cy + 10); oCtx.lineTo(cx, cy + 26);
+      glowStroke(oCtx, "#38bdf8", 8);
       oCtx.stroke();
       if (cdFrac < 1) {
         oCtx.strokeStyle = "#fde047";
@@ -5184,11 +5643,10 @@ function drawOverlay2D(dt, now) {
     } else if (game.handState === HAND_STATE.SEAL) {
       oCtx.save();
       oCtx.strokeStyle = "#facc15";
-      oCtx.shadowColor = "#eab308";
-      oCtx.shadowBlur = 16;
       oCtx.lineWidth = 2.4;
       oCtx.beginPath();
       oCtx.arc(cx, cy, 15, 0, Math.PI * 2);
+      glowStroke(oCtx, "#eab308", 9);
       oCtx.stroke();
       oCtx.strokeStyle = "#fef08a";
       oCtx.lineWidth = 1.4;
@@ -5202,24 +5660,23 @@ function drawOverlay2D(dt, now) {
     } else if (game.handState === HAND_STATE.FIVE && game.fiveHold > 0.02) {
       oCtx.save();
       oCtx.strokeStyle = "#34d399";
-      oCtx.shadowColor = "#10b981";
-      oCtx.shadowBlur = 16;
       oCtx.lineWidth = 4;
       oCtx.beginPath();
       oCtx.arc(cx, cy, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * game.fiveHold);
+      glowStroke(oCtx, "#10b981", 12);
       oCtx.stroke();
       oCtx.restore();
     }
   }
 
   // 3. 捏指平移实时裂缝预览（满 SP 时手指一拉立刻扯开锯齿空间细缝）
-  if (game.pinchActive && game.pinchStart && game.pinchCur && game.sp >= game.maxSp - 0.01) {
+  if (game.pinchActive && game.pinchArmed && game.pinchStart && game.pinchCur && game.sp >= game.maxSp - 0.01) {
     const sx = game.pinchStart.x;
     const sy = game.pinchStart.y;
     const ex = game.pinchCur.x;
     const ey = game.pinchCur.y;
     const dist = Math.hypot(ex - sx, ey - sy);
-    const prog = Math.min(1, dist / Math.max(1, w * 0.16));
+    const prog = Math.min(1, dist / Math.max(1, w * pinchFireRatio()));
     if (dist <= 14) {
       oCtx.save();
       oCtx.strokeStyle = "#e879f9";
@@ -5274,21 +5731,20 @@ function drawOverlay2D(dt, now) {
   }
 
   // 3.3 仅在 YouKai 终极 Boss 战期间显示金色 QTE 核心圆环 & 推荐协同裂隙线（普通波与第 3 轮只聚怪不出 QTE）
-  if (game.gravityWell.active && game.gravityWell.qteEnabled && hasYoukaiBoss() && now < game.gravityWell.until) {
+  if (game.gravityWell.active && qteGateOpen() && now < game.gravityWell.until) {
     const lineInfo = getGravityWellScreenLine();
     if (lineInfo) {
       const { gwScr, p0: a, p1: b } = lineInfo;
       const rem = Math.max(0, game.gravityWell.until - now);
       const chg = game.gravityWell.hoverCharge || 0;
       oCtx.save();
-      oCtx.strokeStyle = `rgba(253, 224, 71, ${0.72 + 0.25 * Math.sin(now * 9)})`;
-      oCtx.shadowColor = "#fde047";
-      oCtx.shadowBlur = 16;
-      oCtx.lineWidth = 3.2;
-      oCtx.setLineDash([12, 8]);
       oCtx.beginPath();
       oCtx.moveTo(a.x, a.y);
       oCtx.lineTo(b.x, b.y);
+      glowStroke(oCtx, "#fde047", 12, 0.18);
+      oCtx.strokeStyle = `rgba(253, 224, 71, ${0.72 + 0.25 * Math.sin(now * 9)})`;
+      oCtx.lineWidth = 3.2;
+      oCtx.setLineDash([12, 8]);
       oCtx.stroke();
       oCtx.setLineDash([]);
 
@@ -5298,6 +5754,7 @@ function drawOverlay2D(dt, now) {
       oCtx.lineWidth = 2.4;
       oCtx.beginPath();
       oCtx.arc(gwScr.x, gwScr.y, coreR, 0, Math.PI * 2);
+      glowStroke(oCtx, "#fde047", 10, 0.22);
       oCtx.stroke();
       if (chg > 0.02) {
         oCtx.strokeStyle = "#fde047";
@@ -5411,16 +5868,16 @@ function drawOverlay2D(dt, now) {
     // 3 道从玩家核心抽向黑洞的血红曲线能量丝束
     for (let k = -1; k <= 1; k++) {
       oCtx.strokeStyle = k === 0 ? "rgba(255, 42, 109, 0.88)" : "rgba(232, 121, 249, 0.55)";
-      oCtx.shadowColor = "#ff2a6d";
-      oCtx.shadowBlur = 18;
-      oCtx.lineWidth = k === 0 ? 4.0 : 2.2;
-      oCtx.setLineDash([16, 10]);
-      oCtx.lineDashOffset = now * 160;
       const ctrlX = (coreScr.x + bhScr.x) * 0.5 + k * 95 + Math.sin(now * 9 + k) * 18;
       const ctrlY = (coreScr.y + bhScr.y) * 0.5 - 30;
       oCtx.beginPath();
       oCtx.moveTo(coreScr.x, coreScr.y);
       oCtx.quadraticCurveTo(ctrlX, ctrlY, bhScr.x, bhScr.y);
+      oCtx.setLineDash([]);
+      glowStroke(oCtx, "#ff2a6d", k === 0 ? 12 : 7, 0.2);
+      oCtx.lineWidth = k === 0 ? 4.0 : 2.2;
+      oCtx.setLineDash([16, 10]);
+      oCtx.lineDashOffset = now * 160;
       oCtx.stroke();
     }
     oCtx.setLineDash([]);

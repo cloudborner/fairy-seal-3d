@@ -15,6 +15,8 @@ import mimetypes
 import os
 import pathlib
 import re
+import socket
+import subprocess
 import sys
 import threading
 import urllib.error
@@ -1191,6 +1193,47 @@ class ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
+PERF_PORT = 8799
+
+
+def _port_listening(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def start_perf_monitor(game_port: int) -> None:
+    """启动游戏时顺带在独立的最小化窗口里启动后台性能监测（tools/perf_monitor.py）。
+    - 已有监测在运行（8799 端口在监听）则不重复启动
+    - 监测程序发现游戏服务器关闭后会自动写汇总并退出
+    - 关闭方式：启动参数加 --no-perf，或设置环境变量 FAIRY_PERF=0
+    """
+    if os.name != "nt":
+        return
+    script = ROOT_DIR / "tools" / "perf_monitor.py"
+    if not script.exists() or _port_listening(PERF_PORT):
+        return
+    exe = pathlib.Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
+        exe = exe.parent / "python.exe"
+    try:
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 7  # SW_SHOWMINNOACTIVE：最小化且不抢焦点
+        subprocess.Popen(
+            [str(exe), str(script), "--auto", "--watch-port", str(game_port)],
+            cwd=str(ROOT_DIR),
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+            startupinfo=si,
+            close_fds=True,
+        )
+        print(f"[FairySeal 3D] Performance monitor started (minimized window, logs -> perf_logs/)", flush=True)
+    except Exception as e:  # 监测失败绝不影响游戏启动
+        print(f"[FairySeal 3D] Performance monitor not started: {e}", flush=True)
+
+
 def main() -> None:
     if sys.stdout is None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
@@ -1200,6 +1243,7 @@ def main() -> None:
     auto_open = False
     open_path = "/"
     args = sys.argv[1:]
+    perf_enabled = "--no-perf" not in args and os.environ.get("FAIRY_PERF", "1") != "0"
     for i, arg in enumerate(args):
         if arg == "--open":
             auto_open = True
@@ -1226,6 +1270,10 @@ def main() -> None:
     url = f"http://127.0.0.1:{bound_port}{open_path}"
     mode = f"Dual-DeepSeek ({LLM_CFG['model']})" if LLM_CFG["api_key"] else "Dual-Local Tactical Engine"
     print(f"[FairySeal 3D] Running at {url} | {mode}", flush=True)
+    # 只在「打开游戏本体」时自动启动性能监测（展演页 / PV / 自动化检查都不启动）
+    path_only = open_path.split("?", 1)[0]
+    if auto_open and perf_enabled and path_only in ("/", "/index.html"):
+        start_perf_monitor(bound_port)
     if auto_open:
         threading.Timer(0.35, lambda: webbrowser.open(url)).start()
     try:
