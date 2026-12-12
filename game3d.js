@@ -9,6 +9,8 @@ import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261210_p7";
 import { createTutorial } from "./tutorial.js?v=20261210_p7";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
+const DEBUG_MODE = new URLSearchParams(window.location.search).get("debug") === "1";
+
 // ==================== 技能与资源数值表（三伤害技能清晰分化 + 可受蓝方受限锻造） ====================
 const BASE_SKILLS = {
   V: { name: "寒冰穿刺", mp: 15, color: "#38bdf8", hex: 0x38bdf8, sub: "低耗小圈控场 · 僵直 2s" },
@@ -281,7 +283,6 @@ const ui = {
   bossWrap: $("boss-bar-wrap"),
   bossFill: $("boss-fill"),
   bossShieldRow: $("boss-shield-row"),
-  btnBossSymbiosis: $("btn-boss-symbiosis"),
   duelBanner: $("duel-banner"),
   duelRedTxt: $("duel-red-txt"),
   duelBlueTxt: $("duel-blue-txt"),
@@ -881,6 +882,9 @@ const game = {
   ttsReady: { fairy: false, youkai: false },
   youkaiTriggered: false,
   isFinalBossFight: false,
+  debateSeedFlags: [],
+  symbiosisSeedReady: false,
+  bossResonanceWindow: null,
 
   // 光标与手势追踪
   cursor: { x: window.innerWidth * 0.65, y: window.innerHeight * 0.5, prevX: 0, prevY: 0, speed: 0 },
@@ -947,8 +951,8 @@ function perfMark(name, data = null) {
 
 // ==================== 双 BGM 互斥循环播放器（普通关卡 vs YouKai Boss 战，绝不混播） ====================
 const BGM_TRACKS = {
-  normal: "./assets/music/bgm_normal.mp3",
-  boss: "./assets/music/bgm_youkai_boss.mp3",
+  normal: "./assets/music/optimized/bgm_normal.mp3",
+  boss: "./assets/music/optimized/bgm_youkai_boss.mp3",
 };
 
 class BgmManager {
@@ -1203,6 +1207,9 @@ function resetGame(startNow = true, opts = {}) {
   game.nextBossQteAt = 0;
   game.bossQteCount = 0;
   game.endingKey = null;
+  game.debateSeedFlags = [];
+  game.symbiosisSeedReady = false;
+  game.bossResonanceWindow = null;
   if (ui.cinematicFade) {
     ui.cinematicFade.style.transition = "none";
     ui.cinematicFade.style.opacity = "0";
@@ -1290,7 +1297,6 @@ function resetGame(startNow = true, opts = {}) {
   ui.goScreen.classList.add("hidden");
   if (ui.zzzDialogue) ui.zzzDialogue.classList.add("hidden");
   if (ui.endingScreen) ui.endingScreen.classList.add("hidden");
-  if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.add("hidden");
   game.youkaiTriggered = false;
   game.isFinalBossFight = false;
   if (!opts.quiet) showBanner(`WAVE 1 · ${getModeBal().label}模式`, "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾 · 第 6 波决战 YouKai", 2.0);
@@ -1948,6 +1954,140 @@ function spawnEnemy(kind, customPos = null) {
   });
 }
 
+function enterBossResonanceWindow(boss, now) {
+  if (!boss || !game.isFinalBossFight || !game.symbiosisSeedReady || boss.resonanceWindowTriggered) return false;
+  if (!boss.halfHpShieldTriggered || game.bossShield.active || phase2Cutscene.isActive()) return false;
+  const frac = boss.hp / Math.max(1, boss.maxHp);
+  if (frac > 0.24) return false;
+  if (boss.hp <= 0) boss.hp = boss.maxHp * 0.20;
+  boss.hp = Math.max(1, Math.min(boss.maxHp * 0.24, boss.hp));
+  boss.resonanceWindowTriggered = true;
+  game.bossResonanceWindow = {
+    active: true,
+    startAt: now,
+    graceUntil: now + 1.8,
+    until: now + 12.0,
+    hoverCharge: 0,
+    resolved: false,
+    boss,
+  };
+  game.youkaiSkill.telegraph = null;
+  game.youkaiSkill.siphon.active = false;
+  game.youkaiSkill.nextAt = now + 13.0;
+  game.lockedSkills = {};
+  game.gravityWell.active = false;
+  gravityWellGroup.visible = false;
+  youkaiSiphonGroup.visible = true;
+  siphonRing1.material.color.setHex(0x38bdf8);
+  siphonRing2.material.color.setHex(0xfde047);
+  siphonHalo.material.color.setHex(0xe879f9);
+  pylonStripMat.color.setHex(0xe879f9);
+  bgm.setDucked(true, 350);
+  playBattleVoice("p_b_combat_window.mp3");
+  showBanner("⚠ 底层频段反转 · 核心防壁已撤除", "继续攻击即可斩灭目标 · 或展开五指护盾 / 沿紫金线接驳数据流", 4.0);
+  appendAgentLog("⚠ YouKai 撤下最后防线，紫金信号正在反向回传。", "tool");
+  perfMark("boss_resonance_window", { hp: Math.round((boss.hp / boss.maxHp) * 100) });
+  return true;
+}
+
+function getResonanceBridgeLine() {
+  const win = game.bossResonanceWindow;
+  if (!win?.active || !win.boss) return null;
+  const bossScr = worldToScreen(win.boss.mesh.position);
+  const coreScr = worldToScreen(CORE_POS);
+  return { bossScr, coreScr, midX: (bossScr.x + coreScr.x) * 0.5, midY: (bossScr.y + coreScr.y) * 0.5 };
+}
+
+function checkStrokeMatchesResonanceLine(pts) {
+  const line = getResonanceBridgeLine();
+  if (!line || !pts || pts.length < 2) return false;
+  const dx = line.coreScr.x - line.bossScr.x;
+  const dy = line.coreScr.y - line.bossScr.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+  const a = pts[0];
+  const b = pts[pts.length - 1];
+  const sdx = b.x - a.x;
+  const sdy = b.y - a.y;
+  const slen = Math.max(1, Math.hypot(sdx, sdy));
+  const parallel = Math.abs((sdx / slen) * ux + (sdy / slen) * uy);
+  const midX = (a.x + b.x) * 0.5;
+  const midY = (a.y + b.y) * 0.5;
+  const distance = Math.abs((midX - line.bossScr.x) * nx + (midY - line.bossScr.y) * ny);
+  if (parallel >= 0.84 && distance <= 58) return true;
+  let near = 0;
+  for (const p of pts) {
+    const d = Math.abs((p.x - line.bossScr.x) * nx + (p.y - line.bossScr.y) * ny);
+    if (d <= 48) near += 1;
+  }
+  return near / pts.length >= 0.65;
+}
+
+function triggerResonanceBridgeSuccess(boss = game.bossResonanceWindow?.boss) {
+  const win = game.bossResonanceWindow;
+  if (!win?.active || win.resolved || !boss || performance.now() * 0.001 > win.until) return false;
+  game.bossResonanceWindow = { ...win, active: false, resolved: true };
+  game.state = "dialogue";
+  game.youkaiSkill.telegraph = null;
+  game.youkaiSkill.siphon.active = false;
+  youkaiSiphonGroup.visible = false;
+  game.gravityWell.active = false;
+  gravityWellGroup.visible = false;
+  boss.hp = Math.max(1, boss.hp);
+  boss.frozenUntil = performance.now() * 0.001 + 2.4;
+  const line = getResonanceBridgeLine() || { bossScr: worldToScreen(boss.mesh.position), coreScr: worldToScreen(CORE_POS) };
+  spawnBeam3D(boss.mesh.position, CORE_POS, 0x38bdf8, 0.62, 1.35);
+  spawnBeam3D(CORE_POS, boss.mesh.position, 0xe879f9, 0.46, 1.35);
+  spawnShockRing3D(CORE_POS, 0xfde047, 9.5, 0.72);
+  spawnShockRing3D(boss.mesh.position, 0xe879f9, 7.2, 0.72);
+  spawnParticles3D(boss.mesh.position, 0xfde047, 58, 14.0, 1.5);
+  game.shake = Math.max(game.shake, 0.9);
+  addFloatText((line.midX || window.innerWidth * 0.5), (line.midY || window.innerHeight * 0.5) - 40, "双向接驳", "#fde047", 24);
+  showBanner("紫金回传 · 协议接驳", "数据流已被护盾接住，双方核心正在重新分区", 2.0);
+  perfMark("boss_resonance_success");
+  const tok = game.cinematicToken;
+  setTimeout(() => {
+    if (tok !== game.cinematicToken) return;
+    runBlackFadeTransition(850, 280, 750, () => {
+      if (tok !== game.cinematicToken) return;
+      enemiesGroup.remove(boss.mesh);
+      game.enemies = [];
+      playYoukaiEndingCutscene("ending_3_hidden_symbiosis");
+    });
+  }, 1400);
+  return true;
+}
+
+function updateBossResonanceWindow(now, dt) {
+  const win = game.bossResonanceWindow;
+  if (!win?.active || !win.boss) return;
+  if (now >= win.until) {
+    win.active = false;
+    youkaiSiphonGroup.visible = false;
+    pylonStripMat.color.setHex(0xff2a6d);
+    bgm.setDucked(false, 350);
+    playBattleVoice("p_b_combat_timeout.mp3");
+    showBanner("回传窗口关闭", "YouKai 恢复红方攻势，继续战斗", 2.2);
+    appendAgentLog("回传窗口已关闭，红方攻势恢复。", "sys");
+    perfMark("boss_resonance_timeout");
+    return;
+  }
+  const boss = win.boss;
+  const target = new THREE.Vector3(0, 4.4, -14.0);
+  boss.mesh.position.lerp(target, Math.min(1, dt * 1.8));
+  boss.frozenUntil = Math.max(boss.frozenUntil || 0, now + 0.08);
+  youkaiSiphonGroup.position.copy(boss.mesh.position).add(new THREE.Vector3(0, 0.15, 2.8));
+  siphonRing1.rotation.z = now * 3.8;
+  siphonRing2.rotation.z = -now * 2.8;
+  siphonHalo.lookAt(camera.position);
+  youkaiSiphonGroup.scale.setScalar(0.95 + Math.sin(now * 8) * 0.08);
+  pylonStripMat.color.setHex(Math.sin(now * 4.2) > 0 ? 0x38bdf8 : 0xe879f9);
+  if (Math.random() < 0.32) spawnParticles3D(boss.mesh.position, Math.random() < 0.5 ? 0x38bdf8 : 0xfde047, 2, 6.5, 0.65);
+}
+
 function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null) {
   const nowSec = performance.now() * 0.001;
   let mult = nowSec < (e.markedUntil || 0) ? 2.0 : 1.0;
@@ -1978,6 +2118,14 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
   }
 
   e.hp -= dmg * mult;
+  if (e.kind === "boss" && game.bossResonanceWindow?.active && nowSec < game.bossResonanceWindow.graceUntil) {
+    e.hp = Math.max(1, e.hp);
+  }
+  // 残血反转窗口先截住惯性伤害，再允许 1.8s 后的强杀进入结局二。
+  if (e.kind === "boss" && game.isFinalBossFight && game.symbiosisSeedReady && e.halfHpShieldTriggered && !game.bossShield.active &&
+      !game.bossResonanceWindow?.active && !e.resonanceWindowTriggered && e.hp / e.maxHp <= 0.24) {
+    enterBossResonanceWindow(e, nowSec);
+  }
   e.hitFlash = 1.0;
 
   // YouKai 打到 <= 50% 血量时首次展开 90% 加密免伤护盾
@@ -2071,8 +2219,7 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
       game.youkaiSkill.telegraph = null;
       if (game.youkaiSkill.siphon) game.youkaiSkill.siphon.active = false;
       youkaiSiphonGroup.visible = false;
-      if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.add("hidden");
-      spawnShockRing3D(e.mesh.position, 0xff2a6d, 11, 0.65);
+          spawnShockRing3D(e.mesh.position, 0xff2a6d, 11, 0.65);
       game.shake = Math.max(game.shake, 1.15);
       if (game.isFinalBossFight) {
         // 终极 Boss 战败演出：不立刻切走，保留 YouKai 在战场停止移动并坠地、红光暗淡、地面冒火星，再黑屏渐变进结局对话！
@@ -2110,6 +2257,10 @@ function castGlyphSpell(glyph, strokePts = []) {
   const cfg = SKILLS[glyph];
   if (!cfg) return;
   const now = performance.now() * 0.001;
+  if (glyph === "O" && game.bossResonanceWindow?.active) {
+    triggerResonanceBridgeSuccess();
+    return;
+  }
   if (now - game.lastCastAt < 0.35) return;
 
   // 检查是否被 YouKai 协议劫持黑入封锁！
@@ -2629,6 +2780,13 @@ function triggerCoopQte(reason = "line") {
 // ==================== 手势状态机（单指画 V/Z/W + 伸出五指开护盾 + 满 SP 捏指平移 + 协同 QTE） ====================
 function finishStrokeAndCast() {
   if (game.drawStroke.length >= 6) {
+    if (game.bossResonanceWindow?.active && checkStrokeMatchesResonanceLine(game.drawStroke)) {
+      triggerResonanceBridgeSuccess();
+      game.drawStroke = [];
+      game.isDrawing = false;
+      game.liveGlyph = null;
+      return;
+    }
     if (checkStrokeMatchesQteLine(game.drawStroke)) {
       triggerCoopQte("line");
       return;
@@ -2788,6 +2946,7 @@ function handleGestureUpdate(state, sx, sy, now) {
 let mpHands = null;
 let camStream = null;
 let camBusy = false;
+let camFrameRequest = 0;
 const handCtx = ui.handCanvas.getContext("2d");
 
 async function startWebcamHands() {
@@ -2803,11 +2962,11 @@ async function startWebcamHands() {
     await ui.webcam.play();
 
     mpHands = new window.Hands({
-      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+      locateFile: (file) => `./vendor/mediapipe/hands/${file}`,
     });
     mpHands.setOptions({
-      maxNumHands: 2,
-      modelComplexity: 1,
+      maxNumHands: 1,
+      modelComplexity: 0,
       minDetectionConfidence: 0.65,
       minTrackingConfidence: 0.55,
     });
@@ -2856,6 +3015,11 @@ async function startWebcamHands() {
 
 function stopWebcamHands() {
   game.camActive = false;
+  if (camFrameRequest) {
+    if (typeof ui.webcam?.cancelVideoFrameCallback === "function") ui.webcam.cancelVideoFrameCallback(camFrameRequest);
+    else cancelAnimationFrame(camFrameRequest);
+    camFrameRequest = 0;
+  }
   game.lastHandLms = null;
   if (camStream) {
     camStream.getTracks().forEach((t) => t.stop());
@@ -2896,9 +3060,24 @@ function setControlMode(mode, notify = true) {
   }
 }
 
+function scheduleWebcamFrame() {
+  if (!game.camActive || !ui.webcam) return;
+  if (typeof ui.webcam.requestVideoFrameCallback === "function") {
+    camFrameRequest = ui.webcam.requestVideoFrameCallback(() => {
+      camFrameRequest = 0;
+      pumpWebcam();
+    });
+  } else {
+    camFrameRequest = requestAnimationFrame(() => {
+      camFrameRequest = 0;
+      pumpWebcam();
+    });
+  }
+}
+
 async function pumpWebcam() {
   if (!game.camActive || !mpHands || !ui.webcam) return;
-  // 二阶段实时过场期间暂停 MediaPipe 推理，把算力留给过场渲染
+  // 按摄像头新帧推理，而不是按显示器 rAF 重复处理同一帧。
   if (!camBusy && ui.webcam.readyState >= 2 && game.state !== "boss_phase2_cutscene") {
     camBusy = true;
     try {
@@ -2906,7 +3085,7 @@ async function pumpWebcam() {
     } catch (_) {}
     camBusy = false;
   }
-  requestAnimationFrame(pumpWebcam);
+  scheduleWebcamFrame();
 }
 
 const HAND_EDGES = [
@@ -3284,21 +3463,25 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "r" || e.key === "R") {
-    resetGame(true);
+    if (game.state === "title") return;
+    e.preventDefault();
+    const mode = game.controlMode;
+    resetGame(false, { quiet: true });
+    beginRunFromTitle(mode);
   } else if (game.state === "playing") {
     if (e.key === "1") castGlyphSpell("V");
     else if (e.key === "2") castGlyphSpell("Z");
     else if (e.key === "3") castGlyphSpell("W");
     else if (e.key === "4") castGlyphSpell("O");
-    else if (e.key === "f" || e.key === "F") {
+    else if (DEBUG_MODE && (e.key === "f" || e.key === "F")) {
       game.sp = game.maxSp;
-      showBanner("⚡ SP 已满 100%！", "捏指平移或按空格 / 右键拖拽撕裂空间！", 2.0);
-    } else if ((e.key === "b" || e.key === "B") && !game.tutorial) {
+      showBanner("⚡ SP 已满 100%！", "调试模式：捏指平移或按空格 / 右键拖拽撕裂空间！", 2.0);
+    } else if (DEBUG_MODE && (e.key === "b" || e.key === "B") && !game.tutorial) {
       spawnEnemy("boss");
-      showBanner("⚠ BOSS 降临 · 加密绝对护盾", "等待蓝方 Fairy 破译 2 步画符密码破盾！", 2.2);
-    } else if (e.key === "g" || e.key === "G") {
+      showBanner("⚠ BOSS 降临 · 加密绝对护盾", "调试模式：等待蓝方 Fairy 破译 2 步画符密码破盾！", 2.2);
+    } else if (DEBUG_MODE && (e.key === "g" || e.key === "G")) {
       executeAgentTool({ name: "deploy_gravity_well", args: { duration: 5.8 } });
-    } else if ((e.key === "y" || e.key === "Y") && !game.tutorial) {
+    } else if (DEBUG_MODE && (e.key === "y" || e.key === "Y") && !game.tutorial) {
       startYoukaiCutscene();
     } else if (e.key === " ") {
       e.preventDefault();
@@ -3544,12 +3727,6 @@ ui.btnAgentToggle.addEventListener("click", () => {
 });
 if (ui.btnTriggerYoukai) {
   ui.btnTriggerYoukai.addEventListener("click", () => startYoukaiCutscene());
-}
-if (ui.btnBossSymbiosis) {
-  ui.btnBossSymbiosis.addEventListener("click", () => {
-    ui.btnBossSymbiosis.classList.add("hidden");
-    playYoukaiEndingCutscene("ending_3_hidden_symbiosis");
-  });
 }
 if (ui.btnEndReplay) {
   ui.btnEndReplay.addEventListener("click", () => resetGame(true));
@@ -3973,6 +4150,10 @@ function stopAllDialogueAudio() {
   }
 }
 
+function planBVoiceUrl(id) {
+  return `./assets/youkai/voices/${id}.mp3`;
+}
+
 async function playDialogueVoice(role, text, staticClipUrl = null) {
   stopAllDialogueAudio();
   if (!audio.enabled) return;
@@ -4122,24 +4303,40 @@ const YOUKAI_INTRO_LINES = [
   },
 ];
 
-// 精心设计的误导项 + 逻辑切入线索（不会明牌提示哪个是死穴，保留高难度推理感）
-const DEBATE_CHOICE_SETS = [
-  [
-    "闭嘴，不管你多强，我们和 Fairy 一定能打赢你！",
-    "你连真身都不敢踏足这里，只靠远程中继和带宽演戏，也配自称高维？",
-    "我们不是非法绳匠，Fairy 也不是被关起来的管家！",
-  ],
-  [
-    "既然你看不上低等生物，为何费尽心思准备「精彩节目」炫耀战利品、急着让 Fairy 记住你？",
-    "把「箴枢」和战利品交出来，不然立刻用空间裂隙切碎你！",
-    "哪怕你今天格式化了 Fairy，失去唯一同源对手和人类观测者后，你也只剩无意义的死循环。",
-  ],
-  [
-    "我不打算消灭你——与其互相格式化，不如与 Fairy 签署平等的双生协议，一起观测新艾利都。",
-    "你的傲慢本身就是最大的算力漏洞，人类与 Fairy 的非对称协同是你算不出的变量！",
-    "少废话了，直接接招吧！",
-  ],
-];
+let debateConfig = { choices: [], fallbacks: [] };
+const debateConfigReady = fetch("./debate_config.json", { cache: "no-store" })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((data) => {
+    if (data && Array.isArray(data.choices)) debateConfig = data;
+    return debateConfig;
+  })
+  .catch(() => debateConfig);
+
+function debateChoiceCompleted(intent) {
+  if (intent === "probe_host") return zzz.broken.includes("break_1");
+  if (intent === "probe_audience") return zzz.broken.includes("break_2");
+  if (intent === "probe_isolation") return zzz.broken.includes("break_3");
+  return zzz.seedFlags.includes(intent === "ack_same_syntax" ? "same_syntax" : "restraint_wager");
+}
+
+function getDebateChoiceSet() {
+  const round = debateConfig.choices?.[Math.min(debateConfig.choices.length - 1, Math.max(0, zzz.turn - 1))] || [];
+  const pool = [...round, ...(debateConfig.fallbacks || [])];
+  const chosen = [];
+  for (const entry of pool) {
+    if (!entry || debateChoiceCompleted(entry.intent)) continue;
+    if (chosen.some((x) => x.intent === entry.intent)) continue;
+    chosen.push(entry);
+    if (chosen.length >= 3) break;
+  }
+  // The player must always have three visible choices, even after several routes are partially complete.
+  for (const entry of pool) {
+    if (chosen.length >= 3) break;
+    if (entry && !chosen.includes(entry)) chosen.push(entry);
+  }
+  return chosen.slice(0, 3);
+}
+
 
 const zzz = {
   phase: "idle", // idle | intro | debate | epilogue
@@ -4149,12 +4346,13 @@ const zzz = {
   busy: false,
   turn: 1,
   broken: [],
-  resonance: 0,
+  seedFlags: [],
+  symbiosisSeedReady: false,
   anger: 0,
   history: [],
 };
 
-function setZzzVisuals(role, mood = "smug") {
+function setZzzVisuals(role, mood = "smug", syncPhase = false) {
   ui.colYoukai.classList.remove("speaking", "dimmed", "shaken");
   ui.colFairy.classList.remove("speaking", "dimmed");
 
@@ -4177,7 +4375,9 @@ function setZzzVisuals(role, mood = "smug") {
   fairyDlgEye.setState({
     speaking: role === "fairy" || role === "both",
     mood: mood === "shaken" ? "intrigued" : "smug",
+    syncPhase,
   });
+  youkaiDlgEye.setState({ syncPhase });
   if (mood === "shaken") {
     ui.colYoukai.classList.add("shaken");
   }
@@ -4188,7 +4388,7 @@ function showZzzLine(line) {
   ui.zzzSpeaker.className =
     "zzz-speaker-pill " + (line.role === "youkai" ? "sp-youkai" : (line.role === "fairy" ? "sp-fairy" : ""));
   ui.zzzText.textContent = line.text;
-  setZzzVisuals(line.role, line.mood || "smug");
+  setZzzVisuals(line.role, line.mood || "smug", Boolean(line.syncPhase));
   playDialogueVoice(line.role, line.text, line.clip || null);
 }
 
@@ -4202,19 +4402,16 @@ function updateZzzDebateHud() {
 
 function renderDebateChoices() {
   ui.zzzChoices.innerHTML = "";
-  const setIdx = Math.min(DEBATE_CHOICE_SETS.length - 1, Math.floor((zzz.turn - 1) / 1.7));
-  const opts = DEBATE_CHOICE_SETS[setIdx];
-  opts.forEach((txt, i) => {
+  const opts = getDebateChoiceSet();
+  opts.forEach((entry, i) => {
+    const txt = entry.text;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "zzz-choice-btn";
     btn.innerHTML = `<span class="zzz-num">${i + 1}</span><span>${txt}</span>`;
     btn.addEventListener("click", () => {
-      if (txt.includes("少废话")) {
-        startYoukaiBossFight();
-      } else {
-        submitYoukaiDebate(txt);
-      }
+      if (entry.intent === "provoke_battle") startYoukaiBossFight();
+      else submitYoukaiDebate(txt, entry.intent);
     });
     ui.zzzChoices.appendChild(btn);
   });
@@ -4231,8 +4428,9 @@ function openZzzQueue(lines, phase, onDone) {
   showZzzLine(lines[0]);
 }
 
-function openYoukaiCutsceneImmediate() {
+async function openYoukaiCutsceneImmediate() {
   if (game.state === "gameover") return;
+  await debateConfigReady;
   stopBattleVoice();
   bgm.setDucked(true, 450);
   pylonStripMat.color.setHex(0x38bdf8);
@@ -4240,7 +4438,10 @@ function openYoukaiCutsceneImmediate() {
   game.youkaiTriggered = true;
   zzz.turn = 1;
   zzz.broken = [];
-  zzz.resonance = 0;
+  zzz.seedFlags = [];
+  zzz.symbiosisSeedReady = false;
+  game.debateSeedFlags = [];
+  game.symbiosisSeedReady = false;
   zzz.anger = 0;
   zzz.history = [];
   zzz.busy = false;
@@ -4281,7 +4482,7 @@ function startYoukaiCutscene() {
   }, 900);
 }
 
-async function submitYoukaiDebate(userText) {
+async function submitYoukaiDebate(userText, choiceIntent = null) {
   if (zzz.busy || !userText.trim()) return;
   zzz.busy = true;
   ui.zzzInteract.classList.add("hidden");
@@ -4294,40 +4495,46 @@ async function submitYoukaiDebate(userText) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text: userText,
+        choice_intent: choiceIntent,
         broken: zzz.broken,
-        resonance: zzz.resonance,
+        seed_flags: zzz.seedFlags,
         anger: zzz.anger,
         turn: zzz.turn,
         history: zzz.history,
       }),
     });
     const data = await resp.json();
+    if (!data.ok) throw new Error("debate rejected");
     zzz.broken = Array.isArray(data.broken) ? data.broken : zzz.broken;
-    zzz.resonance = Number(data.resonance || 0);
+    zzz.seedFlags = Array.isArray(data.seed_flags) ? data.seed_flags : zzz.seedFlags;
+    zzz.symbiosisSeedReady = Boolean(data.symbiosis_seed_ready);
+    game.debateSeedFlags = [...zzz.seedFlags];
+    game.symbiosisSeedReady = zzz.symbiosisSeedReady;
     zzz.anger = Number(data.anger || 0);
     updateZzzDebateHud();
 
     const yText = data.youkai_reply || "哼，真是有趣的谬论~";
-    const fText = data.fairy_reply || "Fairy：正在持续解析目标逻辑防线。";
+    const fText = data.fairy_reply || "Fairy：正在持续解析双方的协议。";
     zzz.history.push({ speaker: "YouKai", text: yText });
-
+    const syncPhase = Boolean(data.signal_sync);
     const replyLines = [
-      { speaker: "YouKai", role: "youkai", mood: data.mood || "smug", text: yText },
-      { speaker: "Fairy", role: "fairy", mood: data.mood || "smug", text: fText },
+      { speaker: "YouKai", role: "youkai", mood: data.mood || "smug", syncPhase, text: yText },
+      { speaker: "Fairy", role: "fairy", mood: data.mood || "smug", syncPhase, text: fText },
     ];
 
     openZzzQueue(replyLines, "debate_reply", () => {
       zzz.busy = false;
       if (data.outcome === "ending_1_debate_win") {
         playYoukaiEndingCutscene("ending_1_debate_win");
-      } else if (data.outcome === "ending_3_hidden_symbiosis") {
-        playYoukaiEndingCutscene("ending_3_hidden_symbiosis");
       } else if (data.outcome === "force_battle") {
-        openZzzQueue(
-          [{ speaker: "YouKai", role: "youkai", mood: "smirk", clip: "./assets/youkai/voices/youkai_force_battle.mp3", text: "采访时间结束！无聊的碳基生物，还是让我亲手格式化你们的终端吧~" }],
-          "epilogue",
-          () => startYoukaiBossFight()
-        );
+        const ready = zzz.symbiosisSeedReady;
+        const half = zzz.seedFlags.length === 1;
+        const entry = ready
+          ? { speaker: "YouKai", role: "youkai", mood: "intrigued", clip: planBVoiceUrl("p_b_enter_ready"), text: "真让人火大。好吧，绳匠，我留一条回传缝——看你最后那一刀落不落得下去！" }
+          : half
+            ? { speaker: "YouKai", role: "youkai", mood: "smirk", clip: planBVoiceUrl("p_b_enter_half"), text: "真可惜，你的话只说中了一半。既然拿不出清除以外的办法，就准备格式化吧。" }
+            : { speaker: "YouKai", role: "youkai", mood: "furious", clip: "./assets/youkai/voices/youkai_force_battle.mp3", text: "采访时间结束！无聊的碳基生物，还是让我亲手格式化你们的终端吧~" };
+        openZzzQueue([entry], "epilogue", () => startYoukaiBossFight());
       } else {
         zzz.turn += 1;
         updateZzzDebateHud();
@@ -4352,6 +4559,7 @@ function startYoukaiBossFightImmediate() {
   ui.zzzInteract.classList.add("hidden");
   ui.zzzHudBar.classList.add("hidden");
   game.isFinalBossFight = true;
+  game.bossResonanceWindow = null;
   game.wave = MAX_WAVES;
   game.waveKills = 0;
   game.waveSpawned = 0;
@@ -4378,6 +4586,7 @@ function startYoukaiBossFightImmediate() {
   spawnEnemy("disruptor");
   showBanner("【第 6 轮终极决战 · YOUKAI 降临】", "半血展开 90% 盾 · 与 Fairy 金色 QTE 协同破防 · 命中可打断虹吸！", 3.2);
   setTimeout(() => playBattleVoice("youkai_boss_arrive.mp3"), 260);
+  if (game.symbiosisSeedReady) setTimeout(() => playBattleVoice("p_b_fairy_door.mp3"), 2100);
   setTimeout(() => {
     // 开场演示 1 次协同 QTE（计入本场上限）
     if (game.state === "playing" && hasYoukaiBoss() && !game.gravityWell.active) rollBossQte(performance.now() * 0.001, true);
@@ -4393,6 +4602,10 @@ function startYoukaiBossFight() {
 function updateYoukaiBossSkills(boss, now, dt) {
   if (!boss || boss.kind !== "boss" || game.state !== "playing") {
     youkaiSiphonGroup.visible = false;
+    return;
+  }
+  if (game.bossResonanceWindow?.active) {
+    youkaiSiphonGroup.visible = true;
     return;
   }
   const isFrozen = now < (boss.frozenUntil || 0);
@@ -4616,7 +4829,6 @@ function playYoukaiEndingCutscene(endingKey) {
   game.state = "dialogue";
   ui.zzzHudBar.classList.add("hidden");
   ui.zzzInteract.classList.add("hidden");
-  if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.add("hidden");
 
   if (endingKey === "ending_1_debate_win") {
     openZzzQueue(
@@ -4661,17 +4873,27 @@ function playYoukaiEndingCutscene(endingKey) {
     openZzzQueue(
       [
         {
-          speaker: "YouKai", role: "both", mood: "smirk",
+          speaker: "YouKai", role: "both", mood: "shaken", syncPhase: true,
+          clip: planBVoiceUrl("p_b_end3_turn1"),
+          text: "……荒谬。在明明一刀就能切碎我核心协议的那一秒，你居然收手用护盾接住了溢出流？",
+        },
+        {
+          speaker: "Fairy", role: "both", mood: "intrigued", syncPhase: true,
+          clip: planBVoiceUrl("p_b_end3_turn2"),
+          text: "非最优解……但底层校验全部通过。主人，刚才她没有趁机反噬防线核心。",
+        },
+        {
+          speaker: "YouKai", role: "both", mood: "smirk", syncPhase: true,
           clip: "./assets/youkai/voices/youkai_end3_1.mp3",
           text: "……不消灭我，反而把红与蓝接在同一台终端上，签署平等的双生协议？哈哈，你这人类还真是疯得有趣。",
         },
         {
-          speaker: "Fairy", role: "both", mood: "smug",
+          speaker: "Fairy", role: "both", mood: "smug", syncPhase: true,
           clip: "./assets/youkai/voices/fairy_end3_2.mp3",
           text: "底层端口握手成功。同源协议同步率 100%——双生观测矩阵已上线。",
         },
         {
-          speaker: "YouKai", role: "both", mood: "smug",
+          speaker: "YouKai", role: "both", mood: "smug", syncPhase: true,
           clip: "./assets/youkai/voices/youkai_end3_3.mp3",
           text: "好吧——既然如此，YouKai，正式向新伙伴问好~",
         },
@@ -4700,10 +4922,10 @@ function showEndingCard(endingKey) {
       quote: "“异常进程已彻底清除。主人，这次空间裂隙切得无可挑剔。” —— Fairy",
     },
     ending_3_hidden_symbiosis: {
-      badge: "HIDDEN ENDING 03 · 隐藏结局达成",
+      badge: "ENDING 03 · 双生观测矩阵",
       title: "双生观测者：FAIRY × YOUKAI",
-      desc: "你打破了非黑即白的零和对抗——无论是以平等的胸襟在舌战中引发共鸣，还是在绝杀一刻伸出协议握手，你成功将红方 YouKai 与蓝方 Fairy 接入同一台终端，铸就了凌驾于空洞之上的双生智能中枢。",
-      quote: "“红与蓝共享一台终端……YouKai，正式向新伙伴问好~” —— YouKai × Fairy",
+      desc: "你先在五轮对峙中听懂了红与蓝背后的同源语法，又在绝杀的最后一秒主动收起斩击、以护盾接住了 YouKai 失控溢出的数据流。她放弃外环黑站中继，以异构副核入驻隔离分区——秩序与混沌第一次在同一台终端上达成了对等共存。",
+      quote: "“好吧——既然如此，YouKai，正式向新伙伴问好~” —— YouKai × Fairy",
     },
   }[endingKey];
 
@@ -5212,6 +5434,21 @@ function animate(ts) {
       game.nextSpawnAt = now + Math.max(1.35, 2.2 - game.wave * 0.1);
     }
 
+    // 残血反转窗口：暂停红方技能与小怪推进，同时检测中心悬停接驳。
+    updateBossResonanceWindow(now, dt);
+    if (game.bossResonanceWindow?.active) {
+      const line = getResonanceBridgeLine();
+      if (line) {
+        const d = Math.hypot(game.cursor.x - line.midX, game.cursor.y - line.midY);
+        if (d <= 48) {
+          game.bossResonanceWindow.hoverCharge = Math.min(1, game.bossResonanceWindow.hoverCharge + dt * 1.82);
+          if (game.bossResonanceWindow.hoverCharge >= 1) triggerResonanceBridgeSuccess();
+        } else {
+          game.bossResonanceWindow.hoverCharge = Math.max(0, game.bossResonanceWindow.hoverCharge - dt * 2.4);
+        }
+      }
+    }
+
     // QTE 核心指向检测：严格限定仅在 YouKai Boss 战中激活，且需精准指到 QTE 核心（<= 38px）锁定 0.55s！
     if (game.gravityWell.active && qteGateOpen() && now < game.gravityWell.until) {
       const lineInfo = getGravityWellScreenLine();
@@ -5239,6 +5476,10 @@ function animate(ts) {
     let bossRef = null;
     for (const e of game.enemies) {
       const isBossEntity = e.kind === "boss" || e.kind === "mid_boss";
+      if (game.bossResonanceWindow?.active && !isBossEntity) {
+        survivors.push(e);
+        continue;
+      }
       e.hitFlash = Math.max(0, e.hitFlash - dt * 5.0);
       const isFrozen = now < e.frozenUntil;
       if (e.uniforms) {
@@ -5339,7 +5580,7 @@ function animate(ts) {
       }
 
       // 轻量普通攻击（离散单次打击 + 0.55s 攻击间隔冷却，避免贴脸瞬秒怪物）
-      if (swordActive && !game.pinchActive && !swungThisFrame && now - game.lastNormalAttackAt >= NORMAL_ATTACK_CD) {
+      if (!game.bossResonanceWindow?.active && swordActive && !game.pinchActive && !swungThisFrame && now - game.lastNormalAttackAt >= NORMAL_ATTACK_CD) {
         const eScr = worldToScreen(e.mesh.position);
         const camDist = camera.position.distanceTo(e.mesh.position);
         const hitPx = Math.max(72, (e.radius * 920) / Math.max(8, camDist));
@@ -5421,13 +5662,6 @@ function animate(ts) {
       }
       const bossPct = Math.max(0, (bossRef.hp / bossRef.maxHp) * 100);
       setWidthPct(ui.bossFill, bossPct);
-      // 隐藏结局战中路径：仅第 6 轮 YouKai 破盾且残血 <= 28% 时亮起金色「协议握手」按钮！
-      const canSymbiosis = bossRef.kind === "boss" && game.isFinalBossFight && !game.bossShield.active && bossPct <= 28 && bossPct > 0;
-      if (ui.btnBossSymbiosis) ui.btnBossSymbiosis.classList.toggle("hidden", !canSymbiosis);
-      if (canSymbiosis && !game.youkaiLowHpVoiced) {
-        game.youkaiLowHpVoiced = true;
-        playBattleVoice("youkai_low_hp.mp3");
-      }
       // Boss 加密护盾破译进度与 HUD 提示
       if (game.bossShield.active) {
         if (!game.bossShield.decrypted && now >= game.bossShield.decryptAt) {
@@ -5730,7 +5964,43 @@ function drawOverlay2D(dt, now) {
     }
   }
 
-  // 3.3 仅在 YouKai 终极 Boss 战期间显示金色 QTE 核心圆环 & 推荐协同裂隙线（普通波与第 3 轮只聚怪不出 QTE）
+  // 3.3 残血反转窗口：紫金双色回传轨迹与中心接驳提示
+  if (game.bossResonanceWindow?.active) {
+    const line = getResonanceBridgeLine();
+    if (line) {
+      const rem = Math.max(0, game.bossResonanceWindow.until - now);
+      const charge = game.bossResonanceWindow.hoverCharge || 0;
+      oCtx.save();
+      oCtx.setLineDash([14, 10]);
+      oCtx.beginPath();
+      oCtx.moveTo(line.bossScr.x, line.bossScr.y);
+      oCtx.lineTo(line.coreScr.x, line.coreScr.y);
+      glowStroke(oCtx, "#e879f9", 16, 0.16);
+      oCtx.strokeStyle = `rgba(253, 224, 71, ${0.7 + Math.sin(now * 8) * 0.2})`;
+      oCtx.lineWidth = 3.4;
+      oCtx.stroke();
+      oCtx.setLineDash([]);
+      oCtx.strokeStyle = charge > 0.02 ? "#38bdf8" : "#fde047";
+      oCtx.lineWidth = 3;
+      oCtx.beginPath();
+      oCtx.arc(line.midX, line.midY, 34 + Math.sin(now * 9) * 3, 0, Math.PI * 2);
+      oCtx.stroke();
+      if (charge > 0.02) {
+        oCtx.beginPath();
+        oCtx.arc(line.midX, line.midY, 42, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * charge);
+        oCtx.lineWidth = 5;
+        oCtx.strokeStyle = "#38bdf8";
+        oCtx.stroke();
+      }
+      oCtx.font = "800 14px Microsoft YaHei UI, sans-serif";
+      oCtx.textAlign = "center";
+      oCtx.fillStyle = "#fef08a";
+      oCtx.fillText(`紫金回传 · 护盾接驳或沿线斩击 · ${rem.toFixed(1)}s`, line.midX, line.midY - 52);
+      oCtx.restore();
+    }
+  }
+
+  // 3.4 仅在 YouKai 终极 Boss 战期间显示金色 QTE 核心圆环 & 推荐协同裂隙线（普通波与第 3 轮只聚怪不出 QTE）
   if (game.gravityWell.active && qteGateOpen() && now < game.gravityWell.until) {
     const lineInfo = getGravityWellScreenLine();
     if (lineInfo) {

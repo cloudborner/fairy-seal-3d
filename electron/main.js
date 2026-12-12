@@ -4,6 +4,8 @@ const { startLocalServer } = require("./local_server");
 
 let mainWin = null;
 let serverHandle = null;
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) app.quit();
 
 async function createAppWindow() {
   const rootDir = path.resolve(__dirname, "..");
@@ -39,7 +41,18 @@ async function createAppWindow() {
   });
 }
 
-app.whenReady().then(createAppWindow);
+if (gotSingleInstanceLock) {
+  app.on("second-instance", () => {
+    if (mainWin) {
+      if (mainWin.isMinimized()) mainWin.restore();
+      mainWin.focus();
+    }
+  });
+  app.whenReady().then(createAppWindow).catch((err) => {
+    console.error("[FairySeal 3D] failed to start local server:", err);
+    app.quit();
+  });
+}
 
 app.on("window-all-closed", () => {
   if (serverHandle?.server) {

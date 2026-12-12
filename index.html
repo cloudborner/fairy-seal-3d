@@ -8,13 +8,13 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
       }
     }
   </script>
-  <!-- 浏览器端 MediaPipe Hands -->
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous" defer></script>
+  <!-- 本地固定版本 MediaPipe Hands，避免运行时依赖外部 CDN -->
+  <script src="./vendor/mediapipe/hands/hands.js" crossorigin="anonymous" defer></script>
 </head>
 <body>
   <!-- Three.js 3D 主渲染画布 -->
@@ -64,7 +64,6 @@
         <div class="boss-title">YOUKAI · 高阶入侵智能体</div>
         <div class="boss-track"><div id="boss-fill" class="boss-fill"></div></div>
         <div id="boss-shield-row" class="boss-shield-row hidden"></div>
-        <button id="btn-boss-symbiosis" class="btn-symbiosis hidden">⚡ 协议握手：接纳 YouKai（隐藏分支）</button>
       </div>
       <div id="duel-banner" class="duel-banner hidden">
         <div class="duel-row">
@@ -215,7 +214,7 @@
     <div class="title-card">
       <div class="eyebrow">SKYDESK · DUAL AI ARENA</div>
       <h1>FAIRY 结印防线 <span class="accent-3d">3D</span></h1>
-      <p class="subtitle">单手凌空画符 · 捏指撕裂空间 · 蓝方 Fairy 对抗红方 Overlord</p>
+      <p class="subtitle">单手凌空画符 · 捏指撕裂空间 · 蓝方 Fairy 守护第零节点 · 迎战红方越权进程</p>
 
       <div class="mode-grid">
         <button id="btn-start-gesture" class="mode-card mode-gesture">
@@ -247,8 +246,8 @@
 
     <!-- 右上角隐秘交锋进度与直接迎战按钮 -->
     <div id="zzz-hud-bar" class="zzz-hud-bar hidden">
-      <div class="zzz-meter" title="击穿 YouKai 全部 3 个逻辑死穴即可触发口舌认输结局">
-        <span>逻辑破防</span>
+      <div class="zzz-meter">
+        <span>交锋记录</span>
         <span id="dot-b1" class="z-dot"></span>
         <span id="dot-b2" class="z-dot"></span>
         <span id="dot-b3" class="z-dot"></span>

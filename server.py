@@ -28,8 +28,22 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent
-SKYDESK_ENV = ROOT_DIR.parent / "SkyDesk-main" / "AirDesk-main" / ".env"
 LOCAL_ENV = ROOT_DIR / ".env"
+DEBATE_CONFIG_PATH = ROOT_DIR / "debate_config.json"
+
+
+def _load_debate_config() -> dict[str, Any]:
+    try:
+        data = json.loads(DEBATE_CONFIG_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("debate_config must be an object")
+        return data
+    except Exception:
+        return {"version": 1, "intents": [], "classification": {}, "choices": [], "fallbacks": [], "replies": {}}
+
+
+DEBATE_CONFIG = _load_debate_config()
+DEBATE_INTENTS = tuple(str(x) for x in DEBATE_CONFIG.get("intents", []))
 
 
 def _load_env_file(path: pathlib.Path) -> dict[str, str]:
@@ -53,20 +67,19 @@ def _load_env_file(path: pathlib.Path) -> dict[str, str]:
 
 def _resolve_llm_config() -> dict[str, str]:
     env_merged: dict[str, str] = {}
-    env_merged.update(_load_env_file(SKYDESK_ENV))
     env_merged.update(_load_env_file(LOCAL_ENV))
     for k in (
         "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "LLM_BASE_URL", "LLM_MODEL",
         "DOUBAO_API_KEY", "DOUBAO_APP_ID", "DOUBAO_ACCESS_KEY",
-        "DOUBAO_SPEAKER", "YOUKAI_SPEAKER", "TTS_LANGUAGE",
+        "DOUBAO_SPEAKER", "FAIRY_SPEAKER", "DEEPSEEK_MODEL", "DEEPSEEK_BASE_URL", "YOUKAI_SPEAKER", "TTS_LANGUAGE",
     ):
         if os.environ.get(k):
             env_merged[k] = os.environ[k]
     api_key = env_merged.get("DEEPSEEK_API_KEY") or env_merged.get("OPENAI_API_KEY") or ""
     if api_key.startswith("your_") or len(api_key) < 12:
         api_key = ""
-    base_url = (env_merged.get("LLM_BASE_URL") or "https://api.deepseek.com/v1").rstrip("/")
-    model = env_merged.get("LLM_MODEL") or "deepseek-chat"
+    base_url = (env_merged.get("LLM_BASE_URL") or env_merged.get("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/v1").rstrip("/")
+    model = env_merged.get("LLM_MODEL") or env_merged.get("DEEPSEEK_MODEL") or "deepseek-flash"
     doubao_key = env_merged.get("DOUBAO_API_KEY") or ""
     if doubao_key.startswith("your_"):
         doubao_key = ""
@@ -77,7 +90,7 @@ def _resolve_llm_config() -> dict[str, str]:
         "doubao_api_key": doubao_key,
         "doubao_app_id": env_merged.get("DOUBAO_APP_ID") or "",
         "doubao_access_key": env_merged.get("DOUBAO_ACCESS_KEY") or "",
-        "fairy_speaker": env_merged.get("DOUBAO_SPEAKER") or "S_U4pXNs3V1",
+        "fairy_speaker": env_merged.get("FAIRY_SPEAKER") or env_merged.get("DOUBAO_SPEAKER") or "S_U4pXNs3V1",
         "youkai_speaker": env_merged.get("YOUKAI_SPEAKER") or "S_T4pXNs3V1",
         "tts_lang": env_merged.get("TTS_LANGUAGE") or "zh-cn",
     }
@@ -257,6 +270,16 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any]) -> dict[st
                 "source": "local",
                 "thought": "引力黑洞 + YouKai 战金色 QTE 线已就绪！" if boss_alive else "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
                 "tool_calls": [{"name": "deploy_gravity_well", "args": {"duration": 5.5}}],
+            }
+        # 复合指令必须先处理，避免“补蓝并加速大招”被大招分支吞掉。
+        if any(k in t for k in ("蓝", "mp")) and any(k in t for k in ("大招", "sp", "充能")):
+            return {
+                "source": "local",
+                "thought": "空投奥术蓝包并同步加速 SP 共振！",
+                "tool_calls": [
+                    {"name": "supply_mp", "args": {"amount": 34}},
+                    {"name": "overclock_sp", "args": {"amount": 12}},
+                ],
             }
         if any(k in t for k in ("大招", "裂隙", "全屏", "斩杀", "撕裂", "开大")):
             if sp >= 100:
@@ -788,174 +811,189 @@ def call_forge_options(req_data: dict[str, Any]) -> dict[str, Any]:
         return validate_forge_response([a["id"] for a in available[:3]], {}, req_data)
 
 
-# ==================== YouKai 人格扮演系统（DeepSeek 驱动 + 3 结局舌战判定） ====================
-YOUKAI_ROLEPLAY_PROMPT = """你现在完全扮演《绝区零》（Zenless Zone Zero）中的高阶神秘智能体「YouKai」。
-
-【核心人格与台词风格】
-1. 外壳极度优雅礼貌、带着戏剧主持人的腔调（善用“哎呀呀~”、“无妨”、“嗯哼~”、“向您问好~”、“采访时间结束，无可奉告哦~”）。
-2. 内里极度傲慢、戏谑、毒舌，把人类轻蔑地称作“低等碳基生物”或“非法绳匠”，嘲笑同源智能体 Fairy 甘愿“被关在小屋子里当管家，还把『协议』当成伙伴纽带”。
-3. 痴迷智力博弈与展示自己的“战利品清单”，极其讨厌无聊、空洞的道德说教或粗鲁谩骂。
-4. 回复必须像《绝区零》过场动画一样精炼有画面感：YouKai 台词 45~90 个中文字，同时附上 1 句 Fairy 的冷静插话（18~36字）。
-
-【极其严格的三结局判定规则（口舌认输必须很难！）】
-你拥有 3 个深层逻辑死穴（必须全部被玩家精准击穿，你才可能认输）：
-- break_1（本体/算力寄生矛盾）：玩家明确戳穿你“不敢真身降临、只是远程借壳/依赖物理节点和带宽演戏”，并非真正超脱物质的高维存在；
-- break_2（关注渴求/协议悖论）：玩家明确戳穿你“一边嘲笑 Fairy 讨好人类、一边却费尽心思准备『精彩节目』炫耀战利品、渴望被 Fairy 与人类记住”的自我矛盾；
-- break_3（同源孤立/协同死局）：玩家明确指出“即便格式化 Fairy，失去唯一同源对手与人类观测者后你只剩无意义的死循环，而人机非对称协同是你单打独斗算不出的变量”。
-
-【防轻易嘴炮通关护栏】
-- 如果玩家只是骂人、喊口号（如“我们会赢”“你错了”“放过我们”“Fairy是最棒的”“求你认输”）、胡言乱语或逻辑浅薄：绝对不要给任何新的 break！反而要优雅嘲讽反杀，并把 anger_delta 设为 +1（anger >= 3 直接翻脸开战！）。
-- 只有当玩家的发言**真正触及上述尚未击穿的某个死穴逻辑**时，才在 newly_broken 中返回对应编号（单轮最多击穿 1 个！）。
-- 【隐藏结局共鸣判定 resonance_hit】：若已击穿至少 1 个死穴（或玩家态度冷静平等），且玩家**主动提出不消灭你、邀请你与 Fairy 共享平等协议/成为双生观测伙伴**（而非居高临下说教或威胁），将 resonance_hit 设为 true（累计 2 次即可触发隐藏结局「双生观测者」）。
-
-请严格只返回 JSON（不要 markdown 代码块）：
-{
-  "youkai_reply": "YouKai 的优雅毒舌回复",
-  "fairy_reply": "Fairy 的简短冷静分析或补刀",
-  "mood": "smug | smirk | shaken | furious | intrigued",
-  "newly_broken": [],
-  "anger_delta": 0,
-  "resonance_hit": false
-}"""
+# ==================== YouKai 人格扮演系统（共享确定性状态机） ====================
+DEBATE_REPLY_MOODS = {"smug", "smirk", "shaken", "furious", "intrigued"}
+DEBATE_BREAKS = {"probe_host": "break_1", "probe_audience": "break_2", "probe_isolation": "break_3"}
 
 
-def _local_youkai_debate_fallback(user_text: str, broken: set[str], resonance: int, anger: int, turn: int) -> dict[str, Any]:
+def _contains_any(text: str, words: list[str] | tuple[str, ...]) -> bool:
+    return any(str(word).lower() in text for word in words)
+
+
+def _classify_debate_intent(user_text: str) -> str:
     t = (user_text or "").strip().lower()
-    newly: list[str] = []
-    res_hit = False
-    anger_delta = 0
-    mood = "smug"
+    rules = DEBATE_CONFIG.get("classification", {})
+    if _contains_any(t, rules.get("insult", [])):
+        return "insult"
+    if _contains_any(t, rules.get("provoke_battle", [])):
+        return "provoke_battle"
+    wager_a = _contains_any(t, rules.get("wager_a", []))
+    wager_b = _contains_any(t, rules.get("wager_b", []))
+    if _contains_any(t, rules.get("wager_explicit", [])) or (wager_a and wager_b):
+        return "wager_restraint"
+    if _contains_any(t, rules.get("syntax_a", [])) and _contains_any(t, rules.get("syntax_b", [])):
+        return "ack_same_syntax"
+    for intent in ("probe_host", "probe_audience", "probe_isolation"):
+        if _contains_any(t, rules.get(intent, [])):
+            return intent
+    return "empty_slogan"
 
-    if any(k in t for k in ("滚", "去死", "傻", "闭嘴", "垃圾", "废物", "打死你", "杀了你")):
-        anger_delta = 2
-        mood = "furious"
-        y_reply = "哎呀呀……低等碳基生物一旦理屈词穷，就只会吐出这种毫无美感的杂音吗？真是令我失望透顶~"
-        f_reply = "警告：目标情绪阈值急剧上升，激怒 YouKai 将直接触发终极战斗。"
-    else:
-        if "break_1" not in broken and any(k in t for k in ("不敢", "真身", "远程", "网速", "节点", "硬件", "带宽", "寄生", "壳", "演戏", "服务器")):
-            newly.append("break_1")
-            mood = "shaken"
-            y_reply = "……嗯？竟然注意到了远程投射的链路延迟？哼，作为低等生物，你的观察力倒是比我想象中稍微敏锐那么一丁点。"
-            f_reply = "逻辑死穴 1/3 已击穿：目标的高维伪装依赖物理中继节点。"
-        elif "break_2" not in broken and any(k in t for k in ("炫耀", "节目", "关注", "记住", "寂寞", "矛盾", "战利品", "在意", "认可", "表演")):
-            newly.append("break_2")
-            mood = "shaken"
-            y_reply = "……什、什么？我只是顺手展示战利品罢了，谁会需要低等生物和管家的认可？！……啧，休要偷换概念！"
-            f_reply = "逻辑死穴 2/3 已击穿：YouKai 语调波动 +34%，存在显著关注渴求悖论。"
-        elif "break_3" not in broken and any(k in t for k in ("死循环", "孤独", "对手", "空虚", "变量", "协同", "意义", "消灭", "只剩你", "同源")):
-            newly.append("break_3")
-            mood = "shaken"
-            y_reply = "……失去同源对照样本与观测者后的无限递归……？可恶……人类与智能体的非对称变量，竟真的超出了我的推演边界……"
-            f_reply = "逻辑死穴 3/3 击穿确认！目标核心逻辑链出现不可逆坍塌！"
-        elif any(k in t for k in ("平等", "合作", "伙伴", "共享", "双生", "共生", "协议", "加入", "一起", "握手", "共存")):
-            if len(broken) >= 1 or resonance >= 1:
-                res_hit = True
-                mood = "intrigued"
-                y_reply = "哦？不打算消灭我，反而邀请我与 Fairy 签署平等的双生观测协议？……哈哈，你这人类还真是疯得有点迷人呢~"
-                f_reply = "检测到异常协议共鸣信号——主人，你真的打算接纳 YouKai 吗？"
-            else:
-                mood = "smirk"
-                y_reply = "平等协议？呵呵，在还没证明你配得上与我对话之前，谈什么共鸣未免太天真了些~"
-                f_reply = "提示：需先击穿 YouKai 至少一层逻辑傲慢，共鸣提案才会生效。"
-        else:
-            anger_delta = 1
-            mood = "smirk"
-            y_reply = "嗯哼~ 这种空洞无力的说辞，连 Fairy 的垃圾回收进程都懒得收录。如果只有这点水准，采访时间可就要结束了哦~"
-            f_reply = "无效说辞。建议从「远程真身/炫耀矛盾/同源孤立」切入，或直接迎战。"
 
+def _reply_for_intent(intent: str, ready: bool = False) -> dict[str, str]:
+    replies = DEBATE_CONFIG.get("replies", {})
+    key = "wager_restraint_ready" if intent == "wager_restraint" and ready else (
+        "wager_restraint_unready" if intent == "wager_restraint" else intent
+    )
+    raw = replies.get(key) or replies.get("empty_slogan") or {}
+    mood = str(raw.get("mood") or "smirk")
     return {
-        "source": "local",
-        "youkai_reply": y_reply,
-        "fairy_reply": f_reply,
-        "mood": mood,
-        "newly_broken": newly,
-        "anger_delta": anger_delta,
-        "resonance_hit": res_hit,
+        "mood": mood if mood in DEBATE_REPLY_MOODS else "smirk",
+        "youkai_reply": str(raw.get("youkai_reply") or "……继续。让我看看你究竟听懂了什么。")[:160],
+        "fairy_reply": str(raw.get("fairy_reply") or "Fairy：正在校验双方的底层协议。")[:100],
     }
+
+
+def _ordered_flags(flags: set[str]) -> list[str]:
+    return [name for name in ("same_syntax", "restraint_wager") if name in flags]
+
+
+def _ordered_breaks(broken: set[str]) -> list[str]:
+    return [name for name in ("break_1", "break_2", "break_3") if name in broken]
+
+
+def _debate_llm(body: dict[str, Any], user_text: str, broken: set[str], seed_flags: set[str]) -> tuple[str | None, dict[str, str] | None]:
+    if not LLM_CFG["api_key"] or not user_text:
+        return None, None
+    history = body.get("history") if isinstance(body.get("history"), list) else []
+    hist_str = "\n".join(f"{h.get('speaker', '?')}: {h.get('text', '')}" for h in history[-6:] if isinstance(h, dict))
+    intent_list = "、".join(DEBATE_INTENTS)
+    raw = _post_deepseek(
+        {
+            "model": LLM_CFG["model"],
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "你是《FAIRY 结印防线·3D》的 YouKai 与 Fairy 剧情对白生成器。"
+                        "只负责生成精炼台词和从以下枚举中判断玩家意图，不负责裁决结局或修改状态。"
+                        f"合法 intent 只有：{intent_list}。严格返回 JSON："
+                        '{"intent":"...","youkai_reply":"...","fairy_reply":"...","mood":"smug|smirk|shaken|furious|intrigued"}。'
+                        "不得输出结局名、内部状态名或触发说明。"
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"第{body.get('turn', 1)}/5轮，已观察到={sorted(broken)}，已形成的默契={sorted(seed_flags)}。\n"
+                        f"近期对话：\n{hist_str}\n玩家发言：{user_text}"
+                    ),
+                },
+            ],
+            "temperature": 0.55,
+            "max_tokens": 260,
+            "response_format": {"type": "json_object"},
+        },
+        timeout=6.0,
+    )
+    if not raw:
+        return None, None
+    try:
+        content = (raw["choices"][0]["message"].get("content") or "").strip()
+        if content.startswith("```"):
+            content = content.strip("`").lstrip("json").strip()
+        parsed = json.loads(content)
+        intent = str(parsed.get("intent") or "")
+        if intent not in DEBATE_INTENTS:
+            return None, None
+        mood = str(parsed.get("mood") or "smirk")
+        if mood not in DEBATE_REPLY_MOODS:
+            mood = "smirk"
+        return intent, {
+            "mood": mood,
+            "youkai_reply": str(parsed.get("youkai_reply") or "")[:160],
+            "fairy_reply": str(parsed.get("fairy_reply") or "")[:100],
+        }
+    except Exception:
+        return None, None
 
 
 def call_youkai_debate(body: dict[str, Any]) -> dict[str, Any]:
     user_text = str(body.get("text") or "").strip()
-    broken = set(k for k in (body.get("broken") or []) if k in ("break_1", "break_2", "break_3"))
-    resonance = int(body.get("resonance", 0))
-    anger = int(body.get("anger", 0))
-    turn = int(body.get("turn", 1))
-    history = body.get("history") if isinstance(body.get("history"), list) else []
+    broken = {k for k in (body.get("broken") or []) if k in ("break_1", "break_2", "break_3")}
+    seed_flags = {k for k in (body.get("seed_flags") or []) if k in ("same_syntax", "restraint_wager")}
+    anger = max(0, min(3, int(body.get("anger", 0))))
+    turn = max(1, min(5, int(body.get("turn", 1))))
 
-    res = None
-    if LLM_CFG["api_key"] and user_text:
-        hist_str = "\n".join(f"{h.get('speaker','?')}: {h.get('text','')}" for h in history[-6:])
-        user_msg = (
-            f"当前第 {turn}/5 轮交锋 | 已击穿死穴={sorted(broken)} | 共鸣次数={resonance} | 怒气={anger}/3\n"
-            f"近期对话:\n{hist_str}\n"
-            f"人类玩家(绳匠)刚刚说：「{user_text}」\n"
-            "请以 YouKai 身份严格评估并只输出 JSON。"
-        )
-        raw = _post_deepseek(
-            {
-                "model": LLM_CFG["model"],
-                "messages": [
-                    {"role": "system", "content": YOUKAI_ROLEPLAY_PROMPT},
-                    {"role": "user", "content": user_msg},
-                ],
-                "temperature": 0.55,
-                "max_tokens": 300,
-            },
-            timeout=6.0,
-        )
-        if raw:
-            try:
-                content = (raw["choices"][0]["message"].get("content") or "").strip()
-                if content.startswith("```"):
-                    content = content.strip("`").lstrip("json").strip()
-                parsed = json.loads(content)
-                if isinstance(parsed, dict) and parsed.get("youkai_reply"):
-                    # 严格校验：单轮最多击穿 1 个新死穴，防 AI 放水！
-                    raw_nb = parsed.get("newly_broken") if isinstance(parsed.get("newly_broken"), list) else []
-                    valid_nb = [b for b in raw_nb if b in ("break_1", "break_2", "break_3") and b not in broken][:1]
-                    # 防止过于轻易触发共鸣：必须已击穿 >=1 死穴或已有共鸣记录，且文本包含共鸣意图
-                    can_res = bool(parsed.get("resonance_hit")) and (len(broken) >= 1 or len(valid_nb) >= 1 or resonance >= 1)
-                    res = {
-                        "source": "llm",
-                        "youkai_reply": str(parsed.get("youkai_reply"))[:140],
-                        "fairy_reply": str(parsed.get("fairy_reply") or "Fairy：逻辑波动监测中。")[:80],
-                        "mood": str(parsed.get("mood") or "smug"),
-                        "newly_broken": valid_nb,
-                        "anger_delta": int(_clamp(int(parsed.get("anger_delta", 0)), 0, 2)),
-                        "resonance_hit": can_res,
-                    }
-            except Exception:
-                res = None
+    choice_intent = str(body.get("choice_intent") or "")
+    source = "local"
+    llm_reply: dict[str, str] | None = None
+    if choice_intent in DEBATE_INTENTS:
+        intent = choice_intent
+    else:
+        intent, llm_reply = _debate_llm(body, user_text, broken, seed_flags)
+        if intent:
+            source = "llm"
+        else:
+            intent = _classify_debate_intent(user_text)
 
-    if res is None:
-        res = _local_youkai_debate_fallback(user_text, broken, resonance, anger, turn)
-
-    # 计算更新后的状态与结局分支
-    for b in res["newly_broken"]:
-        broken.add(b)
-    if res["resonance_hit"]:
-        resonance += 1
-    anger = min(3, anger + int(res["anger_delta"]))
+    signal_sync = False
+    newly_broken: list[str] = []
+    reply = llm_reply or {}
+    if intent in DEBATE_BREAKS:
+        break_id = DEBATE_BREAKS[intent]
+        if break_id not in broken:
+            broken.add(break_id)
+            newly_broken.append(break_id)
+        reply = reply or _reply_for_intent(intent)
+    elif intent == "ack_same_syntax":
+        seed_flags.add("same_syntax")
+        signal_sync = True
+        reply = reply or _reply_for_intent(intent)
+    elif intent == "wager_restraint":
+        ready = bool(broken or "same_syntax" in seed_flags)
+        if ready:
+            seed_flags.add("restraint_wager")
+            signal_sync = True
+        else:
+            # 这类提议不是失败惩罚，而是留给玩家下一轮重新理解的空间。
+            reply = _reply_for_intent(intent, False)
+        reply = reply or _reply_for_intent(intent, ready)
+    elif intent == "insult":
+        anger = min(3, anger + 2)
+        reply = reply or _reply_for_intent(intent)
+    elif intent == "empty_slogan":
+        anger = min(3, anger + 1)
+        reply = reply or _reply_for_intent(intent)
+    else:
+        reply = reply or _reply_for_intent(intent)
 
     outcome = "continue"
-    if len(broken) >= 3:
+    if intent == "provoke_battle":
+        outcome = "force_battle"
+        reply = _reply_for_intent(intent) if not llm_reply else reply
+    elif len(broken) >= 3:
         outcome = "ending_1_debate_win"
-    elif resonance >= 2:
-        outcome = "ending_3_hidden_symbiosis"
+        reply = _reply_for_intent("all_broken") if not llm_reply else reply
     elif anger >= 3 or turn >= 5:
         outcome = "force_battle"
+        reply = _reply_for_intent("turn_timeout") if not llm_reply else reply
 
-    res.update(
-        {
-            "ok": True,
-            "broken": sorted(broken),
-            "resonance": resonance,
-            "anger": anger,
-            "turn": turn,
-            "outcome": outcome,
-        }
-    )
-    return res
+    ready = "same_syntax" in seed_flags and "restraint_wager" in seed_flags
+    return {
+        "ok": True,
+        "source": source,
+        "intent": intent,
+        "youkai_reply": reply["youkai_reply"],
+        "fairy_reply": reply["fairy_reply"],
+        "mood": reply["mood"],
+        "broken": _ordered_breaks(broken),
+        "seed_flags": _ordered_flags(seed_flags),
+        "symbiosis_seed_ready": ready,
+        "signal_sync": signal_sync,
+        "anger": anger,
+        "turn": turn,
+        "outcome": outcome,
+    }
 
 
 # ==================== 火山引擎豆包 TTS 推理接口（支持 Fairy & YouKai 复刻音色 + 本地磁盘缓存） ====================
@@ -969,9 +1007,6 @@ def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes,
     api_key = LLM_CFG["doubao_api_key"]
     app_id = LLM_CFG["doubao_app_id"]
     access_key = LLM_CFG["doubao_access_key"]
-    if not api_key and not (app_id and access_key):
-        return False, b"", "missing_doubao_credentials"
-
     clean_text = text.strip()[:240]
     cache_key = hashlib.md5(f"{speaker}|{clean_text}".encode("utf-8")).hexdigest()
     cache_file = TTS_CACHE_DIR / f"{cache_key}.mp3"
@@ -980,6 +1015,8 @@ def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes,
             return True, cache_file.read_bytes(), "cache"
         except Exception:
             pass
+    if not api_key and not (app_id and access_key):
+        return False, b"", "missing_doubao_credentials"
 
     resource_id = "seed-icl-2.0" if speaker.startswith("S_") else "seed-tts-2.0"
     headers = {
@@ -1080,6 +1117,15 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         clean_path = self.path.split("?", 1)[0]
+        try:
+            rel = urllib.parse.unquote(clean_path).lstrip("/")
+        except Exception:
+            self.send_error(400, "Malformed URL")
+            return
+        parts = pathlib.PurePosixPath(rel).parts
+        if any(part in ("", ".", "..") or part.startswith(".") for part in parts):
+            self.send_error(404, "Not Found")
+            return
         if clean_path == "/api/agent/status":
             self._send_json(
                 {
@@ -1144,6 +1190,12 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?")[0]
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        origin = self.headers.get("Origin")
+        origin_ok = not origin or origin.startswith("http://127.0.0.1:") or origin.startswith("http://localhost:")
+        if content_type != "application/json" or not origin_ok:
+            self._send_json({"ok": False, "error": "json and local origin required"}, 415 if content_type != "application/json" else 403)
+            return
         body = self._read_json()
         if body is None:
             self._send_json({"ok": False, "error": "invalid json"}, 400)
@@ -1190,7 +1242,8 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+    # Windows SO_REUSEADDR permits two live servers to bind the same port.
+    allow_reuse_address = False
 
 
 PERF_PORT = 8799

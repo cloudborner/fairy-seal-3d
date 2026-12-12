@@ -1,8 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "PY=..\SkyDesk-main\AirDesk-main\.venv\Scripts\python.exe"
-if not exist "%PY%" set "PY=python"
+set "PY=python"
 echo ============================================================
 echo   FAIRY SEAL 3D - Performance Monitor
 echo   Start this FIRST, then start/refresh the game (Ctrl+F5).

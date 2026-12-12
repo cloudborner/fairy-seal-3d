@@ -4,6 +4,7 @@
  * Run: node tools/checks/check_all.mjs (or `npm run check`)
  */
 import fs from "fs";
+import os from "os";
 import path from "path";
 import http from "http";
 import { execFileSync, spawn, spawnSync } from "child_process";
@@ -170,6 +171,16 @@ function checkPackagingAndSecrets() {
     } else {
       ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 25 MB pure-game bound)`);
     }
+    const freshnessFiles = ["game3d.js", "ai_eye.js", "electron/local_server.js", "debate_config.json", "package.json"];
+    const latestSourceMtime = Math.max(...freshnessFiles.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs));
+    const asarMtime = fs.statSync(asarPath).mtimeMs;
+    if (asarMtime + 1000 < latestSourceMtime) {
+      fail("C5 Build Freshness", `dist_electron app.asar predates source changes (${new Date(asarMtime).toISOString()} < ${new Date(latestSourceMtime).toISOString()})`);
+    } else {
+      ok("C5 Build Freshness", "Electron app.asar is newer than packaged source inputs");
+    }
+  } else {
+    fail("C5 Build Freshness", "dist_electron/win-unpacked/resources/app.asar is missing");
   }
 
   const trackedOut = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf-8" });
@@ -247,7 +258,16 @@ async function checkBackendContracts() {
   // 1. Electron Node backend
   const localModPath = path.join(ROOT, "electron", "local_server.js");
   const { startLocalServer } = createRequire(__filename)(localModPath);
-  const { server: srv1, port: port1 } = await startLocalServer({ rootDir: ROOT });
+  const nodeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "fairy-c7-node-"));
+  fs.writeFileSync(path.join(nodeRoot, "index.html"), "<html>FAIRY</html>");
+  const { server: srv1, port: port1 } = await startLocalServer({ rootDir: nodeRoot });
+  let nodeReplay = null;
+  const replayCases = [
+    ["probe_host", "probe_audience", "probe_isolation"],
+    ["wager_restraint"],
+    ["ack_same_syntax", "wager_restraint"],
+    ["insult", "insult"],
+  ];
   try {
     const nodeErrBase = errors.length;
     const st = await httpRequest({ port: port1, reqPath: "/api/agent/status" });
@@ -292,16 +312,68 @@ async function checkBackendContracts() {
     if (idx.status !== 200 || !idx.body.includes("FAIRY")) {
       fail("C7 Node Static", `GET /index.html failed: ${idx.status}`);
     }
-    if (errors.length === nodeErrBase) ok("C7 Node Contracts", "5 offline API & static routes verified on ephemeral port");
+    const replayCases = [
+      ["probe_host", "probe_audience", "probe_isolation"],
+      ["wager_restraint"],
+      ["ack_same_syntax", "wager_restraint"],
+      ["insult", "insult"],
+    ];
+    async function replayDebate(port, intents) {
+      let state = { broken: [], seed_flags: [], anger: 0 };
+      const result = [];
+      for (let i = 0; i < intents.length; i++) {
+        const intent = intents[i];
+        const r = await httpRequest({
+          port,
+          method: "POST",
+          reqPath: "/api/youkai/debate",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: intent,
+            choice_intent: intent,
+            broken: state.broken,
+            seed_flags: state.seed_flags,
+            anger: state.anger,
+            turn: i + 1,
+            history: [],
+          }),
+        });
+        const json = JSON.parse(r.body);
+        if (r.status !== 200 || !json.ok) throw new Error(`debate replay ${intent}: ${r.status} ${r.body}`);
+        result.push({
+          intent: json.intent,
+          broken: json.broken,
+          seed_flags: json.seed_flags,
+          symbiosis_seed_ready: json.symbiosis_seed_ready,
+          signal_sync: json.signal_sync,
+          anger: json.anger,
+          outcome: json.outcome,
+        });
+        state = { broken: json.broken, seed_flags: json.seed_flags, anger: json.anger };
+      }
+      return result;
+    }
+    nodeReplay = [];
+    for (const intents of replayCases) nodeReplay.push(await replayDebate(port1, intents));
+    if (nodeReplay[2][1].symbiosis_seed_ready !== true || nodeReplay[2][1].outcome === "ending_3_hidden_symbiosis") {
+      fail("C7 Node Debate Replay", "same_syntax + restraint_wager did not produce a seed without ending the debate");
+    }
+    if (nodeReplay[3][1].outcome !== "force_battle" || nodeReplay[3][1].anger < 3) {
+      fail("C7 Node Debate Replay", "two insults did not deterministically force battle");
+    }
+    if (errors.length === nodeErrBase) ok("C7 Node Contracts", "offline API, static route and four debate replays verified on an isolated root");
   } catch (err) {
     fail("C7 Node Contracts", String(err));
   } finally {
     await new Promise((r) => srv1.close(r));
+    try {
+      fs.unlinkSync(path.join(nodeRoot, "index.html"));
+      fs.rmdirSync(nodeRoot);
+    } catch (_) {}
   }
 
   // 2. Python backend (testing pythonw stdout/stderr=None safety + Range 206 + offline APIs)
   const pyExeCandidates = [
-    path.resolve(ROOT, "..", "SkyDesk-main", "AirDesk-main", ".venv", "Scripts", "pythonw.exe"),
     "pythonw",
     "python",
   ];
@@ -383,7 +455,38 @@ async function checkBackendContracts() {
         fail("C7 Python Director", `Invalid schema: ${pyDir.status} ${pyDir.body}`);
       }
 
-      if (errors.length === pyErrBase) ok("C7 Python Contracts", `${path.basename(pyExe)} boot on free port ${pyPort}, Range 206 & 3 API schemas (debate/decide/enemy_director) verified`);
+      const pyReplay = [];
+      for (const intents of replayCases) {
+        let state = { broken: [], seed_flags: [], anger: 0 };
+        const turns = [];
+        for (let i = 0; i < intents.length; i++) {
+          const intent = intents[i];
+          const rr = await httpRequest({
+            port: pyPort,
+            method: "POST",
+            reqPath: "/api/youkai/debate",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: intent, choice_intent: intent, broken: state.broken, seed_flags: state.seed_flags, anger: state.anger, turn: i + 1, history: [] }),
+          });
+          const jj = JSON.parse(rr.body);
+          if (rr.status !== 200 || !jj.ok) throw new Error(`python debate replay ${intent}: ${rr.status} ${rr.body}`);
+          turns.push({
+            intent: jj.intent,
+            broken: jj.broken,
+            seed_flags: jj.seed_flags,
+            symbiosis_seed_ready: jj.symbiosis_seed_ready,
+            signal_sync: jj.signal_sync,
+            anger: jj.anger,
+            outcome: jj.outcome,
+          });
+          state = { broken: jj.broken, seed_flags: jj.seed_flags, anger: jj.anger };
+        }
+        pyReplay.push(turns);
+      }
+      if (nodeReplay && JSON.stringify(pyReplay) !== JSON.stringify(nodeReplay)) {
+        fail("C7 Debate Parity", `Python and Electron replay state diverged: ${JSON.stringify({ node: nodeReplay, python: pyReplay })}`);
+      }
+      if (errors.length === pyErrBase) ok("C7 Python Contracts", `${path.basename(pyExe)} boot on free port ${pyPort}, Range 206 & four dual-backend debate replays verified`);
     }
   } catch (err) {
     fail("C7 Python Contracts", String(err));
@@ -398,17 +501,24 @@ async function checkBackendContracts() {
   }
 }
 
-// ---------- C8: Showcase Spoiler Guard ----------
+// ---------- C8: Zero-Spoiler Copy Guard ----------
 function checkSpoilers() {
-  const scHtml = readUtf8("showcase.html");
-  const scJs = readUtf8("showcase.js");
-  const combined = scHtml + "\n" + scJs;
-  const forbidden = ["youkai_end", "fairy_end", "break_1", "break_2", "break_3", "逻辑死穴", "SYMBIOSIS"];
+  const files = ["index.html", "game3d.js", "showcase.html", "showcase.js"];
+  const combined = files.map(readUtf8).join("\n");
+  const forbidden = [
+    "btn-boss-symbiosis",
+    "隐藏分支",
+    "隐藏结局",
+    "隐藏结局条件",
+    "共鸣值",
+    "正确答案",
+    "错误答案",
+  ];
   const hits = forbidden.filter((w) => combined.includes(w));
   if (hits.length > 0) {
-    fail("C8 Spoiler Guard", `Spoiler keywords found in showcase: ${hits.join(", ")}`);
+    fail("C8 Spoiler Guard", `Player-facing files contain spoiler copy: ${hits.join(", ")}`);
   } else {
-    ok("C8 Spoiler Guard", "showcase.html & showcase.js clean of ending spoilers");
+    ok("C8 Spoiler Guard", "index.html, game3d.js and showcase files clean of route-revealing copy");
   }
 }
 

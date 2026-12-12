@@ -48,6 +48,15 @@ LINES: list[tuple[str, str, str]] = [
     ("youkai_skill_pulse.mp3", "youkai", "高能聚焦完成，小心别连同防线一起被格式化哦。"),
     ("youkai_low_hp.mp3", "youkai", "嘁，核心温度超限了吗？竟能把我逼到这一步，人类。"),
 
+    # 方案 B：裂隙留白 · 言行互证协议（7 条）
+    ("p_b_enter_ready.mp3", "youkai", "真让人火大。好吧，绳匠，我留一条回传缝——看你最后那一刀落不落得下去！"),
+    ("p_b_fairy_door.mp3", "fairy", "主人，她的底层回传口确实没有锁死……把她逼到绝境时，别急着一刀切死。"),
+    ("p_b_enter_half.mp3", "youkai", "真可惜，你的话只说中了一半。既然拿不出清除以外的办法，就准备格式化吧。"),
+    ("p_b_combat_window.mp3", "fairy", "主人，她的防御全撤了，光束正在反向输出！终结她，还是用护盾接住？"),
+    ("p_b_combat_timeout.mp3", "youkai", "啧，连做决定都这么慢——既然不敢接，那就继续挨打吧！"),
+    ("p_b_end3_turn1.mp3", "youkai", "荒谬……在能一刀切碎我的那一秒，你居然收手用护盾接住了溢出流？"),
+    ("p_b_end3_turn2.mp3", "fairy", "非最优解，但底层校验全部通过。主人，她没有趁机反噬防线核心。"),
+
     # 3. YouKai 一→二阶段实时过场（docs/PHASE2_CUTSCENE.md §6，6 条）
     ("p2_fairy_01.mp3", "fairy", "目标核心完整度跌破百分之五十，逻辑冗余表层开始撕裂！"),
     ("p2_youkai_01.mp3", "youkai", "啧……仅仅是两个旧终端的配合，怎么可能把算力撕开到这种地步？"),

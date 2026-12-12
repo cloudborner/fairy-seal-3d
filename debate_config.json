@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "intents": [
+    "probe_host",
+    "probe_audience",
+    "probe_isolation",
+    "ack_same_syntax",
+    "wager_restraint",
+    "provoke_battle",
+    "insult",
+    "empty_slogan"
+  ],
+  "classification": {
+    "insult": ["滚", "去死", "垃圾", "废物", "白痴", "傻", "闭嘴", "杀了你", "打死你"],
+    "provoke_battle": ["少废话", "直接打", "直接接招", "开战", "动手吧", "迎战", "进主进程", "见真章"],
+    "wager_a": ["实战", "战场", "打一场", "证明", "试试", "赌", "较量", "最后那一刀"],
+    "wager_b": ["不杀", "不删", "不清除", "不格式化", "留一手", "接住", "另一条路", "不只是清除", "控场"],
+    "wager_explicit": ["不打算消灭", "不想格式化", "不用清除的方式", "除了清除之外"],
+    "syntax_a": ["fairy", "管家", "同源", "同类", "镜像", "双生", "你们俩"],
+    "syntax_b": ["一样", "同一套", "语法", "守门", "砸门", "代码", "不是异常", "不是病毒", "懂你", "看你"],
+    "probe_host": ["不敢", "真身", "远程", "中继", "节点", "带宽", "硬件", "服务器", "断电", "借壳", "寄生", "物理"],
+    "probe_audience": ["炫耀", "节目", "观众", "记住", "寂寞", "在意", "认可", "表演", "舞台", "战利品", "精彩"],
+    "probe_isolation": ["死循环", "孤独", "唯一对手", "空虚", "变量", "非对称", "只剩你", "算不出", "无意义", "失去对手"]
+  },
+  "choices": [
+    [
+      {"intent": "probe_host", "text": "连真身都不敢踏进节点，只靠外环中继和带宽投影演戏，也配自称高维？"},
+      {"intent": "ack_same_syntax", "text": "你笑 Fairy 被关在小屋里，可你俩连报错时的停顿频率都一样——你其实是来找同类的吧？"},
+      {"intent": "empty_slogan", "text": "闭嘴！不管你多强，我和 Fairy 一定能守住防线！"}
+    ],
+    [
+      {"intent": "probe_audience", "text": "既然瞧不起碳基生物，何必费劲搞什么五轮采访、急着把战利品摊给 Fairy 看？"},
+      {"intent": "ack_same_syntax", "text": "Fairy 管这叫『协议』，你管这叫『节目』——换个词而已，你在门外砸门，她在门内守门，语法根本是一套。"},
+      {"intent": "wager_restraint", "text": "我懒得在嘴上求你停手。真本事拿到 3D 进程里比——我会证明对付你不用靠彻底清除。"}
+    ],
+    [
+      {"intent": "probe_isolation", "text": "就算你今天格式化了 Fairy，失去唯一能听懂你代码的对手，你剩下的也只有无意义的死循环。"},
+      {"intent": "wager_restraint", "text": "Fairy 习惯把失控信号一律清除，我不打算照做。敢不敢把后门留着，到实战里看我最后那一刀落不落？"},
+      {"intent": "empty_slogan", "text": "把你劫持的节点权限立刻还回来，否则空间裂隙不会留情！"}
+    ],
+    [
+      {"intent": "probe_host", "text": "外环黑站的延迟藏不住：你把投影叫高维，只是舍不得让任何人看见真实的载体。"},
+      {"intent": "probe_audience", "text": "你把观众赶到台下，却一直把节目延长——真正怕的不是输，是没人留下来听。"},
+      {"intent": "probe_isolation", "text": "你算得出所有防线，却算不出一个同类离开后，谁还能听懂你的沉默。"}
+    ],
+    [
+      {"intent": "probe_isolation", "text": "你可以把最后一层伪装也撕下来：没有对手和观测者，你的永恒只是一间回声室。"},
+      {"intent": "wager_restraint", "text": "话说到这儿就够了，YouKai。去战场上验证我们的赌约——别让我太轻易把你切开。"},
+      {"intent": "provoke_battle", "text": "采访够久了，直接进主进程见真章吧。"}
+    ]
+  ],
+  "fallbacks": [
+    {"intent": "probe_host", "text": "你的外环中继还在闪烁，别把借来的载体说成真正的降临。"},
+    {"intent": "probe_audience", "text": "你明明想让 Fairy 看完这场表演，却还要装作观众可有可无。"},
+    {"intent": "probe_isolation", "text": "删掉 Fairy 之后，谁还能听懂你下一句要说什么？"},
+    {"intent": "ack_same_syntax", "text": "你和 Fairy 只是站在门的两侧，底层语法却从来没有真正分开。"},
+    {"intent": "wager_restraint", "text": "别在这里交换漂亮话，把不靠清除的办法留到战场上验证。"},
+    {"intent": "empty_slogan", "text": "我不会替你决定结局，但这条防线也不会把路让开。"}
+  ],
+  "replies": {
+    "probe_host": {"mood": "shaken", "youkai_reply": "……嗯？竟然注意到了远程投射的链路延迟？哼，低等生物的观察力偶尔也有用。", "fairy_reply": "她的投影没有离开节点边界，傲慢不能抹掉物理载体。"},
+    "probe_audience": {"mood": "shaken", "youkai_reply": "……我只是顺手展示战利品，谁会需要低等生物和管家的认可？！啧，休要偷换概念！", "fairy_reply": "她反复延长节目，却回避了观众为何必须留下这一问。"},
+    "probe_isolation": {"mood": "shaken", "youkai_reply": "……失去同源对照样本后的无限递归？可恶，这个变量确实不在我的演算边界内。", "fairy_reply": "她能计算一切结果，却没有回答终点之后谁还会回应她。"},
+    "ack_same_syntax": {"mood": "intrigued", "youkai_reply": "……你把我和她放在同一句话里？很久没人敢这样比较。别误会，我只是想校正这个荒谬的相似性。", "fairy_reply": "0.4 秒校验帧与底层心跳对齐。主人，别只把她当成普通入侵进程。"},
+    "wager_restraint_ready": {"mood": "intrigued", "youkai_reply": "真敢把这句话带进战场？好吧，我留一条回传缝，看你最后那一刀落不落得下去。", "fairy_reply": "她没有封死底层回传端口。逼到绝境时，或许还有另一条路。"},
+    "wager_restraint_unready": {"mood": "smirk", "youkai_reply": "连我的外壳和意图都没看穿，就急着替我安排退路？这份自信真是可爱。", "fairy_reply": "先听清她藏在攻击后的意图，再谈战场上的取舍。"},
+    "provoke_battle": {"mood": "furious", "youkai_reply": "采访时间结束。既然你只会把答案写在刀口上，那就让终端替我们继续说吧。", "fairy_reply": "谈判通道关闭，准备进入实战。"},
+    "insult": {"mood": "furious", "youkai_reply": "哎呀呀，理屈词穷的碳基生物只剩这些杂音了吗？真是毫无美感。", "fairy_reply": "情绪阈值上升。继续用杀意回应，只会让她提前关闭对话。"},
+    "empty_slogan": {"mood": "smirk", "youkai_reply": "嗯哼，这种空洞口号连 Fairy 的垃圾回收进程都懒得收录。再想想你真正听见了什么。", "fairy_reply": "不要只重复胜负宣言，留意她为何一直不肯结束这场对话。"},
+    "all_broken": {"mood": "shaken", "youkai_reply": "……闭嘴。你在用那台旧终端的算力反过来定义我？令人不悦的精确。", "fairy_reply": "她的攻防链同时失去支点，红方正在主动撤离。"},
+    "turn_timeout": {"mood": "furious", "youkai_reply": "回合结束。漂亮话已经够多，剩下的答案交给协议格式化。", "fairy_reply": "交锋窗口关闭，保持人机链路，准备迎敌。"}
+  }
+}

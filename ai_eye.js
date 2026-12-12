@@ -57,9 +57,10 @@ export class DynamicAiEye {
     this.hitFlash = 0;
     this.frozen = false;
     this.dyingT = 0;
+    this.syncPhase = 0;      // 双瞳同频余波（秒）
   }
 
-  setState({ speaking, mood, hitFlash, frozen } = {}) {
+  setState({ speaking, mood, hitFlash, frozen, syncPhase } = {}) {
     if (typeof speaking === "boolean") this.speaking = speaking;
     if (typeof mood === "string") {
       if (mood === "dying" && this.mood !== "dying") this.dyingT = 0;
@@ -67,6 +68,8 @@ export class DynamicAiEye {
     }
     if (typeof hitFlash === "number") this.hitFlash = hitFlash;
     if (typeof frozen === "boolean") this.frozen = frozen;
+    if (typeof syncPhase === "boolean") this.syncPhase = syncPhase ? Math.max(this.syncPhase, 0.6) : 0;
+    else if (typeof syncPhase === "number") this.syncPhase = Math.max(this.syncPhase, syncPhase);
   }
 
   render(now, dt = 0.016) {
@@ -77,9 +80,13 @@ export class DynamicAiEye {
     const cy = h * 0.5;
     const R = Math.min(w, h) * 0.455;
     const p = this.pal;
+    const synced = this.syncPhase > 0;
+    this.syncPhase = Math.max(0, this.syncPhase - dt);
 
     // 1. 平滑过渡说话声波能量、眼睑开合与瞳孔缩放
-    const targetEnergy = this.speaking ? (0.55 + 0.45 * Math.abs(Math.sin(now * 16.0) * Math.cos(now * 9.3))) : 0.08;
+    const targetEnergy = this.speaking
+      ? (0.55 + 0.45 * Math.abs(Math.sin((synced ? now * 0.92 : now) * 16.0) * Math.cos((synced ? now * 0.92 : now) * 9.3)))
+      : 0.08;
     this.speakEnergy += (targetEnergy - this.speakEnergy) * Math.min(1, dt * 14);
 
     let targetLid = 0.0;
@@ -124,7 +131,7 @@ export class DynamicAiEye {
     // 柔和视线游移 + 受惊高频微抖
     const shakeX = this.mood === "shaken" || this.mood === "furious" ? Math.sin(now * 62) * R * 0.035 : 0;
     const shakeY = this.mood === "shaken" ? Math.cos(now * 57) * R * 0.025 : 0;
-    this.gazeX = Math.sin(now * 1.1 + (this.role === "fairy" ? 2.1 : 0)) * R * 0.045 + shakeX;
+    this.gazeX = Math.sin(now * 1.1 + (synced ? 0 : (this.role === "fairy" ? 2.1 : 0))) * R * 0.045 + shakeX;
     this.gazeY = Math.cos(now * 0.85) * R * 0.03 + shakeY;
 
     ctx.clearRect(0, 0, w, h);
@@ -158,7 +165,7 @@ export class DynamicAiEye {
     // 4. 标志性旋转锯齿星芒光环（视频 01:05 ~ 03:45 同源双子星芒齿）
     const spikeCount = this.role === "youkai" ? 10 : 8;
     const rotSpeed = this.role === "youkai" ? 0.42 : -0.38;
-    const baseRot = now * rotSpeed;
+    const baseRot = synced ? now * 0.46 : now * rotSpeed;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(baseRot);
