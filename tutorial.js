@@ -86,6 +86,8 @@ export function createTutorial(ctx) {
     wellRedeployAt: 0,
     highlights: new Set(),
     tutEnemies: [],
+    onComplete: null,
+    onSkip: null,
   };
 
   // ---------- 工具 ----------
@@ -411,11 +413,13 @@ export function createTutorial(ctx) {
   }
 
   // ---------- 生命周期 ----------
-  function start({ replay = false } = {}) {
+  function start({ replay = false, onComplete = null, onSkip = null } = {}) {
     cleanup();
-    resetGame(true, { skipStartVoice: true, quiet: true });
+    resetGame(true, { skipStartVoice: true, quiet: true, stage: 1 });
     T.active = true;
     T.replay = replay;
+    T.onComplete = typeof onComplete === "function" ? onComplete : null;
+    T.onSkip = typeof onSkip === "function" ? onSkip : null;
     T.phase = "intro";
     T.phaseT = 0;
     T.step = 0;
@@ -426,14 +430,14 @@ export function createTutorial(ctx) {
     if (dom.hud) dom.hud.classList.remove("hidden");
     if (dom.next) dom.next.classList.remove("hidden");
     if (dom.toMouse) dom.toMouse.classList.add("hidden");
-    if (dom.pill) dom.pill.textContent = "TUTORIAL";
-    if (dom.title) dom.title.textContent = "体感校准 · 新手教程";
-    if (dom.desc) dom.desc.textContent = "6 个步骤，约 2 分钟。随时可按 Esc 或点右上角「跳过教程」直接开战。";
+    if (dom.pill) dom.pill.textContent = "STAGE 01 · TUTORIAL";
+    if (dom.title) dom.title.textContent = "第一关 · 新手校准";
+    if (dom.desc) dom.desc.textContent = "第 1 关（1 波教学 · 6 步校准）。随时可按 Esc 或点右上角「跳过教程」直接进入第 2 关。";
     if (dom.diagram) dom.diagram.textContent = "✦";
     if (dom.progress) dom.progress.style.width = "0%";
     setHint(null);
     toast("");
-    showBanner("新手教程 · 体感校准", "本局不计分、不会失败 · 可随时跳过", 2.4);
+    showBanner("第 1 关 · 新手校准（1/1 波）", "本关不计分、不会失败 · 可随时跳过进入第 2 关", 2.4);
     say(VOICE.intro);
   }
 
@@ -445,6 +449,8 @@ export function createTutorial(ctx) {
     T.hoverPx = 38;
     T.guide = null;
     T.tutEnemies = [];
+    T.onComplete = null;
+    T.onSkip = null;
     pulse.visible = false;
     T.pulseState = "off";
     clearHighlights();
@@ -460,15 +466,19 @@ export function createTutorial(ctx) {
 
   function skip() {
     if (!T.active) return;
+    const cb = T.onSkip;
     markDone();
     cleanup();
-    resetGame(true); // 跳过教程：照常播放开局语音
+    if (cb) cb();
+    else resetGame(true, { stage: 2 });
   }
 
   function finish() {
+    const cb = T.onComplete;
     markDone();
     cleanup();
-    resetGame(true, { skipStartVoice: true }); // 刚听完教学，不再重复 fairy_battle_start
+    if (cb) cb();
+    else resetGame(true, { skipStartVoice: true, stage: 2 });
   }
 
   function update(now, dt) {
@@ -521,9 +531,9 @@ export function createTutorial(ctx) {
           T.phase = "complete";
           T.phaseT = 0;
           clearEnemies();
-          toast("✔ 全套体感校准完成！");
-          if (dom.title) dom.title.textContent = "校准完成";
-          if (dom.desc) dom.desc.textContent = "即将进入第 1 轮正式攻势。";
+          toast("✔ 第一关校准完成！");
+          if (dom.title) dom.title.textContent = "第一关校准完成";
+          if (dom.desc) dom.desc.textContent = "同步率达标，即将弹出关卡结算并解锁下一关入口。";
           if (dom.diagram) dom.diagram.textContent = "✦";
           say(VOICE.done);
         } else {

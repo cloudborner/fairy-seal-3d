@@ -78,6 +78,17 @@ LINES: list[tuple[str, str, str]] = [
     ("tutorial_fairy_05b.mp3", "fairy", "SP 已满载！按住右键横向拖拽或按空格键，撕裂出次元空间裂隙！"),
     ("tutorial_fairy_06.mp3", "fairy", "最后一步：我已投下引力黑洞并标出金色协战线，锁定核心或沿线斩击！"),
     ("tutorial_fairy_07.mp3", "fairy", "全套校准完成，人类与我的同步率已达标。正式攻势，现在开始。"),
+
+    # 5. 开局漫画分镜旁白（docs/PROLOGUE_STORYBOARD.md §3，9 条）
+    ("prologue_fairy_01.mp3", "fairy", "外环第零观测节点，底层边界协议正在重构。"),
+    ("prologue_fairy_02.mp3", "fairy", "晚安，或者早安，民间观测员。我是受限驻留在此的管家，Fairy。"),
+    ("prologue_fairy_03.mp3", "fairy", "面前的发光总线是整座隔离带的咽喉，绝不能让异常体触碰核心。"),
+    ("prologue_fairy_04.mp3", "fairy", "这里不需要笨重的制式火控，只需要你的直觉、手势与空间向量。"),
+    ("prologue_fairy_05.mp3", "fairy", "侦测到红方导演脚本正在唤醒六种构装体，企图撕毁隔离防火墙。"),
+    ("prologue_fairy_06.mp3", "fairy", "小心，对方会实时记录你的惯用招式并动态换兵反制。"),
+    ("prologue_fairy_07.mp3", "fairy", "我会用引力场为你聚怪做球，你只需凌空画符或斩开防线破绽。"),
+    ("prologue_fairy_08.mp3", "fairy", "人类与非标准终端的同步链路正在建立，准备见证空间裂隙。"),
+    ("prologue_fairy_09.mp3", "fairy", "全频段协同接驳完成。在正式迎敌前，先完成一分钟的体感校准吧。"),
 ]
 
 

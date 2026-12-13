@@ -7,6 +7,7 @@ import { ArcaneAudio } from "./audio.js?v=20261209_v11";
 import { DynamicAiEye } from "./ai_eye.js?v=20261209_v11";
 import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261210_p7";
 import { createTutorial } from "./tutorial.js?v=20261210_p7";
+import { createPrologue } from "./prologue.js?v=20261213_p11";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
 const DEBUG_MODE = new URLSearchParams(window.location.search).get("debug") === "1";
@@ -65,7 +66,8 @@ function refreshSkillCostUI() {
     const card = $(`card-${g}`);
     if (!card) continue;
     const costEl = card.querySelector(".sk-cost");
-    if (costEl) costEl.textContent = `${getEffectiveMp(g)} MP`;
+    const isForged = game.forgedSkills.includes(g);
+    if (costEl) costEl.textContent = `${getEffectiveMp(g)} MP${isForged ? " · 锻" : ""}`;
   }
 }
 
@@ -284,8 +286,14 @@ const ui = {
   bossFill: $("boss-fill"),
   bossShieldRow: $("boss-shield-row"),
   duelBanner: $("duel-banner"),
+  duelStageTitle: $("duel-stage-title"),
+  duelSourceBadge: $("duel-source-badge"),
+  duelRedHabit: $("duel-red-habit"),
   duelRedTxt: $("duel-red-txt"),
+  duelRedTags: $("duel-red-tags"),
+  duelBlueMode: $("duel-blue-mode"),
   duelBlueTxt: $("duel-blue-txt"),
+  duelBluePlan: $("duel-blue-plan"),
   spellBanner: $("spell-banner"),
   spellTitle: $("spell-banner-title"),
   spellSub: $("spell-banner-sub"),
@@ -301,6 +309,8 @@ const ui = {
   btnSettingsClose: $("btn-settings-close"),
   btnSetYoukai: $("btn-set-youkai"),
   btnSetTutorial: $("btn-set-tutorial"),
+  btnSetPrologue: $("btn-set-prologue"),
+  btnSetStages: $("btn-set-stages"),
   chkSetBgm: $("chk-set-bgm"),
   rngBgmVol: $("rng-bgm-vol"),
   bgmVolVal: $("bgm-vol-val"),
@@ -323,6 +333,23 @@ const ui = {
   handCanvas: $("hand-canvas"),
   camLabel: $("cam-label"),
   titleScreen: $("screen-title"),
+  stageGrid: $("stage-grid"),
+  btnStage1: $("btn-stage-1"),
+  btnStage2: $("btn-stage-2"),
+  btnStage3: $("btn-stage-3"),
+  stageClear1: $("stage-clear-1"),
+  stageClear2: $("stage-clear-2"),
+  stageClear3: $("stage-clear-3"),
+  stageClearScreen: $("screen-stage-clear"),
+  stageClearBadge: $("stage-clear-badge"),
+  stageClearTitle: $("stage-clear-title"),
+  stageClearDesc: $("stage-clear-desc"),
+  stageClearStats: $("stage-clear-stats"),
+  stageClearReflectionBody: $("stage-clear-reflection-body"),
+  btnStageNext: $("btn-stage-next"),
+  btnStageReplay: $("btn-stage-replay"),
+  btnStageMenu: $("btn-stage-menu"),
+  btnGoStages: $("btn-go-stages"),
   forgeScreen: $("screen-forge"),
   forgeSubtitle: $("forge-subtitle"),
   forgeGrid: $("forge-grid"),
@@ -336,12 +363,39 @@ const ui = {
   agentBadge: $("agent-mode-badge"),
   agentBrief: $("agent-brief"),
   btnQuickWell: $("btn-quick-well"),
+  btnAgentInspect: $("btn-agent-inspect"),
   btnAgentToggle: $("btn-agent-toggle"),
   btnTriggerYoukai: $("btn-trigger-youkai"),
   agentAuto: $("chk-agent-auto"),
+  agentStrategyBar: $("agent-strategy-bar"),
   agentLog: $("agent-log"),
   agentForm: $("agent-form"),
   agentInput: $("agent-input"),
+  agentActionToast: $("agent-action-toast"),
+  agentInspector: $("agent-inspector"),
+  btnInspClose: $("btn-insp-close"),
+  inspSourceBadge: $("insp-source-badge"),
+  inspCalls: $("insp-calls"),
+  inspTokensIn: $("insp-tokens-in"),
+  inspTokensOut: $("insp-tokens-out"),
+  inspLatency: $("insp-latency"),
+  inspStrategy: $("insp-strategy"),
+  inspMemoryTag: $("insp-memory-tag"),
+  inspSense: $("insp-sense"),
+  inspThought: $("insp-thought"),
+  inspTools: $("insp-tools"),
+  inspFeedback: $("insp-feedback"),
+  inspDuelRed: $("insp-duel-red"),
+  inspDuelBlue: $("insp-duel-blue"),
+  endReflectionBody: $("end-reflection-body"),
+  goReflectionBody: $("go-reflection-body"),
+  inpByokBase: $("inp-byok-base"),
+  inpByokModel: $("inp-byok-model"),
+  inpByokKey: $("inp-byok-key"),
+  btnByokSave: $("btn-byok-save"),
+  btnByokTest: $("btn-byok-test"),
+  btnByokClear: $("btn-byok-clear"),
+  byokStatus: $("byok-status"),
   startVoiceChk: $("chk-start-voice"),
   chkLeftHand: $("chk-left-hand"),
   // 1:1 《绝区零》三者对话界面 & 三结局结算引用
@@ -354,6 +408,7 @@ const ui = {
   canvasYoukaiEye: $("canvas-youkai-eye"),
   canvasFairyEye: $("canvas-fairy-eye"),
   zzzInteract: $("zzz-interact"),
+  zzzTriptych: $("zzz-triptych"),
   zzzChoices: $("zzz-choices"),
   zzzDebateForm: $("zzz-debate-form"),
   zzzDebateInput: $("zzz-debate-input"),
@@ -368,6 +423,7 @@ const ui = {
   endStats: $("end-stats"),
   endQuote: $("end-quote"),
   btnEndReplay: $("btn-end-replay"),
+  btnEndStages: $("btn-end-stages"),
 };
 
 // ==================== Three.js 3D 场景初始化（低机位精致纵深全息战线） ====================
@@ -796,6 +852,9 @@ const audio = new ArcaneAudio();
 
 const game = {
   state: "title", // title | playing | gameover
+  stage: 1,
+  selectedStage: 1,
+  lastDuel: null,
   hp: 100,
   maxHp: 100,
   shield: 0,
@@ -874,9 +933,18 @@ const game = {
   lossStreak: Number(localStorage.getItem("fairy3d_loss_streak") || "0") || 0,
   controlMode: "gesture", // "gesture" (纯手势) | "mouse" (纯鼠标)
 
-  // AI Agent 与可选语音状态
+  // AI Agent 与可选语音状态（含闭环记忆、策略方针、Token 监控与跨局画像）
   agentBusy: false,
   nextAgentTickAt: 0,
+  agentStrategy: localStorage.getItem("fairy3d_agent_strategy") || "balanced",
+  agentMemory: [],
+  agentActionToastUntil: 0,
+  runSpellCounts: { V: 0, Z: 0, W: 0, O: 0 },
+  runAgentCalls: 0,
+  runAgentTools: 0,
+  tokenStats: { calls: 0, prompt: 0, completion: 0, total: 0, lastLatencyMs: 0, lastChannel: "-", lastSource: "local", lastModel: "local-tactical-v2", keySource: "local" },
+  lastTrace: { sense: "待命", thought: "-", tools: "-", feedback: "-" },
+  playerProfile: localStorage.getItem("fairy3d_player_profile") || "",
   voiceEnabled: false,
   voiceRec: null,
   ttsReady: { fairy: false, youkai: false },
@@ -885,6 +953,7 @@ const game = {
   debateSeedFlags: [],
   symbiosisSeedReady: false,
   bossResonanceWindow: null,
+  killedInResonanceWindow: false,
 
   // 光标与手势追踪
   cursor: { x: window.innerWidth * 0.65, y: window.innerHeight * 0.5, prevX: 0, prevY: 0, speed: 0 },
@@ -951,8 +1020,8 @@ function perfMark(name, data = null) {
 
 // ==================== 双 BGM 互斥循环播放器（普通关卡 vs YouKai Boss 战，绝不混播） ====================
 const BGM_TRACKS = {
-  normal: "./assets/music/optimized/bgm_normal.mp3",
-  boss: "./assets/music/optimized/bgm_youkai_boss.mp3",
+  normal: "./assets/music/bgm_normal.mp3",
+  boss: "./assets/music/bgm_youkai_boss.mp3",
 };
 
 class BgmManager {
@@ -1141,7 +1210,7 @@ function stopBattleVoice() {
 }
 
 function playBattleVoice(filename) {
-  if (!audio.enabled || game.state !== "playing" || !filename) return;
+  if (!audio.enabled || (game.state !== "playing" && game.state !== "forging") || !filename) return;
   stopBattleVoice();
   try {
     const a = new Audio(`./assets/youkai/voices/${filename}`);
@@ -1154,7 +1223,75 @@ function playBattleVoice(filename) {
   } catch (_) {}
 }
 
-const MAX_WAVES = 6;
+const CLEARED_STAGES_KEY = "fairy3d_cleared_stages";
+const STAGE_CONFIG = {
+  1: {
+    id: 1,
+    name: "新手校准",
+    waves: 1,
+    isTutorial: true,
+    bossKind: null,
+    shieldSteps: 0,
+    allowedKinds: ["glitch", "insulator", "tank"],
+    waveQuotas: [0, 6],
+    initialRoster: ["glitch", "insulator", "tank"],
+    forgeAfterWaves: [],
+  },
+  2: {
+    id: 2,
+    name: "中枢防线",
+    waves: 3,
+    isTutorial: false,
+    bossKind: "mid_boss",
+    shieldSteps: 2,
+    allowedKinds: ["glitch", "tank", "insulator", "splitter"],
+    waveQuotas: [0, 7, 9, 9],
+    initialRoster: ["glitch", "tank", "glitch", "insulator", "glitch", "tank", "splitter"],
+    forgeAfterWaves: [1, 2],
+  },
+  3: {
+    id: 3,
+    name: "终局裂隙",
+    waves: 4,
+    isTutorial: false,
+    bossKind: "boss",
+    shieldSteps: 3,
+    allowedKinds: ["glitch", "tank", "insulator", "phase", "disruptor", "splitter"],
+    waveQuotas: [0, 10, 12, 13, 6],
+    initialRoster: ["glitch", "tank", "insulator", "phase", "splitter", "disruptor", "glitch", "tank", "insulator", "splitter"],
+    forgeAfterWaves: [1, 2, 3],
+  },
+};
+const YOUKAI_SHIELD_SEQS = [
+  ["V", "W", "Z"],
+  ["V", "Z", "W"],
+  ["W", "V", "Z"],
+  ["W", "Z", "V"],
+  ["Z", "V", "W"],
+  ["Z", "W", "V"],
+];
+function getStageConfig(stageId = game.stage) {
+  return STAGE_CONFIG[stageId] || STAGE_CONFIG[3];
+}
+function loadClearedStages() {
+  try {
+    const raw = localStorage.getItem(CLEARED_STAGES_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((n) => [1, 2, 3].includes(Number(n))).map(Number) : [];
+  } catch (_) {
+    return [];
+  }
+}
+function markStageCleared(stageId) {
+  const s = Number(stageId);
+  if (![1, 2, 3].includes(s)) return;
+  try {
+    const set = new Set(loadClearedStages());
+    set.add(s);
+    localStorage.setItem(CLEARED_STAGES_KEY, JSON.stringify([...set].sort()));
+  } catch (_) {}
+  syncStageSelectUI();
+}
 // 捏指大招防误触（不要求停顿，支持「捏住直接横拉」一气呵成）：
 // - 锁定：捏指持续 PINCH_ARM_SEC 秒，且这段时间内 ≥ PINCH_ARM_RATIO 的帧识别为捏指（过滤普攻/画符时一闪而过的误判）
 //   刚在画符（0.35s 内）或普攻（0.25s 内）时，锁定时长自动延长
@@ -1171,9 +1308,12 @@ const PINCH_FIRE_MOUSE = 0.16;
 const PINCH_RELEASE_MOUSE = 0.10;
 function pinchFireRatio() { return game.controlMode === "mouse" ? PINCH_FIRE_MOUSE : PINCH_FIRE_GESTURE; }
 function pinchReleaseRatio() { return game.controlMode === "mouse" ? PINCH_RELEASE_MOUSE : PINCH_RELEASE_GESTURE; }
-const WAVE_QUOTAS = [0, 8, 9, 9, 10, 11, 6];
 
 function resetGame(startNow = true, opts = {}) {
+  const targetStage = [1, 2, 3].includes(Number(opts.stage)) ? Number(opts.stage) : game.stage || 1;
+  game.stage = targetStage;
+  const stageCfg = getStageConfig(targetStage);
+  if (typeof prologue !== "undefined") prologue.cleanup();
   tutorial.cleanup();
   phase2Cutscene.reset();
   stopAllDialogueAudio();
@@ -1210,6 +1350,8 @@ function resetGame(startNow = true, opts = {}) {
   game.debateSeedFlags = [];
   game.symbiosisSeedReady = false;
   game.bossResonanceWindow = null;
+  game.killedInResonanceWindow = false;
+  if (ui.zzzTriptych) ui.zzzTriptych.classList.remove("synced");
   if (ui.cinematicFade) {
     ui.cinematicFade.style.transition = "none";
     ui.cinematicFade.style.opacity = "0";
@@ -1220,6 +1362,11 @@ function resetGame(startNow = true, opts = {}) {
     ui.cinematicCaption.classList.remove("show");
   }
   if (ui.settingsScreen) ui.settingsScreen.classList.add("hidden");
+  if (ui.stageClearScreen) ui.stageClearScreen.classList.add("hidden");
+  if (ui.endingScreen) ui.endingScreen.classList.add("hidden");
+  if (ui.goScreen) ui.goScreen.classList.add("hidden");
+  if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
+  if (ui.duelBanner) ui.duelBanner.classList.add("hidden");
   camera.position.copy(BASE_CAM_POS);
   camera.lookAt(BASE_CAM_LOOK);
   pylonStripMat.color.setHex(0x38bdf8);
@@ -1248,7 +1395,7 @@ function resetGame(startNow = true, opts = {}) {
   game.maxCombo = 0;
   game.wave = 1;
   game.waveKills = 0;
-  game.waveNeed = WAVE_QUOTAS[1];
+  game.waveNeed = stageCfg.waveQuotas[1] || 7;
   game.waveSpawned = 0;
   game.waveBossSpawned = false;
   const nowSec = performance.now() * 0.001;
@@ -1280,15 +1427,36 @@ function resetGame(startNow = true, opts = {}) {
   game.bossShield = { active: false, decrypted: false, decryptAt: 0, seq: ["V", "W"], step: 0, brokenUntil: 0 };
   game.director = {
     busy: false,
-    roster: ["tank", "insulator", "splitter", "tank", "insulator", "splitter", "glitch", "glitch"],
+    roster: stageCfg.initialRoster.slice(),
     hpMult: 1.0,
     speedMult: 1.0,
     dmgMult: 1.0,
     affix: "none",
     duelUntil: 0,
   };
+  game.lastDuel = null;
   game.telemetry = { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: 100, waveStartAt: nowSec, riftsThisWave: 0 };
   game.fastClearStreak = 0;
+  game.agentMemory = [];
+  game.agentActionToastUntil = 0;
+  game.runSpellCounts = { V: 0, Z: 0, W: 0, O: 0 };
+  game.runAgentCalls = 0;
+  game.runAgentTools = 0;
+  game.tokenStats = {
+    calls: 0,
+    prompt: 0,
+    completion: 0,
+    total: 0,
+    lastLatencyMs: 0,
+    lastChannel: "-",
+    lastSource: game.tokenStats?.lastSource || "local",
+    lastModel: game.tokenStats?.lastModel || "local-tactical-v2",
+    keySource: game.tokenStats?.keySource || "local",
+  };
+  game.lastTrace = { sense: "待命", thought: "-", tools: "-", feedback: "-" };
+  try { game.playerProfile = localStorage.getItem("fairy3d_player_profile") || ""; } catch (_) {}
+  if (ui.agentActionToast) ui.agentActionToast.classList.add("hidden");
+  renderAgentInspector();
   refreshSkillCostUI();
 
   ui.titleScreen.classList.toggle("hidden", startNow);
@@ -1299,7 +1467,44 @@ function resetGame(startNow = true, opts = {}) {
   if (ui.endingScreen) ui.endingScreen.classList.add("hidden");
   game.youkaiTriggered = false;
   game.isFinalBossFight = false;
-  if (!opts.quiet) showBanner(`WAVE 1 · ${getModeBal().label}模式`, "☝单指普攻 · ✌双指画 V/Z/W · 🖐五指护盾 · 第 6 波决战 YouKai", 2.0);
+  if (startNow && game.playerProfile) {
+    appendAgentLog(`🧠 已载入跨局记忆：${game.playerProfile}`, "sys");
+  }
+  if (startNow && !stageCfg.isTutorial && !opts.quiet) {
+    const openerPlan = targetStage === 2
+      ? {
+          source: "local",
+          next_wave: 1,
+          affix_label: "⚔ 第 2 关 · 先锋试探",
+          detected_habit: "第 2 关防线展开（3 波）",
+          roster_summary: ["故障蜂 ×3", "重甲蟹 ×2", "绝缘甲虫 ×1", "裂变晶核 ×1"],
+          threat_delta: "标准中枢强度 · 第 3 波领主",
+          red_brief: "OVERLORD 已接管中枢外环，派出 4 类构装体测试防线！",
+          blue_counter: "Fairy：建议优先清理裂变晶核与绝缘甲虫，攒好 MP 迎战第 3 波领主。",
+          fairy_plan: "中路聚怪 + 留意 W1/W2 战后技能锻造窗口",
+        }
+      : {
+          source: "local",
+          next_wave: 1,
+          affix_label: "⚔ 第 3 关 · 全阵高压混编",
+          detected_habit: "全 6 类构装体高压协议激活",
+          roster_summary: ["故障蜂 ×2", "重甲蟹 ×2", "绝缘甲虫 ×2", "相位幽灵 ×2", "SP干扰塔 ×1", "裂变晶核 ×1"],
+          threat_delta: "高压混编 · 第 4 波终局对峙",
+          red_brief: "全 6 类红方编队同步投入裂隙！相位幽灵与 SP 干扰塔已上线！",
+          blue_counter: "Fairy：干扰塔优先点杀，相位幽灵交给我红框锁定瘫痪！",
+          fairy_plan: "全兵种协同应对 · 连续速通将触发红方强化博弈",
+        };
+    showDuelBanner(openerPlan, 4.6);
+  }
+  if (!opts.quiet) {
+    showBanner(
+      `第 ${stageCfg.id} 关 · ${stageCfg.name} · W1/${stageCfg.waves}`,
+      stageCfg.id === 2
+        ? `第 3 波迎战机械领主（2 步破盾） · ${getModeBal().label}模式`
+        : `全 6 类构装体 · 第 4 波终局对峙（3 步破盾） · ${getModeBal().label}模式`,
+      2.2
+    );
+  }
 }
 
 function showBanner(title, sub, dur = 2.1) {
@@ -1701,9 +1906,14 @@ function addEnemyGroundAnchor(grp, hoverY, ringColor, ringRadius) {
   return ring;
 }
 
+const DISRUPTOR_GYRO_GEO_A = new THREE.TorusGeometry(1.58, 0.042, 8, 36);
+const DISRUPTOR_GYRO_GEO_B = new THREE.TorusGeometry(1.26, 0.036, 8, 32);
+const DISRUPTOR_GYRO_MAT_A = new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.78 });
+const DISRUPTOR_GYRO_MAT_B = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.72 });
+
 function spawnEnemy(kind, customPos = null) {
   const isBossKind = kind === "boss" || kind === "mid_boss";
-  const hoverY = isBossKind ? 4.4 : (kind === "tank" ? 1.9 : (kind === "mini_glitch" ? 1.15 : 1.55));
+  const hoverY = isBossKind ? 4.4 : (kind === "tank" ? 1.52 : (kind === "mini_glitch" ? 1.15 : 1.55));
   let pos;
   if (customPos) {
     pos = customPos.clone();
@@ -1724,7 +1934,30 @@ function spawnEnemy(kind, customPos = null) {
   let uniforms = null;
   let hp, radius, speed, scoreVal, spGain, dmg;
   let ringColor = 0x38bdf8;
-  let extra = { armorBroken: false, nextBlinkAt: performance.now() * 0.001 + 3.8, shieldRing: null, isMini: false, hoverY, visualRoot, swaySeed: Math.random() * 6.28 };
+  const spawnNow = performance.now() * 0.001;
+  let extra = {
+    armorBroken: false,
+    nextBlinkAt: spawnNow + 3.8,
+    shieldRing: null,
+    isMini: false,
+    hoverY,
+    visualRoot,
+    spriteMesh: null,
+    swaySeed: Math.random() * 6.28,
+    spawnAt: spawnNow,
+    animTime: Math.random() * 6.28,
+    hitRecoil: 0,
+    hitTiltSign: 1,
+    lastPulseAt: spawnNow,
+    lastStepIdx: -1,
+    nextGlitchAt: spawnNow + 1.1 + Math.random() * 1.4,
+    glitchUntil: 0,
+    glitchOffX: 0,
+    lastDashAt: spawnNow,
+    lastSparkAt: spawnNow,
+    gyroA: null,
+    gyroB: null,
+  };
 
   const hm = game.director.hpMult || 1.0;
   const sm = (game.director.speedMult || 1.0) * 1.32;
@@ -1746,6 +1979,7 @@ function spawnEnemy(kind, customPos = null) {
     );
     sp.position.z = 0.25;
     visualRoot.add(sp);
+    extra.spriteMesh = sp;
 
     const yOuterGear = new THREE.Mesh(
       new THREE.TorusGeometry(2.75, 0.08, 12, 64),
@@ -1775,8 +2009,8 @@ function spawnEnemy(kind, customPos = null) {
     const pick = pairs[Math.floor(Math.random() * pairs.length)];
     const nowSec = performance.now() * 0.001;
     game.bossShield = { active: true, decrypted: false, decryptAt: nowSec + 1.6, seq: pick, step: 0, brokenUntil: 0 };
-    showBanner("⚠ 第 3 轮首领 · OVERLORD 领主降临", "击碎加密护盾并击败初始领主，挺进下半场！", 2.6);
-    appendAgentLog(`🔐 第 3 轮初始领主展开加密护盾！Fairy 正在紧急破译…`, "tool");
+    showBanner("⚠ 第 2 关首领 · OVERLORD 领主降临", "击碎 2 步加密护盾并击败机械领主！", 2.6);
+    appendAgentLog("🔐 第 2 关机械领主展开 2 步加密护盾！Fairy 正在紧急破译…", "tool");
     playBattleVoice("fairy_wave3_midboss.mp3");
   } else if (kind === "boss") {
     hp = Math.round((860 + game.wave * 75) * hm);
@@ -1794,6 +2028,7 @@ function spawnEnemy(kind, customPos = null) {
     disc.position.z = 0.28;
     visualRoot.add(disc);
     extra.discMesh = disc;
+    extra.spriteMesh = disc;
 
     const yOuterGear = new THREE.Mesh(
       new THREE.TorusGeometry(2.85, 0.085, 12, 64),
@@ -1834,9 +2069,9 @@ function spawnEnemy(kind, customPos = null) {
     extra.shieldRing = shieldRing;
     extra.halfHpShieldTriggered = false;
 
-    game.bossShield = { active: false, decrypted: false, decryptAt: 0, seq: ["V", "W"], step: 0, brokenUntil: 0 };
+    game.bossShield = { active: false, decrypted: false, decryptAt: 0, seq: ["V", "W", "Z"], step: 0, brokenUntil: 0 };
     perfMark("boss_spawn", { kind: "youkai", hp });
-    appendAgentLog("⚔ YouKai 正式迎战！半血（50%）时将展开 90% 加密免伤盾。", "tool");
+    appendAgentLog("⚔ YouKai 正式迎战！半血（50%）时将展开 3 步 90% 加密免伤盾。", "tool");
   } else if (kind === "tank") {
     hp = Math.round((74 + game.wave * 10) * hm);
     radius = 1.45;
@@ -1851,6 +2086,7 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
     visualRoot.add(sp);
+    extra.spriteMesh = sp;
   } else if (kind === "insulator") {
     hp = Math.round((56 + game.wave * 8) * hm);
     radius = 1.3;
@@ -1869,8 +2105,10 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.MeshBasicMaterial({ color: 0x818cf8 })
     );
     shell.position.z = 0.14;
+    shell.rotation.x = 0.52;
     visualRoot.add(sp, shell);
     extra.shieldRing = shell;
+    extra.spriteMesh = sp;
   } else if (kind === "phase") {
     hp = Math.round((34 + game.wave * 5) * hm);
     radius = 1.18;
@@ -1885,6 +2123,7 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
     visualRoot.add(sp);
+    extra.spriteMesh = sp;
   } else if (kind === "disruptor") {
     hp = 18;
     radius = 1.18;
@@ -1898,7 +2137,14 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.PlaneGeometry(3.05, 3.05),
       new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
-    visualRoot.add(sp);
+    const gyroA = new THREE.Mesh(DISRUPTOR_GYRO_GEO_A, DISRUPTOR_GYRO_MAT_A);
+    gyroA.rotation.x = 1.05;
+    const gyroB = new THREE.Mesh(DISRUPTOR_GYRO_GEO_B, DISRUPTOR_GYRO_MAT_B);
+    gyroB.rotation.set(-1.05, 0.6, 0);
+    visualRoot.add(sp, gyroA, gyroB);
+    extra.gyroA = gyroA;
+    extra.gyroB = gyroB;
+    extra.spriteMesh = sp;
   } else if (kind === "splitter") {
     hp = Math.round((46 + game.wave * 6) * hm);
     radius = 1.25;
@@ -1913,6 +2159,7 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
     visualRoot.add(sp);
+    extra.spriteMesh = sp;
   } else if (kind === "mini_glitch") {
     hp = 10;
     radius = 0.78;
@@ -1928,6 +2175,7 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
     visualRoot.add(sp);
+    extra.spriteMesh = sp;
   } else {
     hp = Math.round((22 + game.wave * 3) * hm);
     radius = 1.0;
@@ -1942,10 +2190,15 @@ function spawnEnemy(kind, customPos = null) {
       new THREE.ShaderMaterial({ vertexShader: DARK_SPRITE_VERT, fragmentShader: DARK_SPRITE_FRAG, uniforms, transparent: true, depthWrite: false })
     );
     visualRoot.add(sp);
+    extra.spriteMesh = sp;
   }
 
   extra.groundRing = addEnemyGroundAnchor(grp, hoverY, ringColor, (kind === "boss" || kind === "mid_boss") ? 3.2 : radius * 1.05);
+  visualRoot.scale.setScalar(0.05);
   visualRoot.lookAt(camera.position);
+  if (!isBossKind) {
+    spawnShockRing3D(pos, ringColor, radius * 2.1, 0.35);
+  }
   enemiesGroup.add(grp);
   game.enemies.push({
     kind, mesh: grp, uniforms, hp, maxHp: hp, radius, speed,
@@ -2127,18 +2380,19 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
     enterBossResonanceWindow(e, nowSec);
   }
   e.hitFlash = 1.0;
+  e.hitRecoil = 1.0;
+  e.hitTiltSign = Math.random() < 0.5 ? -1 : 1;
 
   // YouKai 打到 <= 50% 血量时首次展开 90% 加密免伤护盾
   if (e.kind === "boss" && e.hp > 0 && e.hp <= e.maxHp * 0.5 && !e.halfHpShieldTriggered) {
     e.halfHpShieldTriggered = true;
     // 一→二阶段：进入引擎内实时渲染过场（结束/跳过时由过场模块展开 90% 加密护盾并恢复战斗）
     if (game.state === "playing" && phase2Cutscene.start(e)) return false;
-    const pairs = [["V", "W"], ["V", "Z"], ["W", "Z"], ["Z", "V"]];
-    const pick = pairs[Math.floor(Math.random() * pairs.length)];
+    const pick = YOUKAI_SHIELD_SEQS[Math.floor(Math.random() * YOUKAI_SHIELD_SEQS.length)];
     game.bossShield = { active: true, decrypted: false, decryptAt: nowSec + 1.6, seq: pick, step: 0, brokenUntil: 0 };
     spawnShockRing3D(e.mesh.position, 0xfde047, 9.2, 0.55);
-    showBanner("🔐 YOUKAI 半血展开 90% 免伤盾！", "等待 Fairy 破译符文序列，按顺序画符击碎护盾！", 2.8);
-    appendAgentLog("🔐 YouKai 生命降至 50%，强制展开【90% 加密绝对盾】！Fairy 正在破译…", "tool");
+    showBanner("🔐 YOUKAI 半血展开 90% 免伤盾！", "等待 Fairy 破译 3 步符文序列，按顺序画符击碎护盾！", 2.8);
+    appendAgentLog("🔐 YouKai 生命降至 50%，强制展开【90% 加密绝对盾】！Fairy 正在破译 3 步序列…", "tool");
   }
 
   // 若 YouKai 正在引导「算力虹吸黑洞」，玩家用技能/QTE/裂隙（1 次）或普攻（2 次）命中即可强势打断！
@@ -2212,7 +2466,7 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
       game.bossShield.active = false;
       spawnShockRing3D(e.mesh.position, 0xfacc15, 11, 0.65);
       game.shake = Math.max(game.shake, 1.0);
-      showBanner("💥 OVERLORD 机械领主已击破！", `第 3 轮首领讨伐成功 (+${pts} 分)`, 2.4);
+      showBanner("💥 OVERLORD 机械领主已击破！", `第 2 关首领讨伐成功 (+${pts} 分)`, 2.4);
     } else if (e.kind === "boss") {
       game.bossShield.active = false;
       game.lockedSkills = {};
@@ -2222,6 +2476,10 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
           spawnShockRing3D(e.mesh.position, 0xff2a6d, 11, 0.65);
       game.shake = Math.max(game.shake, 1.15);
       if (game.isFinalBossFight) {
+        if (game.bossResonanceWindow?.active) {
+          game.killedInResonanceWindow = true;
+          game.bossResonanceWindow = { ...game.bossResonanceWindow, active: false, resolved: true };
+        }
         // 终极 Boss 战败演出：不立刻切走，保留 YouKai 在战场停止移动并坠地、红光暗淡、地面冒火星，再黑屏渐变进结局对话！
         e.hp = 0;
         e.hitFlash = 0;
@@ -2283,6 +2541,7 @@ function castGlyphSpell(glyph, strokePts = []) {
   game.lastCastAt = now;
   game.spellsCast += 1;
   game.telemetry.spellCounts[glyph] = (game.telemetry.spellCounts[glyph] || 0) + 1;
+  game.runSpellCounts[glyph] = (game.runSpellCounts[glyph] || 0) + 1;
   if (game.tutorial) tutorial.onEvent("cast", glyph);
   perfMark("spell", { glyph });
 
@@ -2307,7 +2566,9 @@ function castGlyphSpell(glyph, strokePts = []) {
         appendAgentLog("💥 蓝方破译 + 人类结印配合完美！Boss 加密盾已碎裂并清除技能封锁！", "tool");
         playBattleVoice("fairy_boss_shield_broken.mp3");
       } else {
-        addFloatText(window.innerWidth / 2, 128, `破盾节点 1/2 已击穿！请画 [${game.bossShield.seq[1]}]`, "#6ee7b7", 18);
+        const totalSteps = game.bossShield.seq.length;
+        const nextGlyph = game.bossShield.seq[game.bossShield.step];
+        addFloatText(window.innerWidth / 2, 128, `破盾节点 ${game.bossShield.step}/${totalSteps} 已击穿！请画 [${nextGlyph}]`, "#6ee7b7", 18);
       }
     }
   }
@@ -2966,7 +3227,7 @@ async function startWebcamHands() {
     });
     mpHands.setOptions({
       maxNumHands: 1,
-      modelComplexity: 0,
+      modelComplexity: 1,
       minDetectionConfidence: 0.65,
       minTrackingConfidence: 0.55,
     });
@@ -3444,6 +3705,10 @@ window.addEventListener("keydown", (e) => {
       closeSettingsModal();
       return;
     }
+    if (prologue.isActive()) {
+      prologue.skip();
+      return;
+    }
     if (phase2Cutscene.isActive()) {
       phase2Cutscene.skip();
       return;
@@ -3457,17 +3722,20 @@ window.addEventListener("keydown", (e) => {
       return;
     }
   }
+  if (prologue.isActive() && (e.key === " " || e.key === "Enter")) {
+    e.preventDefault();
+    prologue.advance();
+    return;
+  }
   if (game.state === "dialogue" && (e.key === " " || e.key === "Enter")) {
     e.preventDefault();
     ui.zzzTextbox.click();
     return;
   }
   if (e.key === "r" || e.key === "R") {
-    if (game.state === "title") return;
+    if (game.state === "title" || game.state === "prologue" || prologue.isActive()) return;
     e.preventDefault();
-    const mode = game.controlMode;
-    resetGame(false, { quiet: true });
-    beginRunFromTitle(mode);
+    startStage(game.stage, { mode: game.controlMode, skipPrologue: true });
   } else if (game.state === "playing") {
     if (e.key === "1") castGlyphSpell("V");
     else if (e.key === "2") castGlyphSpell("Z");
@@ -3478,11 +3746,15 @@ window.addEventListener("keydown", (e) => {
       showBanner("⚡ SP 已满 100%！", "调试模式：捏指平移或按空格 / 右键拖拽撕裂空间！", 2.0);
     } else if (DEBUG_MODE && (e.key === "b" || e.key === "B") && !game.tutorial) {
       spawnEnemy("boss");
-      showBanner("⚠ BOSS 降临 · 加密绝对护盾", "调试模式：等待蓝方 Fairy 破译 2 步画符密码破盾！", 2.2);
+      showBanner("⚠ BOSS 降临 · 加密绝对护盾", "调试模式：等待蓝方 Fairy 破译 3 步画符密码破盾！", 2.2);
     } else if (DEBUG_MODE && (e.key === "g" || e.key === "G")) {
       executeAgentTool({ name: "deploy_gravity_well", args: { duration: 5.8 } });
+    } else if (DEBUG_MODE && (e.key === "u" || e.key === "U") && !game.tutorial) {
+      openForgeModal(null);
     } else if (DEBUG_MODE && (e.key === "y" || e.key === "Y") && !game.tutorial) {
       startYoukaiCutscene();
+    } else if (e.key === "i" || e.key === "I") {
+      toggleAgentInspector();
     } else if (e.key === " ") {
       e.preventDefault();
       triggerSpatialRiftUltimate({ x: 0.14, y: 0.62 }, { x: 0.86, y: 0.36 });
@@ -3490,24 +3762,128 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// UI 按钮事件（开局纯手势 / 纯鼠标选择 + 局内切换 + 可折叠 AI 抽屉）
-// 开局流程：漫画开场（仅首次，待接入）→ 新手教程（未完成过才进入，可跳过）→ resetGame(true) 正式开始
-// R 键 / btn-restart / 结局重玩都直接 resetGame(true)，不经过这里
+// ==================== 三关选关与开局流程（第 1 关教程 · 第 2 关中枢领主 · 第 3 关 YouKai 终局） ====================
+function syncStageSelectUI() {
+  const cleared = new Set(loadClearedStages());
+  for (const id of [1, 2, 3]) {
+    const btn = ui[`btnStage${id}`];
+    if (btn) btn.classList.toggle("active", game.selectedStage === id);
+    const badge = ui[`stageClear${id}`];
+    if (badge) badge.classList.toggle("hidden", !cleared.has(id));
+  }
+}
+
+function selectStage(stageId) {
+  const id = [1, 2, 3].includes(Number(stageId)) ? Number(stageId) : 1;
+  game.selectedStage = id;
+  syncStageSelectUI();
+}
+
+function openStageSelect(preferredStage = null) {
+  if ([1, 2, 3].includes(Number(preferredStage))) {
+    game.selectedStage = Number(preferredStage);
+  }
+  resetGame(false, { quiet: true, stage: game.selectedStage });
+  syncStageSelectUI();
+  if (ui.titleScreen) ui.titleScreen.classList.remove("hidden");
+}
+
 function runPrologueComic(onDone) {
-  // docs/PROLOGUE_STORYBOARD.md 的漫画分镜出图完成后在此接入；当前直接进入下一环节
-  onDone();
+  if (prologue.isDone()) {
+    onDone();
+    return;
+  }
+  ui.titleScreen.classList.add("hidden");
+  prologue.start({ replay: false, onDone });
 }
-function beginRunFromTitle(mode) {
+
+function handleStageClear(stageId) {
+  const s = Number(stageId) || game.stage || 1;
+  const stageCfg = getStageConfig(s);
+  markStageCleared(s);
+  bgm.fadeOutStop(900);
+  stopBattleVoice();
+  game.state = "gameover";
+  if (ui.stageClearScreen) {
+    setText(ui.stageClearBadge, `STAGE 0${s} CLEAR`);
+    setText(ui.stageClearTitle, s === 1 ? "第 1 关 · 体感校准完成" : "第 2 关 · 中枢防线肃清");
+    setText(
+      ui.stageClearDesc,
+      s === 1
+        ? "你已掌握普攻、V/Z/W 符文、五指护盾、空间裂隙与协同 QTE。第 2 关将迎来红蓝双 AI 实时博弈与机械领主！"
+        : "你与 Fairy 联手击碎了机械领主的 2 步加密护盾！下一关将直面全 6 类构装体与 YouKai 的终局裂隙。"
+    );
+    if (ui.stageClearStats) {
+      ui.stageClearStats.innerHTML =
+        `关卡：<b>第 ${s} 关 · ${stageCfg.name}（${stageCfg.waves}/${stageCfg.waves} 波）</b> · 模式：<b>${getModeBal().label}</b><br/>` +
+        `总分：<b>${game.score}</b> · 总击杀：<b>${game.totalKills}</b> · 剩余 HP：<b>${Math.ceil(game.hp)}</b>`;
+    }
+    if (ui.btnStageNext) {
+      ui.btnStageNext.textContent = s === 1 ? "进入第 2 关：中枢防线 ▸" : "进入第 3 关：终局裂隙 ▸";
+      ui.btnStageNext.dataset.nextStage = String(Math.min(3, s + 1));
+    }
+    ui.stageClearScreen.classList.remove("hidden");
+    requestPostRunReflection(`stage_${s}_clear`, ui.stageClearReflectionBody);
+  } else {
+    startStage(Math.min(3, s + 1), { skipPrologue: true });
+  }
+}
+
+function startStage(stageId, opts = {}) {
+  const s = [1, 2, 3].includes(Number(stageId)) ? Number(stageId) : 1;
+  game.selectedStage = s;
+  game.stage = s;
+  syncStageSelectUI();
+  const mode = opts.mode || game.controlMode || "mouse";
   setControlMode(mode, false);
-  runPrologueComic(() => {
-    if (tutorial.isDone()) resetGame(true);
-    else tutorial.start({ replay: false });
-  });
   if (ui.startVoiceChk && ui.startVoiceChk.checked && !game.voiceEnabled) toggleVoiceControl(true);
+
+  const launch = () => {
+    if (s === 1) {
+      tutorial.start({
+        replay: Boolean(opts.replay),
+        onComplete: () => handleStageClear(1),
+        onSkip: () => startStage(2, { mode, skipPrologue: true }),
+      });
+    } else {
+      resetGame(true, { stage: s, skipStartVoice: Boolean(opts.skipStartVoice) });
+    }
+  };
+
+  if (opts.skipPrologue || prologue.isDone()) {
+    launch();
+  } else {
+    runPrologueComic(launch);
+  }
 }
-$("btn-start-gesture").addEventListener("click", () => beginRunFromTitle("gesture"));
-$("btn-start-mouse").addEventListener("click", () => beginRunFromTitle("mouse"));
-$("btn-restart").addEventListener("click", () => resetGame(true));
+
+// 默认选中第一个未通关的关卡（首次未完成教学默认第 1 关）
+(() => {
+  const cleared = new Set(loadClearedStages());
+  if (!tutorial.isDone() || !cleared.has(1)) selectStage(1);
+  else if (!cleared.has(2)) selectStage(2);
+  else selectStage(3);
+})();
+
+for (const sid of [1, 2, 3]) {
+  const btn = ui[`btnStage${sid}`];
+  if (btn) btn.addEventListener("click", () => selectStage(sid));
+}
+$("btn-start-gesture").addEventListener("click", () => startStage(game.selectedStage, { mode: "gesture" }));
+$("btn-start-mouse").addEventListener("click", () => startStage(game.selectedStage, { mode: "mouse" }));
+$("btn-restart").addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true }));
+if (ui.btnGoStages) ui.btnGoStages.addEventListener("click", () => openStageSelect(game.stage));
+if (ui.btnEndStages) ui.btnEndStages.addEventListener("click", () => openStageSelect(3));
+if (ui.btnStageNext) {
+  ui.btnStageNext.addEventListener("click", () => {
+    const nextId = Number(ui.btnStageNext.dataset.nextStage || Math.min(3, game.stage + 1));
+    startStage(nextId, { mode: game.controlMode, skipPrologue: true });
+  });
+}
+if (ui.btnStageReplay) {
+  ui.btnStageReplay.addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true, replay: true }));
+}
+if (ui.btnStageMenu) ui.btnStageMenu.addEventListener("click", () => openStageSelect(game.stage));
 ui.btnMode.addEventListener("click", () => setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true));
 function syncAudioAndSettingsUI() {
   if (ui.btnBgm) {
@@ -3603,6 +3979,8 @@ function shiftBattleTimers(shift) {
     bump(e, "frozenUntil");
     bump(e, "markedUntil");
     bump(e, "nextBlinkAt");
+    bump(e, "spawnAt");
+    bump(e, "lastPulseAt");
   }
   for (const t of game.trail) t.t += shift;
 }
@@ -3628,6 +4006,7 @@ function thawMedia() {
 function openSettingsModal() {
   if (!ui.settingsScreen) return;
   syncAudioAndSettingsUI();
+  syncByokInputs();
   if (game.state === "playing") {
     game.pausedPrevState = "playing";
     game.state = "paused";
@@ -3684,15 +4063,31 @@ if (ui.settingsScreen) {
     if (e.target === ui.settingsScreen) closeSettingsModal();
   });
 }
+if (ui.btnSetPrologue) {
+  ui.btnSetPrologue.addEventListener("click", () => {
+    closeSettingsModal();
+    resetGame(false, { quiet: true });
+    ui.titleScreen.classList.add("hidden");
+    prologue.start({ replay: true, onDone: () => resetGame(true) });
+  });
+}
+if (ui.btnSetStages) {
+  ui.btnSetStages.addEventListener("click", () => {
+    closeSettingsModal();
+    openStageSelect(game.stage);
+  });
+}
 if (ui.btnSetTutorial) {
   ui.btnSetTutorial.addEventListener("click", () => {
     closeSettingsModal();
-    tutorial.start({ replay: true });
+    startStage(1, { mode: game.controlMode, skipPrologue: true, replay: true });
   });
 }
 if (ui.btnSetYoukai) {
   ui.btnSetYoukai.addEventListener("click", () => {
     closeSettingsModal();
+    game.stage = 3;
+    game.wave = STAGE_CONFIG[3].waves;
     startYoukaiCutscene();
   });
 }
@@ -3726,10 +4121,14 @@ ui.btnAgentToggle.addEventListener("click", () => {
   ui.btnAgentToggle.textContent = collapsed ? "展开 ▴" : "收起 ▾";
 });
 if (ui.btnTriggerYoukai) {
-  ui.btnTriggerYoukai.addEventListener("click", () => startYoukaiCutscene());
+  ui.btnTriggerYoukai.addEventListener("click", () => {
+    game.stage = 3;
+    game.wave = STAGE_CONFIG[3].waves;
+    startYoukaiCutscene();
+  });
 }
 if (ui.btnEndReplay) {
-  ui.btnEndReplay.addEventListener("click", () => resetGame(true));
+  ui.btnEndReplay.addEventListener("click", () => startStage(3, { mode: game.controlMode, skipPrologue: true }));
 }
 for (const glyph of ["V", "Z", "W", "O"]) {
   $(`card-${glyph}`).addEventListener("click", () => castGlyphSpell(glyph));
@@ -3742,7 +4141,137 @@ ui.cardUlt.addEventListener("click", () => {
   }
 });
 
-// ==================== 真实 AI Agent 副官客户端（无语音自主协同 + 可选语音控制） ====================
+// ==================== 真实 AI Agent 副官客户端（闭环反馈 + 策略委派 + 透视面板 + BYOK） ====================
+const BYOK_STORAGE_KEY = "fairy3d_byok_cfg";
+const PLAYER_PROFILE_KEY = "fairy3d_player_profile";
+const STRATEGY_LABELS = {
+  balanced: "自由协同",
+  defend: "保核求生",
+  overdrive: "攒大做球",
+  snipe: "专杀特化",
+};
+
+function loadByokConfig() {
+  try {
+    const raw = localStorage.getItem(BYOK_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      baseUrl: String(parsed.baseUrl || "").trim(),
+      model: String(parsed.model || "").trim(),
+      apiKey: String(parsed.apiKey || "").trim(),
+    };
+  } catch (_) {
+    return { baseUrl: "", model: "", apiKey: "" };
+  }
+}
+
+function saveByokConfig(cfg) {
+  try {
+    localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify({
+      baseUrl: String(cfg.baseUrl || "").trim(),
+      model: String(cfg.model || "").trim(),
+      apiKey: String(cfg.apiKey || "").trim(),
+    }));
+  } catch (_) {}
+}
+
+function clearByokConfig() {
+  try { localStorage.removeItem(BYOK_STORAGE_KEY); } catch (_) {}
+}
+
+function getApiHeaders(includeJson = true, overrideCfg = null) {
+  const headers = {};
+  if (includeJson) headers["Content-Type"] = "application/json";
+  const cfg = overrideCfg || loadByokConfig();
+  if (cfg.apiKey) headers["X-BYOK-Api-Key"] = cfg.apiKey;
+  if (cfg.baseUrl) headers["X-BYOK-Base-Url"] = cfg.baseUrl;
+  if (cfg.model) headers["X-BYOK-Model"] = cfg.model;
+  return headers;
+}
+
+function syncByokInputs() {
+  const cfg = loadByokConfig();
+  if (ui.inpByokBase) ui.inpByokBase.value = cfg.baseUrl;
+  if (ui.inpByokModel) ui.inpByokModel.value = cfg.model;
+  if (ui.inpByokKey) ui.inpByokKey.value = cfg.apiKey;
+  if (ui.byokStatus) {
+    ui.byokStatus.textContent = cfg.apiKey
+      ? `已配置本地 Key（${cfg.model || "默认模型"}）`
+      : "未覆盖（沿用后端默认）";
+  }
+}
+
+function renderAgentInspector() {
+  if (!ui.agentInspector) return;
+  const st = game.tokenStats || {};
+  const srcText = st.lastSource === "llm"
+    ? (st.keySource === "byok" ? `BYOK · ${st.lastModel}` : `LLM · ${st.lastModel}`)
+    : "离线规则";
+  setText(ui.inspSourceBadge, srcText);
+  if (ui.inspSourceBadge) ui.inspSourceBadge.classList.toggle("llm", st.lastSource === "llm");
+  setText(ui.inspCalls, `${st.calls || 0} 次`);
+  setText(ui.inspTokensIn, `${st.prompt || 0} tok`);
+  setText(ui.inspTokensOut, `${st.completion || 0} tok`);
+  setText(ui.inspLatency, st.lastLatencyMs > 0 ? `${st.lastLatencyMs} ms` : "-");
+  setText(ui.inspStrategy, STRATEGY_LABELS[game.agentStrategy] || "自由协同");
+  setText(ui.inspMemoryTag, game.playerProfile || "首次作战");
+  setText(ui.inspSense, game.lastTrace?.sense || "待命");
+  setText(ui.inspThought, game.lastTrace?.thought || "-");
+  setText(ui.inspTools, game.lastTrace?.tools || "-");
+  setText(ui.inspFeedback, game.lastTrace?.feedback || "-");
+  setText(ui.inspDuelRed, game.lastDuel?.red || "尚未展开博弈");
+  setText(ui.inspDuelBlue, game.lastDuel?.blue || "协同待命");
+}
+
+function toggleAgentInspector(force) {
+  if (!ui.agentInspector) return;
+  const show = typeof force === "boolean" ? force : ui.agentInspector.classList.contains("hidden");
+  ui.agentInspector.classList.toggle("hidden", !show);
+  if (ui.btnAgentInspect) ui.btnAgentInspect.classList.toggle("active", show);
+  if (show) renderAgentInspector();
+}
+
+function recordApiTelemetry(channel, data, fallbackLatencyMs = 0) {
+  if (!data || typeof data !== "object") return;
+  const st = game.tokenStats;
+  st.calls += 1;
+  st.lastChannel = channel;
+  if (data.source) st.lastSource = data.source;
+  if (data.key_source) st.keySource = data.key_source;
+  if (data.model) st.lastModel = data.model;
+  st.lastLatencyMs = Number(data.latency_ms || fallbackLatencyMs || 0);
+  if (data.usage && typeof data.usage === "object") {
+    st.prompt += Number(data.usage.prompt_tokens || 0);
+    st.completion += Number(data.usage.completion_tokens || 0);
+    st.total += Number(data.usage.total_tokens || 0);
+  }
+  renderAgentInspector();
+}
+
+function showAgentActionToast(text, dur = 2.6) {
+  if (!ui.agentActionToast || !text) return;
+  ui.agentActionToast.textContent = text;
+  ui.agentActionToast.classList.remove("hidden");
+  game.agentActionToastUntil = performance.now() * 0.001 + dur;
+}
+
+function setAgentStrategy(strategy, notify = true) {
+  const valid = ["balanced", "defend", "overdrive", "snipe"].includes(strategy) ? strategy : "balanced";
+  game.agentStrategy = valid;
+  try { localStorage.setItem("fairy3d_agent_strategy", valid); } catch (_) {}
+  if (ui.agentStrategyBar) {
+    ui.agentStrategyBar.querySelectorAll(".strat-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.strategy === valid);
+    });
+  }
+  renderAgentInspector();
+  if (notify) {
+    const label = STRATEGY_LABELS[valid] || "自由协同";
+    appendAgentLog(`🎯 已委派 Fairy 战术方针：【${label}】`, "sys");
+    showAgentActionToast(`🎯 Fairy 切换方针：${label}`, 1.9);
+  }
+}
+
 function appendAgentLog(text, kind = "sys", tools = []) {
   if (ui.agentBrief && text) {
     ui.agentBrief.textContent = text.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, "").slice(0, 34);
@@ -3766,22 +4295,83 @@ function appendAgentLog(text, kind = "sys", tools = []) {
 
 async function checkAgentStatus() {
   try {
-    const resp = await fetch("/api/agent/status");
+    const resp = await fetch("/api/agent/status", { headers: getApiHeaders(false) });
     const data = await resp.json();
     game.ttsReady = { fairy: Boolean(data.fairy_tts_ready), youkai: Boolean(data.youkai_tts_ready) };
+    game.tokenStats.lastSource = data.llm_ready ? "llm" : "local";
+    game.tokenStats.lastModel = data.model || "local-tactical-v2";
+    game.tokenStats.keySource = data.key_source || "local";
     if (data.llm_ready) {
-      ui.agentBadge.textContent = `LLM · ${data.model}`;
+      const prefix = data.key_source === "byok" ? "BYOK" : "LLM";
+      ui.agentBadge.textContent = `${prefix} · ${data.model}`;
       ui.agentBadge.classList.add("llm");
-      appendAgentLog(`已接入真实大模型 Agent (${data.model})，自主协同已激活。`, "sys");
+      appendAgentLog(`已接入大模型 Agent (${data.model})，闭环协同已激活。`, "sys");
     } else {
       ui.agentBadge.textContent = "本地战术 Agent";
-      appendAgentLog("本地战术 Agent 已上线（配置 .env 的 DEEPSEEK_API_KEY 可升级云端大模型）。", "sys");
+      ui.agentBadge.classList.remove("llm");
+      appendAgentLog("本地战术 Agent 已上线（可在设置页填 Key 或配置 .env 启用云端大模型）。", "sys");
     }
+    renderAgentInspector();
   } catch (_) {
     ui.agentBadge.textContent = "内置战术 Agent";
   }
 }
 checkAgentStatus();
+setAgentStrategy(game.agentStrategy, false);
+syncByokInputs();
+
+if (ui.btnAgentInspect) {
+  ui.btnAgentInspect.addEventListener("click", () => toggleAgentInspector());
+}
+if (ui.btnInspClose) {
+  ui.btnInspClose.addEventListener("click", () => toggleAgentInspector(false));
+}
+if (ui.agentStrategyBar) {
+  ui.agentStrategyBar.querySelectorAll(".strat-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setAgentStrategy(btn.dataset.strategy || "balanced", true));
+  });
+}
+if (ui.btnByokSave) {
+  ui.btnByokSave.addEventListener("click", () => {
+    saveByokConfig({
+      baseUrl: ui.inpByokBase?.value || "",
+      model: ui.inpByokModel?.value || "",
+      apiKey: ui.inpByokKey?.value || "",
+    });
+    syncByokInputs();
+    checkAgentStatus();
+  });
+}
+if (ui.btnByokClear) {
+  ui.btnByokClear.addEventListener("click", () => {
+    clearByokConfig();
+    syncByokInputs();
+    checkAgentStatus();
+  });
+}
+if (ui.btnByokTest) {
+  ui.btnByokTest.addEventListener("click", async () => {
+    const tmpCfg = {
+      baseUrl: ui.inpByokBase?.value || "",
+      model: ui.inpByokModel?.value || "",
+      apiKey: ui.inpByokKey?.value || "",
+    };
+    if (ui.byokStatus) ui.byokStatus.textContent = "正在测试云端大模型连通性…";
+    try {
+      const t0 = performance.now();
+      const resp = await fetch("/api/agent/test_connection", {
+        method: "POST",
+        headers: getApiHeaders(true, tmpCfg),
+        body: JSON.stringify({}),
+      });
+      const data = await resp.json();
+      recordApiTelemetry("test", data, Math.round(performance.now() - t0));
+      if (ui.byokStatus) ui.byokStatus.textContent = data.message || (data.connected ? "连通正常" : "连接失败");
+    } catch (_) {
+      if (ui.byokStatus) ui.byokStatus.textContent = "测试请求失败";
+    }
+  });
+}
 
 function buildBattleSnapshot() {
   let nearest = 99;
@@ -3827,6 +4417,7 @@ function executeAgentTool(call) {
     }
     const pos3D = new THREE.Vector3(gx, 1.45, gz);
     const scr = worldToScreen(pos3D);
+    const pulledCount = game.enemies.filter((e) => Math.hypot(e.mesh.position.x - gx, e.mesh.position.z - gz) < 13.5).length;
     // 正式战斗中 QTE 只能由 rollBossQte 调度（受数量与概率约束）；AI 副官 / 手动投下的引力球只聚怪
     const allowQte = (args.qte === true && hasYoukaiBoss()) || Boolean(game.tutorial && tutorial.allowsQte());
     game.gravityWell = {
@@ -3847,6 +4438,7 @@ function executeAgentTool(call) {
     } else {
       addFloatText(scr.x, scr.y - 40, "FAIRY 引力聚怪 · 快放群攻技能!", "#e879f9", 17);
     }
+    return allowQte ? `投下引力QTE(牵引${pulledCount}敌)` : `聚拢${pulledCount}敌(${dur.toFixed(1)}s)`;
   } else if (name === "deploy_drone_strike") {
     const count = Math.min(3, Math.max(1, Number(args.count || 2)));
     const kind = args.target_kind || "nearest";
@@ -3868,20 +4460,24 @@ function executeAgentTool(call) {
       spawnLightning3D(coreOrigin, t.mesh.position, 0xe879f9, 0.30);
       spawnParticles3D(t.mesh.position, 0x38bdf8, 18, 9.0, 0.95);
     }
+    let kills = 0;
     for (const e of game.enemies) {
       if (hitSet.has(e)) {
         if (!damageEnemy(e, 65, "agent", 2.0)) survivors.push(e);
+        else kills += 1;
       } else {
         survivors.push(e);
       }
     }
     game.enemies = survivors;
     if (targets.length > 0) addFloatText(cx, cy - 82, `Agent 浮游炮点杀 x${targets.length}`, "#67e8f9", 17);
+    return `浮游炮命中${targets.length}目标/击杀${kills}`;
   } else if (name === "supply_mp") {
     const amt = Math.min(24, Math.max(12, Number(args.amount || 18)));
     game.mp = Math.min(game.maxMp, game.mp + amt);
     spawnParticles3D(CORE_POS, 0x38bdf8, 22, 6.5, 0.9);
     addFloatText(cx - 80, cy - 60, `Agent 空投 +${amt} MP`, "#38bdf8", 18);
+    return `空投+${amt}MP(现${Math.floor(game.mp)})`;
   } else if (name === "overclock_sp") {
     const amt = Math.min(10, Math.max(5, Number(args.amount || 8)));
     const wasFull = game.sp >= game.maxSp;
@@ -3891,6 +4487,7 @@ function executeAgentTool(call) {
     if (!wasFull && game.sp >= game.maxSp) {
       showBanner("⚡ Agent 助推 SP 100%！", "单手捏指平移（或按空格）立刻撕开空间裂隙！", 2.4);
     }
+    return `SP充能+${amt}%(现${Math.floor(game.sp)}%)`;
   } else if (name === "deploy_aegis_shield") {
     const sh = Math.min(45, Math.max(20, Number(args.shield || 35)));
     const heal = Math.min(20, Math.max(5, Number(args.heal || 12)));
@@ -3898,17 +4495,23 @@ function executeAgentTool(call) {
     game.hp = Math.min(game.maxHp, game.hp + heal);
     spawnShockRing3D(CORE_POS, 0x34d399, 6.5, 0.45);
     addFloatText(cx, cy - 54, `Agent 紧急盾 +${sh} / +${heal} HP`, "#6ee7b7", 17);
+    return `部署护盾+${sh}/回血+${heal}`;
   } else if (name === "tactical_freeze") {
     const dur = Math.min(5.0, Math.max(2.0, Number(args.duration || 3.2)));
+    let frozenCnt = 0;
+    let shatteredCnt = 0;
     for (const e of game.enemies) {
       e.frozenUntil = Math.max(e.frozenUntil, now + dur);
+      frozenCnt += 1;
       if (e.kind === "insulator" && !e.armorBroken) {
         e.armorBroken = true;
+        shatteredCnt += 1;
         if (e.shieldRing) e.shieldRing.visible = false;
       }
       spawnParticles3D(e.mesh.position, 0x67e8f9, 8, 4.5, 0.7);
     }
     addFloatText(cx, cy - 72, `Agent 寒冰脉冲 ${dur.toFixed(1)}s（碎甲）`, "#67e8f9", 17);
+    return `冻结${frozenCnt}敌/碎甲${shatteredCnt}`;
   } else if (name === "mark_priority_target") {
     const kind = args.target_kind || "nearest";
     const distXZ = (p) => Math.hypot(p.x - CORE_POS.x, p.z - CORE_POS.z);
@@ -3919,36 +4522,81 @@ function executeAgentTool(call) {
       target.markedUntil = now + 8.0;
       const scr = worldToScreen(target.mesh.position);
       addFloatText(scr.x, scr.y - 36, "AGENT 锁定 · 2x 易伤!", "#fb7185", 16);
+      return `锁定${target.kind}为2x易伤`;
     }
+    return "暂无锁定目标";
   } else if (name === "cast_spell" && SKILLS[args.glyph]) {
     castGlyphSpell(args.glyph);
+    return `代放符文${args.glyph}`;
   } else if (name === "trigger_spatial_rift") {
     triggerSpatialRiftUltimate({ x: 0.08, y: 0.64 }, { x: 0.92, y: 0.34 });
+    return "协同触发空间裂隙";
   }
+  return "已执行";
 }
 
 async function requestAgentDecision(trigger = "auto", text = "") {
   if (game.agentBusy || game.state !== "playing" || game.tutorial) return;
   game.agentBusy = true;
   if (ui.agentLed) ui.agentLed.classList.add("thinking");
+  spawnShockRing3D(CORE_POS, 0x38bdf8, 3.6, 0.32);
   if (text) {
     appendAgentLog(`${trigger === "voice" ? "🎤 语音" : "💬 指令"}：${text}`, trigger === "voice" ? "voice" : "sys");
   }
+  const snap = buildBattleSnapshot();
+  const senseTxt = `W${snap.wave} HP${snap.hp} MP${snap.mp} SP${snap.sp}% 敌${snap.enemy_count}(${snap.enemy_kinds.join(",") || "无"})`;
+  const t0 = performance.now();
   try {
     const resp = await fetch("/api/agent/decide", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ trigger, text, state: buildBattleSnapshot() }),
+      headers: getApiHeaders(true),
+      body: JSON.stringify({
+        trigger,
+        text,
+        strategy: game.agentStrategy,
+        memory: game.agentMemory.slice(-6),
+        prev_profile: game.playerProfile,
+        state: snap,
+      }),
     });
     const data = await resp.json();
+    recordApiTelemetry("decide", data, Math.round(performance.now() - t0));
     const calls = Array.isArray(data.tool_calls) ? data.tool_calls : [];
+    const feedbackParts = [];
     // 请求返回时若已进入过场/对话等非战斗状态，丢弃本次工具调用，避免在过场中改动战场
-    if (game.state === "playing") for (const c of calls) executeAgentTool(c);
+    if (game.state === "playing") {
+      game.runAgentCalls += 1;
+      for (const c of calls) {
+        const resTxt = executeAgentTool(c);
+        game.runAgentTools += 1;
+        feedbackParts.push(`${c.name}→${resTxt}`);
+        game.agentMemory.push({ wave: game.wave, tool: c.name, outcome: resTxt });
+      }
+      if (game.agentMemory.length > 6) game.agentMemory = game.agentMemory.slice(-6);
+    }
+    const fbSummary = feedbackParts.join("；") || "非战斗窗口未执行";
+    game.lastTrace = {
+      sense: senseTxt,
+      thought: data.thought || "战术支援已执行",
+      tools: calls.map((c) => `${c.name}(${JSON.stringify(c.args || {})})`).join(" + ") || "无",
+      feedback: fbSummary,
+    };
+    renderAgentInspector();
+    if (feedbackParts.length > 0 && game.state === "playing") {
+      showAgentActionToast(`🔵 Fairy：${feedbackParts.join(" · ")}`, 2.6);
+    }
     appendAgentLog(`🧠 Fairy：${data.thought || "战术支援已执行"}`, "tool", calls);
   } catch (_) {
     if (game.state !== "playing") return;
     const fallbackCall = game.mp < 40 ? { name: "supply_mp", args: { amount: 38 } } : { name: "overclock_sp", args: { amount: 30 } };
-    executeAgentTool(fallbackCall);
+    const fbTxt = executeAgentTool(fallbackCall);
+    game.runAgentCalls += 1;
+    game.runAgentTools += 1;
+    game.agentMemory.push({ wave: game.wave, tool: fallbackCall.name, outcome: fbTxt });
+    if (game.agentMemory.length > 6) game.agentMemory = game.agentMemory.slice(-6);
+    game.lastTrace = { sense: senseTxt, thought: "离线战术充能支援", tools: fallbackCall.name, feedback: fbTxt };
+    renderAgentInspector();
+    showAgentActionToast(`🔵 Fairy：${fbTxt}`, 2.4);
     appendAgentLog("🧠 Fairy：已为你执行离线战术充能支援。", "tool", [fallbackCall]);
   } finally {
     game.agentBusy = false;
@@ -3968,24 +4616,66 @@ ui.agentForm.addEventListener("submit", (e) => {
   requestAgentDecision("command", val);
 });
 
-// ==================== 红方敌军导演通道 & 蓝方受限技能锻造（极简播报，零怜悯展示） ====================
-function showDuelBanner(plan) {
-  if (!ui.duelBanner) return;
-  ui.duelRedTxt.textContent = plan.red_brief || "红方针对编队已部署";
-  ui.duelBlueTxt.textContent = plan.blue_counter || "Fairy 已识破弱点，中路引力做球！";
+// ==================== 红方敌军导演通道 & 蓝方受限技能锻造（双 AI 实时博弈可视化） ====================
+function showDuelBanner(plan, durSec = 5.4) {
+  if (!ui.duelBanner || !plan) return;
+  const stageCfg = getStageConfig(game.stage);
+  const wNum = Number(plan.next_wave || game.wave || 1);
+  const isLlm = plan.source === "llm";
+  const habit = plan.detected_habit || "动态战术采样";
+  const redBrief = plan.red_brief || "红方针对编队已部署";
+  const blueCounter = plan.blue_counter || "Fairy：已识破敌阵，准备中路引力做球！";
+  const fairyPlan = plan.fairy_plan || "中路引力聚怪并保留 30 MP 应对突发";
+  const stratLabel = STRATEGY_LABELS[game.agentStrategy] || "自由协同";
+
+  setText(ui.duelStageTitle, `STAGE 0${stageCfg.id} · W${wNum}/${stageCfg.waves} 双 AGENT 博弈交锋`);
+  if (ui.duelSourceBadge) {
+    setText(ui.duelSourceBadge, isLlm ? `LLM · ${plan.model || "deepseek"}` : "本地战术引擎");
+    ui.duelSourceBadge.classList.toggle("llm", isLlm);
+  }
+  setText(ui.duelRedHabit, `观测：${habit}`);
+  setText(ui.duelRedTxt, redBrief);
+  setText(ui.duelBlueMode, `方针：${stratLabel}`);
+  setText(ui.duelBlueTxt, blueCounter);
+  setText(ui.duelBluePlan, `💡 拆招计划：${fairyPlan}`);
+
+  if (ui.duelRedTags) {
+    ui.duelRedTags.innerHTML = "";
+    const addChip = (text, cls = "") => {
+      if (!text) return;
+      const span = document.createElement("span");
+      span.className = cls ? `duel-chip ${cls}` : "duel-chip";
+      span.textContent = text;
+      ui.duelRedTags.appendChild(span);
+    };
+    if (plan.affix_label) addChip(plan.affix_label, "affix");
+    if (Array.isArray(plan.roster_summary)) {
+      for (const item of plan.roster_summary.slice(0, 4)) addChip(item);
+    }
+    if (plan.threat_delta) addChip(plan.threat_delta, "delta");
+  }
+
+  game.lastDuel = {
+    red: `${habit} → ${redBrief}`,
+    blue: `${blueCounter}｜${fairyPlan}`,
+  };
+  renderAgentInspector();
+
   ui.duelBanner.classList.remove("hidden");
-  game.director.duelUntil = performance.now() * 0.001 + 3.6;
+  game.director.duelUntil = performance.now() * 0.001 + durSec;
 }
 
 function applyWavePlan(plan) {
   const nowSec = performance.now() * 0.001;
+  const stageCfg = getStageConfig(game.stage);
   game.wave = plan.next_wave || (game.wave + 1);
   game.waveKills = 0;
   game.waveSpawned = 0;
   game.waveBossSpawned = false;
-  game.director.roster = Array.isArray(plan.roster) && plan.roster.length > 0 ? plan.roster : ["glitch", "tank", "insulator", "splitter", "glitch", "phase"];
-  const baseQuota = WAVE_QUOTAS[game.wave] || (game.director.roster.length + (plan.has_boss ? 1 : 0));
-  game.waveNeed = Math.max(baseQuota, game.director.roster.length + (game.wave === 3 ? 1 : 0));
+  game.director.roster = Array.isArray(plan.roster) && plan.roster.length > 0 ? plan.roster : stageCfg.initialRoster.slice();
+  const baseQuota = stageCfg.waveQuotas[game.wave] || (game.director.roster.length + (plan.has_boss ? 1 : 0));
+  const bossSlot = (stageCfg.bossKind && game.wave >= stageCfg.waves) ? 1 : 0;
+  game.waveNeed = Math.max(baseQuota, game.director.roster.length + bossSlot);
 
   // 允许速通连胜逐级拉高上限，同时保有全局合理天花板
   game.director.hpMult = THREE.MathUtils.clamp(game.director.hpMult * (plan.hp_mult || 1.0), 0.78, 2.2);
@@ -3996,15 +4686,16 @@ function applyWavePlan(plan) {
   game.telemetry = { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: game.hp, waveStartAt: nowSec, riftsThisWave: 0 };
   game.state = "playing";
 
-  showDuelBanner(plan);
-  appendAgentLog(`🔴 第 ${game.wave}/${MAX_WAVES} 轮：${plan.red_brief}`, "sys");
-  appendAgentLog(`🔵 ${plan.blue_counter}`, "tool");
+  showDuelBanner(plan, 5.5);
+  appendAgentLog(`🔴 S${stageCfg.id} W${game.wave}/${stageCfg.waves} [${plan.detected_habit || "动态采样"}]：${plan.red_brief}`, "sys");
+  appendAgentLog(`🔵 ${plan.blue_counter}（${plan.fairy_plan || "中路协同"}）`, "tool");
 }
 
 function proceedAfterForgeOrContinue() {
   const plan = game.pendingWavePlan;
   game.pendingWavePlan = null;
-  if (plan && plan.next_wave >= MAX_WAVES && !game.youkaiTriggered) {
+  const stageCfg = getStageConfig(game.stage);
+  if (stageCfg.bossKind === "boss" && plan && plan.next_wave >= stageCfg.waves && !game.youkaiTriggered) {
     game.youkaiTriggered = true;
     startYoukaiCutscene();
     return;
@@ -4031,23 +4722,65 @@ function applyForgeOption(opt) {
   }
   refreshSkillCostUI();
   appendAgentLog(`🛠 锻造生效 (${game.upgradesUsed}/3)：[${opt.skill}] ${opt.name}`, "tool");
+  stopBattleVoice();
   if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
   proceedAfterForgeOrContinue();
 }
 
 async function openForgeModal(nextPlan) {
-  if (game.upgradesUsed >= 3) {
-    if (nextPlan) applyWavePlan(nextPlan);
+  if (game.upgradesUsed >= 3 || !ui.forgeScreen || !ui.forgeGrid) {
+    game.pendingWavePlan = nextPlan;
+    proceedAfterForgeOrContinue();
     return;
   }
   game.state = "forging";
   game.pendingWavePlan = nextPlan;
-  if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
-  proceedAfterForgeOrContinue();
+  try {
+    const resp = await fetch("/api/agent/forge_options", {
+      method: "POST",
+      headers: getApiHeaders(true),
+      body: JSON.stringify({
+        upgrades_used: game.upgradesUsed,
+        forged_skills: game.forgedSkills,
+        spell_counts: game.telemetry.spellCounts,
+        hp: Math.ceil(game.hp),
+        enemy_affix: nextPlan ? nextPlan.affix : game.director.affix,
+        prev_profile: game.playerProfile,
+      }),
+    });
+    const data = await resp.json();
+    recordApiTelemetry("forge", data);
+    if (!data.allowed || !Array.isArray(data.options) || data.options.length === 0) {
+      ui.forgeScreen.classList.add("hidden");
+      proceedAfterForgeOrContinue();
+      return;
+    }
+    if (ui.forgeSubtitle) {
+      ui.forgeSubtitle.textContent = `本局剩余改装次数：${data.remaining_forges} / ${data.max_forges}（单技能限改 1 次 · 正面强化必带平衡代价）`;
+    }
+    ui.forgeGrid.innerHTML = "";
+    for (const opt of data.options) {
+      const card = document.createElement("div");
+      card.className = "forge-opt";
+      card.innerHTML =
+        `<div class="f-head"><span class="f-skill">${opt.skill}</span><span class="f-name">${opt.name}</span></div>` +
+        `<div class="f-gain">＋ ${opt.gain}</div>` +
+        `<div class="f-cost">－ ${opt.cost}</div>` +
+        `<div class="f-why">🔵 Fairy：${opt.why || "针对红方新编队的平衡改装"}</div>`;
+      card.addEventListener("click", () => applyForgeOption(opt));
+      ui.forgeGrid.appendChild(card);
+    }
+    ui.forgeScreen.classList.remove("hidden");
+    playBattleVoice("fairy_forge_open.mp3");
+  } catch (_) {
+    ui.forgeScreen.classList.add("hidden");
+    proceedAfterForgeOrContinue();
+  }
 }
 
 if (ui.btnForgeSkip) {
   ui.btnForgeSkip.addEventListener("click", () => {
+    stopBattleVoice();
     if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
     proceedAfterForgeOrContinue();
   });
@@ -4055,8 +4788,13 @@ if (ui.btnForgeSkip) {
 
 async function advanceWaveWithDirector() {
   if (game.state !== "playing" || game.director.busy) return;
-  game.director.busy = true;
+  const stageCfg = getStageConfig(game.stage);
   const clearedWave = game.wave;
+  if (clearedWave >= stageCfg.waves) {
+    if (stageCfg.bossKind !== "boss") handleStageClear(game.stage);
+    return;
+  }
+  game.director.busy = true;
   const nextWave = clearedWave + 1;
   const nowSec = performance.now() * 0.001;
   const waveDur = Math.round(nowSec - game.telemetry.waveStartAt);
@@ -4067,13 +4805,17 @@ async function advanceWaveWithDirector() {
   } else {
     game.fastClearStreak = 0;
   }
-  // 打通第 3 波以上清零连败计数
-  if (clearedWave >= 3 && game.lossStreak > 0) {
+  // 打通第 2 波以上清零连败计数
+  if (clearedWave >= 2 && game.lossStreak > 0) {
     game.lossStreak = 0;
     try { localStorage.setItem("fairy3d_loss_streak", "0"); } catch (_) {}
   }
 
   const tele = {
+    stage: stageCfg.id,
+    stage_waves: stageCfg.waves,
+    allowed_kinds: stageCfg.allowedKinds,
+    agent_strategy: game.agentStrategy,
     next_wave: nextWave,
     hp: Math.ceil(game.hp),
     hp_lost: hpLost,
@@ -4087,31 +4829,42 @@ async function advanceWaveWithDirector() {
   };
   let plan = null;
   try {
+    const t0 = performance.now();
     const resp = await fetch("/api/agent/enemy_director", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getApiHeaders(true),
       body: JSON.stringify(tele),
     });
     plan = await resp.json();
+    recordApiTelemetry("director", plan, Math.round(performance.now() - t0));
   } catch (_) {
     plan = {
       next_wave: nextWave,
-      has_boss: nextWave % 3 === 0,
-      roster: ["glitch", "insulator", "splitter", "tank", "phase", "disruptor"],
+      has_boss: Boolean(stageCfg.bossKind && nextWave >= stageCfg.waves),
+      roster: stageCfg.initialRoster.slice(),
       hp_mult: 1.04,
       speed_mult: 1.02,
       dmg_mult: 1.02,
       affix: "none",
-      mercy_lock: game.hp < 65,
+      affix_label: "⚔ 常规推进 · 全阵均衡",
+      detected_habit: "离线战术轮换采样",
+      roster_summary: ["混编小队 ×" + stageCfg.initialRoster.length],
+      threat_delta: "HP +4% · 速度 +2% · 攻击 +2%",
       red_brief: "红方混编小队进场，试探人类防线！",
       blue_counter: "Fairy：已侦测新编队，中路引力做球配合你清场！",
+      fairy_plan: "中路引力聚怪并保留 MP 应对突发波次",
     };
   } finally {
     game.director.busy = false;
   }
 
-  // 共 6 轮攻势：第 3 轮为初始经典 OVERLORD 领主 Boss；第 5 轮打通后进入第 6 轮终局（已移除强化弹窗，直接衔接战局）
-  if (nextWave >= MAX_WAVES && !game.youkaiTriggered) {
+  // 按关卡配置波间触发蓝方受限技能锻造（整局上限 3 次）
+  if (stageCfg.forgeAfterWaves.includes(clearedWave) && game.upgradesUsed < 3) {
+    openForgeModal(plan);
+    return;
+  }
+
+  if (stageCfg.bossKind === "boss" && nextWave >= stageCfg.waves && !game.youkaiTriggered) {
     game.youkaiTriggered = true;
     game.pendingWavePlan = plan;
     startYoukaiCutscene();
@@ -4378,6 +5131,7 @@ function setZzzVisuals(role, mood = "smug", syncPhase = false) {
     syncPhase,
   });
   youkaiDlgEye.setState({ syncPhase });
+  if (ui.zzzTriptych) ui.zzzTriptych.classList.toggle("synced", Boolean(syncPhase));
   if (mood === "shaken") {
     ui.colYoukai.classList.add("shaken");
   }
@@ -4436,6 +5190,8 @@ async function openYoukaiCutsceneImmediate() {
   pylonStripMat.color.setHex(0x38bdf8);
   game.state = "dialogue";
   game.youkaiTriggered = true;
+  // When entering cutscene, reset synced triptych state cleanly
+  if (ui.zzzTriptych) ui.zzzTriptych.classList.remove("synced");
   zzz.turn = 1;
   zzz.broken = [];
   zzz.seedFlags = [];
@@ -4492,7 +5248,7 @@ async function submitYoukaiDebate(userText, choiceIntent = null) {
   try {
     const resp = await fetch("/api/youkai/debate", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getApiHeaders(true),
       body: JSON.stringify({
         text: userText,
         choice_intent: choiceIntent,
@@ -4504,6 +5260,7 @@ async function submitYoukaiDebate(userText, choiceIntent = null) {
       }),
     });
     const data = await resp.json();
+    recordApiTelemetry("debate", data);
     if (!data.ok) throw new Error("debate rejected");
     zzz.broken = Array.isArray(data.broken) ? data.broken : zzz.broken;
     zzz.seedFlags = Array.isArray(data.seed_flags) ? data.seed_flags : zzz.seedFlags;
@@ -4560,7 +5317,9 @@ function startYoukaiBossFightImmediate() {
   ui.zzzHudBar.classList.add("hidden");
   game.isFinalBossFight = true;
   game.bossResonanceWindow = null;
-  game.wave = MAX_WAVES;
+  game.killedInResonanceWindow = false;
+  game.stage = 3;
+  game.wave = STAGE_CONFIG[3].waves;
   game.waveKills = 0;
   game.waveSpawned = 0;
   game.waveNeed = 6;
@@ -4584,7 +5343,7 @@ function startYoukaiBossFightImmediate() {
   spawnEnemy("boss", new THREE.Vector3(0, 4.4, -23.5));
   spawnEnemy("insulator");
   spawnEnemy("disruptor");
-  showBanner("【第 6 轮终极决战 · YOUKAI 降临】", "半血展开 90% 盾 · 与 Fairy 金色 QTE 协同破防 · 命中可打断虹吸！", 3.2);
+  showBanner("【第 3 关终局决战 · YOUKAI 降临】", "半血展开 3 步 90% 盾 · 与 Fairy 金色 QTE 协同破防 · 命中可打断虹吸！", 3.2);
   setTimeout(() => playBattleVoice("youkai_boss_arrive.mp3"), 260);
   if (game.symbiosisSeedReady) setTimeout(() => playBattleVoice("p_b_fairy_door.mp3"), 2100);
   setTimeout(() => {
@@ -4904,10 +5663,66 @@ function playYoukaiEndingCutscene(endingKey) {
   }
 }
 
+async function requestPostRunReflection(outcome, targetEl) {
+  if (!targetEl) return;
+  targetEl.textContent = "Fairy 正在汇总本局真实战绩并生成跨局复盘…";
+  try {
+    const t0 = performance.now();
+    const resp = await fetch("/api/agent/reflect", {
+      method: "POST",
+      headers: getApiHeaders(true),
+      body: JSON.stringify({
+        outcome,
+        wave: game.wave,
+        score: game.score,
+        hp: Math.ceil(game.hp),
+        total_kills: game.totalKills,
+        spells_cast: game.spellsCast,
+        rifts_used: game.riftsUsed,
+        spell_counts: game.runSpellCounts,
+        forged_skills: game.forgedSkills,
+        agent_calls: game.runAgentCalls,
+        agent_tools: game.runAgentTools,
+        strategy: game.agentStrategy,
+        prev_profile: game.playerProfile,
+      }),
+    });
+    const data = await resp.json();
+    recordApiTelemetry("reflect", data, Math.round(performance.now() - t0));
+    if (data.memory_tag) {
+      game.playerProfile = String(data.memory_tag).trim();
+      try { localStorage.setItem(PLAYER_PROFILE_KEY, game.playerProfile); } catch (_) {}
+      renderAgentInspector();
+    }
+    targetEl.textContent = "";
+    const addLine = (label, val) => {
+      if (!val) return;
+      const row = document.createElement("div");
+      const b = document.createElement("b");
+      b.textContent = `${label}：`;
+      row.appendChild(b);
+      row.appendChild(document.createTextNode(String(val)));
+      targetEl.appendChild(row);
+    };
+    addLine("总评", data.summary);
+    addLine("亮点", data.strength);
+    addLine("短板", data.weakness);
+    addLine("建议", data.next_tip);
+    const meta = document.createElement("div");
+    meta.style.opacity = "0.72";
+    meta.style.fontSize = "11px";
+    meta.textContent = `来源：${data.source === "llm" ? data.model : "离线引擎"} · 本局累计消耗 ${game.tokenStats.total} Tokens（${game.tokenStats.calls} 次决策）`;
+    targetEl.appendChild(meta);
+  } catch (_) {
+    targetEl.textContent = "本局战绩已记录，Fairy 将在下局继续与你协同防线。";
+  }
+}
+
 function showEndingCard(endingKey) {
   stopAllDialogueAudio();
   ui.zzzDialogue.classList.add("hidden");
   game.state = "gameover";
+  markStageCleared(3);
   const cfg = {
     ending_1_debate_win: {
       badge: "ENDING 01 · 舌战完胜",
@@ -4931,11 +5746,15 @@ function showEndingCard(endingKey) {
 
   ui.endBadge.textContent = cfg.badge;
   ui.endTitle.textContent = cfg.title;
-  ui.endDesc.textContent = cfg.desc;
+  const endDesc = (endingKey === "ending_2_battle_kill" && game.killedInResonanceWindow)
+    ? `${cfg.desc} 在最后那道反转光束亮起时，你依然选择了彻底清除。`
+    : cfg.desc;
+  ui.endDesc.textContent = endDesc;
   ui.endStats.innerHTML =
     `模式：<b>${getModeBal().label}</b> · 总分：<b>${game.score}</b> · 总击杀：<b>${game.totalKills}</b> · 空间裂隙：<b>${game.riftsUsed}</b> 次`;
   ui.endQuote.textContent = cfg.quote;
   ui.endingScreen.classList.remove("hidden");
+  requestPostRunReflection(endingKey, ui.endReflectionBody);
 }
 
 ui.zzzTextbox.addEventListener("click", () => {
@@ -5016,7 +5835,7 @@ function toggleVoiceControl(enable) {
 }
 
 // 暴露测试与演示钩子（方便调试）
-window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnEnemy, resetGame, requestAgentDecision, executeAgentTool, advanceWaveWithDirector };
+window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnEnemy, resetGame, requestAgentDecision, executeAgentTool, openForgeModal, advanceWaveWithDirector };
 
 // ==================== 一→二阶段实时过场 & 新手教程模块 ====================
 const phase2Cutscene = createPhase2Cutscene({
@@ -5033,10 +5852,13 @@ const tutorial = createTutorial({
   audio, worldToScreen, addFloatText,
   fx: { spawnShockRing3D, spawnParticles3D, spawnLightning3D },
 });
+const prologue = createPrologue({
+  game, bgm, audio, playScriptVoice, stopAllDialogueAudio, runBlackFadeTransition,
+});
 phase2Cutscene.warmup(renderer);
 
 const PERF_STATE_LABELS = {
-  title: "标题界面", paused: "设置时停", dialogue: "战前对话", pre_boss_omen: "YouKai 入侵前兆",
+  title: "标题界面", prologue: "开场漫画", paused: "设置时停", dialogue: "战前对话", pre_boss_omen: "YouKai 入侵前兆",
   forging: "技能锻造", gameover: "防线失守结算", boss_dying: "YouKai 坠落演出", ending: "结局演出",
 };
 function perfStatus() {
@@ -5415,14 +6237,15 @@ function animate(ts) {
       advanceWaveWithDirector();
     }
 
-    // 按红方导演编队刷怪：共 6 轮攻势；第 3 轮刷出最初经典 OVERLORD 领主（mid_boss），第 6 轮为 YouKai 终极决战
-    const maxOnScreen = Math.min(6, 3 + game.wave);
+    // 按当前关卡导演编队刷怪：第 2 关 3 波（第 3 波 mid_boss），第 3 关 4 波（第 4 波 YouKai 终战）
+    const stageCfg = getStageConfig(game.stage);
+    const maxOnScreen = Math.min(game.stage === 3 ? 7 : 5, 2 + game.stage + Math.floor(game.wave / 2));
     if (!game.tutorial && now >= game.nextSpawnAt && game.waveSpawned < game.waveNeed && game.enemies.length < maxOnScreen) {
       let kind = "glitch";
-      if (game.wave === 3 && !game.waveBossSpawned && game.waveSpawned >= 2) {
+      if (stageCfg.bossKind === "mid_boss" && game.wave >= stageCfg.waves && !game.waveBossSpawned && game.waveSpawned >= 2) {
         game.waveBossSpawned = true;
         kind = "mid_boss";
-      } else if (game.wave >= MAX_WAVES && !game.waveBossSpawned && game.waveSpawned >= 2) {
+      } else if (stageCfg.bossKind === "boss" && game.wave >= stageCfg.waves && !game.waveBossSpawned && game.waveSpawned >= 2) {
         game.waveBossSpawned = true;
         kind = "boss";
       } else {
@@ -5431,7 +6254,7 @@ function animate(ts) {
       }
       spawnEnemy(kind);
       game.waveSpawned += 1;
-      game.nextSpawnAt = now + Math.max(1.35, 2.2 - game.wave * 0.1);
+      game.nextSpawnAt = now + Math.max(1.25, 2.25 - game.stage * 0.15 - game.wave * 0.08);
     }
 
     // 残血反转窗口：暂停红方技能与小怪推进，同时检测中心悬停接驳。
@@ -5519,30 +6342,150 @@ function animate(ts) {
       const nxCore = dxCore / dist;
       const nzCore = dzCore / dist;
 
-      // 纵深推进 + 轻微浮空呼吸（被 V 冰封期间彻底僵直 2.0s！）
-      const swayX = (e.kind === "glitch" || e.kind === "phase") && !isFrozen ? Math.sin(now * 2.4 + (e.swaySeed || 0)) * 0.9 : 0;
+      // 纵深推进（移除统一左右晃动，按 6 种怪物各自轮廓特征分化步态与 3D 表现）
+      e.animTime = (e.animTime || 0) + (isFrozen ? 0 : dt);
+      e.hitRecoil = Math.max(0, (e.hitRecoil || 0) - dt * 5.6);
+      const tAnim = e.animTime + (e.swaySeed || 0);
+
+      let speedMod = 1.0;
+      if (e.kind === "tank") {
+        const cycle = (tAnim * 1.35) % 1.0;
+        speedMod = cycle < 0.62 ? 1.35 * Math.sin((cycle / 0.62) * Math.PI) : 0.15;
+      } else if (e.kind === "glitch" || e.kind === "mini_glitch") {
+        const burst = (tAnim * 0.95) % 1.0;
+        if (burst > 0.72) {
+          speedMod = 1.62;
+          if (!isFrozen && now - (e.lastDashAt || 0) >= 0.12) {
+            e.lastDashAt = now;
+            spawnParticles3D(e.mesh.position, 0xff2a6d, 2, 3.0, 0.45);
+          }
+        } else {
+          speedMod = 0.82;
+        }
+      }
+
       if (isBossEntity && e.mesh.position.z >= -8.8) {
         // Boss 悬停压场并左右游弋，绝不贴脸穿模
         e.mesh.position.x += ((isFrozen ? 0 : Math.sin(now * 0.55) * 2.2) + e.pushVel.x) * dt;
         e.mesh.position.z = Math.min(-7.5, e.mesh.position.z + e.pushVel.z * dt);
         e.mesh.position.x = THREE.MathUtils.clamp(e.mesh.position.x, -7.0, 7.0);
       } else {
-        e.mesh.position.x += (nxCore * e.speed * slow + swayX + e.pushVel.x) * dt;
-        e.mesh.position.z += (nzCore * e.speed * slow + e.pushVel.z) * dt;
+        e.mesh.position.x += (nxCore * e.speed * slow * speedMod + e.pushVel.x) * dt;
+        e.mesh.position.z += (nzCore * e.speed * slow * speedMod + e.pushVel.z) * dt;
       }
-      e.mesh.position.y = (e.hoverY || 1.55) + Math.sin(now * 3.0 + (e.swaySeed || 0)) * 0.14;
+
+      // 怪物出场弹性缩放入场
+      const spawnAge = Math.max(0, now - (e.spawnAt || 0));
+      let spawnS = 1.0;
+      if (spawnAge < 0.34) {
+        const p = spawnAge / 0.34;
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        spawnS = Math.max(0.05, 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2));
+      }
+
+      let bobY = 0;
+      let tiltZ = 0;
+      let scaleX = 1.0;
+      let scaleY = 1.0;
+      let localX = 0;
+      let localY = 0;
+
+      if (e.kind === "tank") {
+        const cycle = (tAnim * 1.35) % 1.0;
+        const stepIdx = Math.floor(tAnim * 1.35);
+        if (!isFrozen && stepIdx !== e.lastStepIdx) {
+          e.lastStepIdx = stepIdx;
+          spawnParticles3D(new THREE.Vector3(e.mesh.position.x, 0.12, e.mesh.position.z), 0xfb923c, 3, 2.4, 0.45);
+        }
+        bobY = cycle >= 0.62 ? -0.08 * Math.max(0, 1 - (cycle - 0.62) / 0.22) : 0;
+      } else if (e.kind === "glitch" || e.kind === "mini_glitch") {
+        if (!isFrozen && now >= (e.nextGlitchAt || 0)) {
+          e.glitchUntil = now + 0.065;
+          e.glitchOffX = (Math.random() < 0.5 ? -1 : 1) * (0.24 + Math.random() * 0.14);
+          e.nextGlitchAt = now + 1.3 + Math.random() * 1.2;
+        }
+        if (now < (e.glitchUntil || 0)) {
+          localX += e.glitchOffX || 0;
+        }
+      } else if (e.kind === "phase") {
+        bobY = Math.sin(tAnim * 1.4) * 0.09;
+        const blinkWait = (e.nextBlinkAt || 0) - now;
+        if (!isFrozen && blinkWait > 0 && blinkWait <= 0.38 && now >= (e.markedUntil || 0)) {
+          const pre = 1 - blinkWait / 0.38;
+          scaleX = 1 + pre * 0.36;
+          scaleY = 1 - pre * 0.16;
+          localX += Math.sin(now * 68) * 0.06 * pre;
+        }
+      } else if (e.kind === "insulator") {
+        if (e.armorBroken && !isFrozen && now - (e.lastSparkAt || 0) >= 0.9) {
+          e.lastSparkAt = now;
+          spawnParticles3D(e.mesh.position, 0x818cf8, 2, 3.0, 0.5);
+        }
+      } else if (e.kind === "disruptor") {
+        bobY = Math.sin(tAnim * 1.1) * 0.07;
+        if (e.gyroA) {
+          e.gyroA.rotation.z = now * 1.9;
+          e.gyroA.rotation.y = now * 0.7;
+        }
+        if (e.gyroB) {
+          e.gyroB.rotation.z = -now * 2.4;
+          e.gyroB.rotation.x = -1.05 + Math.sin(now * 1.3) * 0.25;
+        }
+        if (!isFrozen && now - (e.lastPulseAt || 0) >= 2.6) {
+          e.lastPulseAt = now;
+          spawnShockRing3D(e.mesh.position, 0xe879f9, 2.8, 0.38);
+        }
+      } else if (e.kind === "splitter") {
+        tiltZ = tAnim * 0.95;
+        if (!isFrozen && now - (e.lastSparkAt || 0) >= 1.5) {
+          e.lastSparkAt = now;
+          spawnParticles3D(e.mesh.position, 0xf59e0b, 3, 3.2, 0.55);
+        }
+      } else {
+        bobY = Math.sin(tAnim * 1.4) * 0.14;
+      }
+
+      if (dist < 5.2 && !isBossEntity && !isFrozen) {
+        const lunge = 1 + (1 - dist / 5.2) * 0.08;
+        scaleX *= lunge;
+        scaleY *= lunge;
+      }
+
+      if (e.hitRecoil > 0) {
+        const rec = e.hitRecoil;
+        scaleX *= 1 + rec * 0.09;
+        scaleY *= 1 - rec * 0.06;
+      }
+
+      if (isFrozen) {
+        localX += Math.sin(now * 48) * 0.035;
+      }
+
+      e.mesh.position.y = (e.hoverY || 1.55) + bobY;
       e.pushVel.multiplyScalar(0.86);
 
-      // 怪物立体立绘平滑朝向相机，底部地面锚环保持水平
+      // 怪物立体立绘平滑朝向相机，底部地面锚环始终贴地
       if (e.visualRoot) {
+        e.visualRoot.scale.setScalar(spawnS);
         e.visualRoot.lookAt(camera.position);
       }
+      if (e.spriteMesh) {
+        e.spriteMesh.scale.set(scaleX, scaleY, 1);
+        e.spriteMesh.rotation.z = tiltZ;
+        e.spriteMesh.position.x = localX;
+        e.spriteMesh.position.y = localY;
+      }
       if (e.groundRing) {
+        e.groundRing.position.y = -(e.hoverY || 1.55) - bobY + 0.05;
         e.groundRing.rotation.z = now * 1.1;
       }
 
       if (e.kind === "insulator") {
-        if (e.shieldRing) e.shieldRing.rotation.z = now * 1.4;
+        if (e.shieldRing && !e.armorBroken) {
+          e.shieldRing.rotation.z = now * 1.8;
+          e.shieldRing.rotation.y = Math.sin(now * 1.1) * 0.35;
+        }
       } else if (isBossEntity) {
         if (e.yOuterGear) {
           e.yOuterGear.rotation.z = now * 0.85;
@@ -5632,14 +6575,16 @@ function animate(ts) {
           bgm.fadeOutStop(1000);
           game.lossStreak += 1;
           try { localStorage.setItem("fairy3d_loss_streak", String(game.lossStreak)); } catch (_) {}
+          const stageCfgGo = getStageConfig(game.stage);
           ui.goStats.innerHTML =
-            `抵达波次：<b>WAVE ${game.wave}/${MAX_WAVES}</b> · 总分：<b>${game.score}</b> · 最高连击：<b>x${game.maxCombo}</b><br/>` +
+            `当前关卡：<b>第 ${stageCfgGo.id} 关 · WAVE ${game.wave}/${stageCfgGo.waves}</b> · 总分：<b>${game.score}</b> · 最高连击：<b>x${game.maxCombo}</b><br/>` +
             `总击杀：<b>${game.totalKills}</b> · 画符施法：<b>${game.spellsCast}</b> 次 · 次元裂隙：<b>${game.riftsUsed}</b> 次`;
           ui.goQuote.textContent =
             game.riftsUsed > 0
               ? "“主人，那几道空间裂隙切得还算利落，下一局记得画圆保住护盾。”"
               : "“主人，SP 条还没放完裂隙就结束了？下局别省着大招了。”";
           ui.goScreen.classList.remove("hidden");
+          requestPostRunReflection("gameover", ui.goReflectionBody);
         }
         continue;
       }
@@ -5657,28 +6602,31 @@ function animate(ts) {
       const titleEl = ui.bossWrap.querySelector(".boss-title");
       if (titleEl) {
         setText(titleEl, bossRef.kind === "mid_boss"
-          ? "OVERLORD · 初始机械领主（第 3 轮首领）"
-          : "YOUKAI · 高阶入侵智能体（第 6 轮终极决战）");
+          ? "OVERLORD · 机械领主（第 2 关首领 · 2 步破盾）"
+          : "YOUKAI · 高阶入侵智能体（第 3 关终局 · 3 步破盾）");
       }
       const bossPct = Math.max(0, (bossRef.hp / bossRef.maxHp) * 100);
       setWidthPct(ui.bossFill, bossPct);
-      // Boss 加密护盾破译进度与 HUD 提示
+      // Boss 加密护盾破译进度与 HUD 提示（普通领主 2 步，YouKai 3 步）
       if (game.bossShield.active) {
+        const seq = Array.isArray(game.bossShield.seq) ? game.bossShield.seq : ["V", "W"];
         if (!game.bossShield.decrypted && now >= game.bossShield.decryptAt) {
           game.bossShield.decrypted = true;
-          const [s1, s2] = game.bossShield.seq;
-          appendAgentLog(`🔓 Boss 护盾协议已破译！请依次画 [${s1}] → [${s2}] 击碎加密盾！`, "tool");
+          const seqTxt = seq.map((s) => `[${s}]`).join(" → ");
+          appendAgentLog(`🔓 Boss ${seq.length} 步护盾协议已破译！请依次画 ${seqTxt} 击碎加密盾！`, "tool");
           playBattleVoice("fairy_boss_shield_decrypted.mp3");
         }
         ui.bossShieldRow.classList.remove("hidden", "broken");
         if (!game.bossShield.decrypted) {
           const pctTxt = bossRef.kind === "boss" ? "90%" : "85%";
-          setHtml(ui.bossShieldRow, `🔐 加密绝对护盾（减伤 ${pctTxt}）· Fairy 破译协议中…`);
+          setHtml(ui.bossShieldRow, `🔐 加密绝对护盾（减伤 ${pctTxt} · ${seq.length} 步序列）· Fairy 破译中…`);
         } else {
-          const [s1, s2] = game.bossShield.seq;
-          const c1 = game.bossShield.step >= 1 ? "bs-step done" : "bs-step";
-          const c2 = game.bossShield.step >= 2 ? "bs-step done" : "bs-step";
-          setHtml(ui.bossShieldRow, `🔓 Fairy 破译完成：依次画 <span class="${c1}">${s1}</span> → <span class="${c2}">${s2}</span> 破盾！`);
+          const step = game.bossShield.step || 0;
+          const seqHtml = seq.map((glyph, idx) => {
+            const cls = idx < step ? "bs-step done" : (idx === step ? "bs-step next" : "bs-step");
+            return `<span class="${cls}">${glyph}</span>`;
+          }).join(" → ");
+          setHtml(ui.bossShieldRow, `🔓 Fairy 破译完成（${step}/${seq.length}）：依次画 ${seqHtml} 破盾！`);
         }
       } else if (now < game.bossShield.brokenUntil) {
         ui.bossShieldRow.classList.remove("hidden");
@@ -5745,11 +6693,13 @@ function animate(ts) {
   ui.cardUlt.classList.toggle("ready", spMax);
   ui.spReadyBanner.classList.toggle("hidden", !(spMax && game.state === "playing"));
 
-  setText(ui.waveVal, game.tutorial ? "教程" : `W${game.wave}/${MAX_WAVES}`);
+  const stageHudCfg = getStageConfig(game.stage);
+  setText(ui.waveVal, game.tutorial ? "S1 · W1/1" : `S${stageHudCfg.id} · W${game.wave}/${stageHudCfg.waves}`);
   setText(ui.scoreVal, String(game.score));
   setText(ui.comboVal, now < game.comboUntil && game.combo >= 2 ? `x${game.combo}` : "");
   if (ui.remainVal) setText(ui.remainVal, `剩余 ${Math.max(0, game.waveNeed - game.waveKills)}`);
   if (now > game.bannerUntil) ui.spellBanner.classList.add("hidden");
+  if (ui.agentActionToast && now > game.agentActionToastUntil) ui.agentActionToast.classList.add("hidden");
 
   for (const glyph of ["V", "Z", "W", "O"]) {
     const card = $(`card-${glyph}`);
@@ -5763,7 +6713,8 @@ function animate(ts) {
       if (isHacked) {
         setText(costEl, `🔒 ${Math.ceil(lockUntil - now)}s`);
       } else {
-        setText(costEl, `${getEffectiveMp(glyph)} MP`);
+        const isForged = game.forgedSkills.includes(glyph);
+        setText(costEl, `${getEffectiveMp(glyph)} MP${isForged ? " · 锻" : ""}`);
       }
     }
   }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
-  <link rel="stylesheet" href="./style.css?v=20261210_p7" />
+  <link rel="stylesheet" href="./style.css?v=20261213_p14" />
   <script type="importmap">
     {
       "imports": {
@@ -66,13 +66,28 @@
         <div id="boss-shield-row" class="boss-shield-row hidden"></div>
       </div>
       <div id="duel-banner" class="duel-banner hidden">
-        <div class="duel-row">
-          <span class="duel-tag red">🔴 敌方 AI</span>
-          <span id="duel-red-txt" class="duel-txt"></span>
+        <div class="duel-head">
+          <span id="duel-stage-title" class="duel-stage-title">红蓝双 AGENT 实时博弈交锋</span>
+          <span id="duel-source-badge" class="duel-source-badge">本地战术引擎</span>
         </div>
-        <div class="duel-row">
-          <span class="duel-tag blue">🔵 FAIRY</span>
-          <span id="duel-blue-txt" class="duel-txt"></span>
+        <div class="duel-grid">
+          <div class="duel-col red">
+            <div class="duel-col-head">
+              <span class="duel-tag red">🔴 OVERLORD · 敌军导演</span>
+              <span id="duel-red-habit" class="duel-pill red">观测待命</span>
+            </div>
+            <div id="duel-red-txt" class="duel-txt"></div>
+            <div id="duel-red-tags" class="duel-chip-row"></div>
+          </div>
+          <div class="duel-vs">VS</div>
+          <div class="duel-col blue">
+            <div class="duel-col-head">
+              <span class="duel-tag blue">🔵 FAIRY · 战术副官</span>
+              <span id="duel-blue-mode" class="duel-pill blue">自由协同</span>
+            </div>
+            <div id="duel-blue-txt" class="duel-txt"></div>
+            <div id="duel-blue-plan" class="duel-plan"></div>
+          </div>
         </div>
       </div>
       <div id="spell-banner" class="spell-banner hidden">
@@ -82,6 +97,7 @@
       <div id="sp-ready-banner" class="sp-ready-pill hidden">
         ⚡ SP 100% · 拉开次元裂隙重斩
       </div>
+      <div id="agent-action-toast" class="agent-action-toast hidden"></div>
     </div>
 
     <!-- 右上紧凑战绩与模式切换 -->
@@ -136,13 +152,14 @@
       </div>
       <div class="agent-head-btns">
         <button id="btn-quick-well" class="agent-mini-trigger" title="让 Fairy 投下引力聚怪球做球">引力做球</button>
+        <button id="btn-agent-inspect" class="agent-fold-btn" title="打开/关闭 Agent 决策与 Token 透视 (I)">透视</button>
         <button id="btn-agent-toggle" class="agent-fold-btn" title="展开/收起 AI 指挥面板">展开 ▴</button>
       </div>
     </div>
 
     <div id="agent-brief" class="agent-brief">协同待命 · 双 AI 通道在线</div>
 
-    <!-- 展开后才显示的详细指令、日志与输入框 -->
+    <!-- 展开后才显示的战术委派、详细指令、日志与输入框 -->
     <div id="agent-drawer" class="agent-drawer">
       <div class="agent-toggles">
         <label class="agent-switch">
@@ -150,6 +167,12 @@
           <span>自主协同</span>
         </label>
         <span id="remain-val" class="remain-txt">剩余 6</span>
+      </div>
+      <div id="agent-strategy-bar" class="agent-strategy-bar" title="委派 Fairy 的持续战术方针">
+        <button type="button" class="strat-btn active" data-strategy="balanced">自由协同</button>
+        <button type="button" class="strat-btn" data-strategy="defend">保核求生</button>
+        <button type="button" class="strat-btn" data-strategy="overdrive">攒大做球</button>
+        <button type="button" class="strat-btn" data-strategy="snipe">专杀特化</button>
       </div>
       <div class="agent-chips">
         <button class="a-chip" data-cmd="浮游炮优先清理干扰塔与贴脸怪">浮游炮</button>
@@ -166,6 +189,34 @@
   </aside>
 
   <!-- 左下角精致技能卡槽（释放中下前景给 3D FAIRY 防线核心） -->
+  <section id="agent-inspector" class="hud-panel agent-inspector hidden" aria-live="polite">
+    <div class="insp-head">
+      <div class="insp-title-wrap">
+        <span class="agent-title">AGENT 决策透视</span>
+        <span id="insp-source-badge" class="agent-badge">本地</span>
+      </div>
+      <button id="btn-insp-close" class="agent-fold-btn" type="button" title="收起透视面板 (I)">✕</button>
+    </div>
+    <div class="insp-metrics">
+      <div class="insp-stat"><span>调用</span><b id="insp-calls">0 次</b></div>
+      <div class="insp-stat"><span>输入</span><b id="insp-tokens-in">0 tok</b></div>
+      <div class="insp-stat"><span>输出</span><b id="insp-tokens-out">0 tok</b></div>
+      <div class="insp-stat"><span>延迟</span><b id="insp-latency">-</b></div>
+    </div>
+    <div class="insp-meta-row">
+      <span>方针：<b id="insp-strategy">自由协同</b></span>
+      <span>跨局记忆：<b id="insp-memory-tag">首次作战</b></span>
+    </div>
+    <div class="insp-trace">
+      <div class="insp-row"><span class="insp-k">感知</span><span id="insp-sense" class="insp-v">待命</span></div>
+      <div class="insp-row"><span class="insp-k">推理</span><span id="insp-thought" class="insp-v">-</span></div>
+      <div class="insp-row"><span class="insp-k">工具</span><span id="insp-tools" class="insp-v">-</span></div>
+      <div class="insp-row"><span class="insp-k">回流</span><span id="insp-feedback" class="insp-v">-</span></div>
+      <div class="insp-row insp-duel-row"><span class="insp-k red">红方</span><span id="insp-duel-red" class="insp-v">尚未展开博弈</span></div>
+      <div class="insp-row insp-duel-row"><span class="insp-k blue">蓝方</span><span id="insp-duel-blue" class="insp-v">协同待命</span></div>
+    </div>
+  </section>
+
   <footer id="hud-bottom">
     <div class="skill-card" data-glyph="V" id="card-V">
       <div class="sk-top-bar bar-v"></div>
@@ -209,13 +260,45 @@
     </div>
   </footer>
 
-  <!-- 开局模式选择遮罩（纯手势 vs 纯鼠标） -->
+  <!-- 开局选关与模式选择遮罩（3 关递进选关 + 纯手势 / 纯鼠标） -->
   <div id="screen-title" class="screen-overlay">
-    <div class="title-card">
+    <div class="title-card title-stage-card">
       <div class="eyebrow">SKYDESK · DUAL AI ARENA</div>
       <h1>FAIRY 结印防线 <span class="accent-3d">3D</span></h1>
-      <p class="subtitle">单手凌空画符 · 捏指撕裂空间 · 蓝方 Fairy 守护第零节点 · 迎战红方越权进程</p>
+      <p class="subtitle">三关递进防线 · 红蓝双 AI 实时博弈 · 选择关卡与操控方式立刻出击</p>
 
+      <div class="stage-section-label">① 选择作战关卡（全部开放 · 推荐按序推进）</div>
+      <div id="stage-grid" class="stage-grid">
+        <button id="btn-stage-1" type="button" class="stage-card active" data-stage="1">
+          <div class="stage-top">
+            <span class="stage-code">STAGE 01</span>
+            <span id="stage-clear-1" class="stage-clear-badge hidden">✓ 已通关</span>
+          </div>
+          <div class="stage-name">新手校准</div>
+          <div class="stage-meta">1 波 · 新手教程</div>
+          <div class="stage-desc">普攻 / V·Z·W 符文 / 🖐 护盾 / 空间裂隙 / 协同 QTE 全流程引导</div>
+        </button>
+        <button id="btn-stage-2" type="button" class="stage-card" data-stage="2">
+          <div class="stage-top">
+            <span class="stage-code gold">STAGE 02</span>
+            <span id="stage-clear-2" class="stage-clear-badge hidden">✓ 已通关</span>
+          </div>
+          <div class="stage-name">中枢防线</div>
+          <div class="stage-meta">3 波 · 机械领主</div>
+          <div class="stage-desc">4 类构装体递进 · 红蓝博弈 + 锻造 · OVERLORD 领主（2 步破盾）</div>
+        </button>
+        <button id="btn-stage-3" type="button" class="stage-card" data-stage="3">
+          <div class="stage-top">
+            <span class="stage-code crimson">STAGE 03</span>
+            <span id="stage-clear-3" class="stage-clear-badge hidden">✓ 已通关</span>
+          </div>
+          <div class="stage-name">终局裂隙</div>
+          <div class="stage-meta">4 波 · YOUKAI 终战</div>
+          <div class="stage-desc">全 6 类高压混编 · 终极对峙与 3 步加密盾 · 三结局分支</div>
+        </button>
+      </div>
+
+      <div class="stage-section-label">② 选择操控方式并启动本关</div>
       <div class="mode-grid">
         <button id="btn-start-gesture" class="mode-card mode-gesture">
           <div class="m-badge cyan">体感沉浸</div>
@@ -237,6 +320,19 @@
         <input type="checkbox" id="chk-left-hand" />
         <span>开启 <b>左手模式</b>（AIR CANVAS 移至左侧 + 左手优先追踪，局内可随时切换）</span>
       </label>
+    </div>
+  </div>
+
+  <!-- 蓝方受限技能锻造弹窗（第 2/4/5 波后触发，整局上限 3 次） -->
+  <div id="screen-forge" class="screen-overlay hidden">
+    <div class="title-card forge-card">
+      <div class="eyebrow">FAIRY CONSTRAINED FORGE</div>
+      <h2>蓝方战术技能锻造</h2>
+      <p id="forge-subtitle" class="subtitle">本局剩余改装次数：3 / 3（单技能限改 1 次 · 正面强化必带平衡代价）</p>
+      <div id="forge-grid" class="forge-grid"></div>
+      <div class="btn-row">
+        <button id="btn-forge-skip" class="btn-ghost">暂不改装</button>
+      </div>
     </div>
   </div>
 
@@ -300,8 +396,32 @@
       <p id="end-desc" class="end-desc"></p>
       <div id="end-stats" class="go-stats"></div>
       <div id="end-quote" class="go-quote"></div>
+      <div id="end-reflection" class="reflection-box">
+        <div class="reflection-head">🧠 FAIRY 赛后真实数据复盘</div>
+        <div id="end-reflection-body" class="reflection-body">正在汇总本局战绩遥测…</div>
+      </div>
       <div class="btn-row">
-        <button id="btn-end-replay" class="btn-primary">再开一局探索其他结局 (R)</button>
+        <button id="btn-end-replay" class="btn-primary">重玩第 3 关探索其他结局 (R)</button>
+        <button id="btn-end-stages" class="btn-secondary" type="button">返回选关</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 第 1/2 关通关结算遮罩 -->
+  <div id="screen-stage-clear" class="screen-overlay hidden">
+    <div class="title-card ending-card">
+      <div id="stage-clear-badge" class="eyebrow">STAGE CLEAR</div>
+      <h2 id="stage-clear-title">关卡肃清</h2>
+      <p id="stage-clear-desc" class="end-desc"></p>
+      <div id="stage-clear-stats" class="go-stats"></div>
+      <div id="stage-clear-reflection" class="reflection-box">
+        <div class="reflection-head">🧠 FAIRY 本关战报与复盘</div>
+        <div id="stage-clear-reflection-body" class="reflection-body">正在汇总本关战绩遥测…</div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-stage-next" class="btn-primary" type="button">进入下一关 ▸</button>
+        <button id="btn-stage-replay" class="btn-secondary" type="button">重玩本关 (R)</button>
+        <button id="btn-stage-menu" class="btn-ghost" type="button">返回选关</button>
       </div>
     </div>
   </div>
@@ -313,8 +433,13 @@
       <h2>防线结算</h2>
       <div id="go-stats" class="go-stats"></div>
       <div id="go-fairy-line" class="go-quote"></div>
+      <div id="go-reflection" class="reflection-box">
+        <div class="reflection-head">🧠 FAIRY 赛后真实数据复盘</div>
+        <div id="go-reflection-body" class="reflection-body">正在汇总本局战绩遥测…</div>
+      </div>
       <div class="btn-row">
-        <button id="btn-restart" class="btn-primary">再来一局 (R)</button>
+        <button id="btn-restart" class="btn-primary">重玩本关 (R)</button>
+        <button id="btn-go-stages" class="btn-secondary" type="button">返回选关</button>
       </div>
     </div>
   </div>
@@ -378,8 +503,27 @@
           </div>
           <input type="checkbox" id="chk-set-voice" class="setting-chk" />
         </label>
+        <div id="byok-section" class="byok-box">
+          <div class="byok-head">
+            <span class="setting-title">大模型 API 自定义接入（BYOK）</span>
+            <span id="byok-status" class="byok-status">未覆盖（沿用后端默认）</span>
+          </div>
+          <div class="setting-desc">仅保存在当前浏览器本地，绝不写入代码或环境变量文件，方便他人自带 Key 体验</div>
+          <div class="byok-grid">
+            <input id="inp-byok-base" type="text" class="byok-input" placeholder="Base URL（如 https://api.deepseek.com/v1）" autocomplete="off" />
+            <input id="inp-byok-model" type="text" class="byok-input" placeholder="模型名（如 deepseek-chat / deepseek-flash）" autocomplete="off" />
+          </div>
+          <input id="inp-byok-key" type="password" class="byok-input byok-key" placeholder="填入自己的 API Key（仅存本机浏览器）" autocomplete="off" />
+          <div class="byok-actions">
+            <button id="btn-byok-save" type="button" class="mini-btn active">保存配置</button>
+            <button id="btn-byok-test" type="button" class="mini-btn">测试连接</button>
+            <button id="btn-byok-clear" type="button" class="mini-btn">清除本地 Key</button>
+          </div>
+        </div>
       </div>
       <div class="btn-row settings-actions">
+        <button id="btn-set-stages" class="btn-secondary" type="button">切换关卡</button>
+        <button id="btn-set-prologue" class="btn-secondary" type="button">重看开场漫画</button>
         <button id="btn-set-tutorial" class="btn-secondary" type="button">重玩新手教程</button>
         <button id="btn-set-youkai" class="btn-secondary" type="button">直接体验 YouKai Boss 战</button>
         <button id="btn-settings-close" class="btn-primary" type="button">完成并返回战斗 (Esc)</button>
@@ -392,6 +536,19 @@
   <div id="cinematic-caption" class="hidden" aria-live="polite">
     <div id="cinematic-caption-text" class="cinematic-caption-text"></div>
     <div class="cinematic-caption-hint">点击或按空格继续</div>
+  </div>
+
+  <!-- 开局前《绝区零》式漫画分镜过场（仅首次开局播放，可随时跳过） -->
+  <div id="prologue-overlay" class="prologue-overlay hidden" aria-live="polite">
+    <div class="prologue-topbar">
+      <div class="prologue-badge">PROLOGUE · 第零观测节点档案</div>
+      <button id="btn-prologue-skip" class="prologue-skip-btn" type="button">跳过开场 (Esc)</button>
+    </div>
+    <div id="prologue-frame" class="prologue-frame">
+      <div id="prologue-stage" class="prologue-stage"></div>
+      <div class="prologue-progress"><div id="prologue-progress-bar" class="prologue-progress-fill"></div></div>
+    </div>
+    <div id="prologue-hint" class="prologue-hint">左键点击 / 空格继续下一格 · Esc 或右上角跳过开场</div>
   </div>
 
   <!-- 新手教程面板（开局介绍与正式游戏之间，可随时跳过） -->
@@ -425,6 +582,6 @@
   </div>
   <button id="btn-p2-skip" class="p2-skip-btn hidden" type="button">跳过过场 (Esc)</button>
 
-  <script type="module" src="./game3d.js?v=20261210_p7"></script>
+  <script type="module" src="./game3d.js?v=20261213_p14"></script>
 </body>
 </html>

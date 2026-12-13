@@ -2,6 +2,7 @@
 """
 FAIRY 结印防线 · 3D 次元裂隙 — 双 DeepSeek 通道后端 & 严格平衡裁判层
 - 蓝方通道 A (/api/agent/decide): Fairy 战术副官（引力做球/破盾协同）
+- 蓝方通道 A-Forge (/api/agent/forge_options): 受限战术技能锻造（白名单 + 有得必有失 + 3/3 硬上限）
 - 红方通道 B (/api/agent/enemy_director): Overlord 敌军导演（分析真人+蓝方弱点、从 7 兵种素材池保守挑兵调优）
 - 所有 AI 输出必须经过后端确定性 Guardrail Validator（怜悯锁 / 保守步进上限 / 有得必有失白名单 / 次数硬封顶）
 """
@@ -19,6 +20,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -103,15 +105,60 @@ def _clamp(val: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
 
 
-def _post_deepseek(payload: dict[str, Any], timeout: float = 5.0) -> dict[str, Any] | None:
-    if not LLM_CFG["api_key"]:
+def _normalize_completions_url(base_url: str) -> str:
+    b = (base_url or "https://api.deepseek.com/v1").strip().rstrip("/")
+    if b.endswith("/chat/completions"):
+        return b
+    if b.endswith("/v1"):
+        return f"{b}/chat/completions"
+    return f"{b}/v1/chat/completions"
+
+
+def _effective_llm_cfg(headers: Any = None) -> dict[str, Any]:
+    eff = dict(LLM_CFG)
+    eff["key_source"] = "env" if eff.get("api_key") else "local"
+    if headers is None:
+        return eff
+    byok_key = (headers.get("X-BYOK-Api-Key") or "").strip()
+    byok_base = (headers.get("X-BYOK-Base-Url") or "").strip().rstrip("/")
+    byok_model = (headers.get("X-BYOK-Model") or "").strip()
+    if byok_key and not byok_key.startswith("your_") and len(byok_key) >= 12:
+        eff["api_key"] = byok_key
+        eff["key_source"] = "byok"
+    if byok_base and (byok_base.startswith("https://") or byok_base.startswith("http://")):
+        eff["base_url"] = byok_base
+    if byok_model:
+        eff["model"] = byok_model[:80]
+    return eff
+
+
+def _extract_usage(raw: dict[str, Any] | None) -> dict[str, int] | None:
+    if not isinstance(raw, dict):
         return None
+    u = raw.get("usage")
+    if not isinstance(u, dict):
+        return None
+    try:
+        pt = int(u.get("prompt_tokens") or 0)
+        ct = int(u.get("completion_tokens") or 0)
+        tt = int(u.get("total_tokens") or (pt + ct))
+        return {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": tt}
+    except Exception:
+        return None
+
+
+def _post_deepseek(payload: dict[str, Any], timeout: float = 5.0, cfg: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    eff = cfg or LLM_CFG
+    if not eff.get("api_key"):
+        return None
+    body = dict(payload)
+    body.setdefault("model", eff["model"])
     req = urllib.request.Request(
-        f"{LLM_CFG['base_url']}/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
+        _normalize_completions_url(eff["base_url"]),
+        data=json.dumps(body).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {LLM_CFG['api_key']}",
+            "Authorization": f"Bearer {eff['api_key']}",
         },
         method="POST",
     )
@@ -244,17 +291,17 @@ ALLY_TOOLS = [
 
 ALLY_SYSTEM_PROMPT = (
     "你是《FAIRY 结印防线 · 3D》的蓝方 AI 战术副官 Fairy，正与人类玩家联手对抗红方 AI 导演 OVERLORD。"
-    "回复简短（不超过28个中文字符），每次必须调用 1~2 个工具切实协同玩家："
-    "0) 若 boss_alive 为 True（YouKai Boss 战），优先调用 deploy_gravity_well 触发金色协同 QTE 线配合玩家；"
-    "1) 若敌人>=3，可优先 deploy_gravity_well 聚怪（仅 YouKai Boss 战开启金色 QTE 线）；"
-    "2) 若在场有 disruptor(SP干扰塔) 优先 deploy_drone_strike 点杀；"
-    "3) 若有 phase(相位幽灵) 优先 mark_priority_target 瘫痪其闪现；"
-    "4) 若有 insulator(绝缘甲虫) 优先 tactical_freeze 破甲；"
-    "5) HP<55 优先护盾，MP<32 优先补蓝。"
+    "回复简短（不超过28个中文字符），务必参考玩家委派的战术方针、跨局记忆和最近工具真实战果反馈，每次调用 1~2 个工具切实协同玩家："
+    "0) 若战术方针为 defend（保核求生），血/盾偏低优先 deploy_aegis_shield，其次 tactical_freeze；"
+    "   若为 overdrive（攒大做球），优先 deploy_gravity_well 聚怪 + overclock_sp / supply_mp；"
+    "   若为 snipe（专杀特化），优先 deploy_drone_strike 点杀干扰塔/高危怪 + mark_priority_target；"
+    "1) 若 boss_alive 为 True（YouKai Boss 战），优先 deploy_gravity_well 触发金色协同 QTE 线；"
+    "2) 若有 disruptor(SP干扰塔) 优先 deploy_drone_strike 点杀；若有 phase(相位幽灵) 优先 mark_priority_target 瘫痪闪现；"
+    "3) 若有 insulator(绝缘甲虫) 优先 tactical_freeze 破甲；HP<55 优先护盾，MP<32 优先补蓝。"
 )
 
 
-def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any]) -> dict[str, Any]:
+def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: str = "balanced") -> dict[str, Any]:
     t = (text or "").strip().lower()
     hp = float(st.get("hp", 100))
     mp = float(st.get("mp", 100))
@@ -263,6 +310,7 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any]) -> dict[st
     boss_alive = bool(st.get("boss_alive", False))
     enemy_count = int(st.get("enemy_count", 0))
     kinds = set(st.get("enemy_kinds") or [])
+    strat = strategy if strategy in ("balanced", "defend", "overdrive", "snipe") else "balanced"
 
     if t:
         if any(k in t for k in ("引力", "聚怪", "做球", "划线", "连携", "配合")):
@@ -344,6 +392,56 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any]) -> dict[st
                 "tool_calls": [{"name": "deploy_drone_strike", "args": {"target_kind": tk, "count": 3}}],
             }
 
+    # 按玩家委派的战术方针执行自主闭环协同
+    if strat == "defend":
+        if hp < 78 or shield < 25:
+            return {
+                "source": "local",
+                "thought": "执行【保核求生】方针，部署六棱护盾加固核心！",
+                "tool_calls": [{"name": "deploy_aegis_shield", "args": {"shield": 38, "heal": 14}}],
+            }
+        if enemy_count >= 2:
+            return {
+                "source": "local",
+                "thought": "执行【保核求生】方针，寒冰脉冲冻结减速来袭敌群！",
+                "tool_calls": [{"name": "tactical_freeze", "args": {"duration": 3.6}}],
+            }
+    elif strat == "overdrive":
+        if enemy_count >= 2:
+            return {
+                "source": "local",
+                "thought": "执行【攒大做球】方针，引力黑洞聚怪 + SP 共振充能！",
+                "tool_calls": [
+                    {"name": "deploy_gravity_well", "args": {"duration": 6.0}},
+                    {"name": "overclock_sp", "args": {"amount": 14}},
+                ],
+            }
+        if mp < 55:
+            return {
+                "source": "local",
+                "thought": "执行【攒大做球】方针，提前补蓝并推高 SP！",
+                "tool_calls": [
+                    {"name": "supply_mp", "args": {"amount": 36}},
+                    {"name": "overclock_sp", "args": {"amount": 12}},
+                ],
+            }
+    elif strat == "snipe":
+        if "disruptor" in kinds:
+            return {
+                "source": "local",
+                "thought": "执行【专杀特化】方针，浮游炮精准点杀 SP 干扰塔！",
+                "tool_calls": [{"name": "deploy_drone_strike", "args": {"target_kind": "disruptor", "count": 3}}],
+            }
+        if "phase" in kinds:
+            return {
+                "source": "local",
+                "thought": "执行【专杀特化】方针，锁定相位幽灵并调动浮游炮！",
+                "tool_calls": [
+                    {"name": "mark_priority_target", "args": {"target_kind": "phase"}},
+                    {"name": "deploy_drone_strike", "args": {"target_kind": "phase", "count": 2}},
+                ],
+            }
+
     # 自动战术协同优先级
     if hp < 56 and shield < 18:
         return {
@@ -400,20 +498,40 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any]) -> dict[st
     }
 
 
-def call_ally_agent(trigger: str, text: str, st: dict[str, Any]) -> dict[str, Any]:
-    if not LLM_CFG["api_key"]:
-        return _local_ally_fallback(trigger, text, st)
+def call_ally_agent(
+    trigger: str,
+    text: str,
+    st: dict[str, Any],
+    strategy: str = "balanced",
+    memory: list[dict[str, Any]] | None = None,
+    prev_profile: str = "",
+    cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    eff = cfg or _effective_llm_cfg()
+    strat = strategy if strategy in ("balanced", "defend", "overdrive", "snipe") else "balanced"
+    if not eff.get("api_key"):
+        res = _local_ally_fallback(trigger, text, st, strat)
+        res["key_source"] = eff.get("key_source", "local")
+        res["strategy"] = strat
+        res["usage"] = None
+        res["latency_ms"] = 0
+        return res
 
+    mem_items = [m for m in (memory or [])[-4:] if isinstance(m, dict)]
+    mem_str = "；".join(f"W{m.get('wave', '?')}:{m.get('tool', '?')}->{m.get('outcome', '')}" for m in mem_items) or "尚无"
     user_msg = (
-        f"触发: {trigger} | 玩家指令: {text or '(自动协同)'}\n"
+        f"触发: {trigger} | 战术方针: {strat} | 玩家指令: {text or '(自动协同)'}\n"
+        f"跨局玩家画像: {str(prev_profile or '首次作战')[:60]}\n"
+        f"最近工具战果反馈: {mem_str}\n"
         f"状态: HP={int(st.get('hp',100))}, 护盾={int(st.get('shield',0))}, "
         f"MP={int(st.get('mp',100))}, SP={int(st.get('sp',0))}%, 波次={st.get('wave',1)}, "
         f"敌人数={st.get('enemy_count',0)}, 在场兵种={st.get('enemy_kinds', [])}, "
         f"Boss在场={bool(st.get('boss_alive',False))}, Boss有加密盾={bool(st.get('boss_shield_active',False))}"
     )
+    t0 = time.perf_counter()
     raw = _post_deepseek(
         {
-            "model": LLM_CFG["model"],
+            "model": eff["model"],
             "messages": [
                 {"role": "system", "content": ALLY_SYSTEM_PROMPT},
                 {"role": "user", "content": user_msg},
@@ -423,10 +541,17 @@ def call_ally_agent(trigger: str, text: str, st: dict[str, Any]) -> dict[str, An
             "temperature": 0.4,
             "max_tokens": 170,
         },
-        timeout=4.8,
+        timeout=5.2,
+        cfg=eff,
     )
+    lat_ms = round((time.perf_counter() - t0) * 1000)
     if not raw:
-        return _local_ally_fallback(trigger, text, st)
+        res = _local_ally_fallback(trigger, text, st, strat)
+        res["key_source"] = eff.get("key_source", "local")
+        res["strategy"] = strat
+        res["usage"] = None
+        res["latency_ms"] = lat_ms
+        return res
     try:
         msg = raw["choices"][0]["message"]
         thought = (msg.get("content") or "").strip()
@@ -441,21 +566,45 @@ def call_ally_agent(trigger: str, text: str, st: dict[str, Any]) -> dict[str, An
             args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
             parsed.append({"name": name, "args": args})
         if not parsed:
-            fb = _local_ally_fallback(trigger, text, st)
+            fb = _local_ally_fallback(trigger, text, st, strat)
             parsed = fb["tool_calls"]
             thought = thought or fb["thought"]
         return {
             "source": "llm",
-            "model": LLM_CFG["model"],
+            "key_source": eff.get("key_source", "env"),
+            "model": eff["model"],
+            "strategy": strat,
             "thought": (thought or "蓝方战术支援已到位")[:72],
             "tool_calls": parsed[:2],
+            "usage": _extract_usage(raw),
+            "latency_ms": lat_ms,
         }
     except Exception:
-        return _local_ally_fallback(trigger, text, st)
+        res = _local_ally_fallback(trigger, text, st, strat)
+        res["key_source"] = eff.get("key_source", "local")
+        res["strategy"] = strat
+        res["usage"] = None
+        res["latency_ms"] = lat_ms
+        return res
 
 
 # ==================== 通道 B：红方 OVERLORD 敌军导演 & 保守护栏裁决器 ====================
 VALID_ENEMY_KINDS = ("glitch", "tank", "insulator", "phase", "disruptor", "splitter")
+ENEMY_LABELS = {
+    "glitch": "故障蜂",
+    "tank": "重甲蟹",
+    "insulator": "绝缘甲虫",
+    "phase": "相位幽灵",
+    "disruptor": "SP干扰塔",
+    "splitter": "裂变晶核",
+}
+AFFIX_LABELS = {
+    "none": "⚔ 常规推进 · 全阵均衡",
+    "insulated_shell": "⚡ 绝缘甲壳 · 抗雷怕冰",
+    "phase_blink": "👻 相位跃迁 · 锁敌瘫痪",
+    "sp_jammer": "📡 SP干扰场 · 急斩浮标",
+    "split_swarm": "💠 裂变集群 · 聚怪全收",
+}
 VALID_AFFIXES = {
     "none": "标准编队",
     "insulated_shell": "绝缘甲壳（抗雷 -40%，吃 V 冰冻立即碎甲 1.5x 易伤）",
@@ -466,29 +615,92 @@ VALID_AFFIXES = {
 
 ENEMY_DIRECTOR_PROMPT = (
     "你是《FAIRY 结印防线 · 3D》的红方敌军战术导演 OVERLORD（独立于蓝方 AI）。"
-    "你的任务：分析上一波人类玩家与蓝方 Fairy 的战术习惯和弱点，从 6 种常规兵种库里挑选下一波阵容，"
+    "你的任务：分析上一波人类玩家与蓝方 Fairy 的战术习惯和弱点，严格从本关允许兵种里挑选下一波阵容，"
     "给出保守、有破解法的反制调整（绝不把真人队欺负死！）。\n"
-    "可选兵种: glitch(常规快蜂), tank(慢速重甲), insulator(绝缘甲虫-抗W雷怕V冰), "
+    "全兵种参考: glitch(常规快蜂), tank(慢速重甲), insulator(绝缘甲虫-抗W雷怕V冰), "
     "phase(相位幽灵-周期闪现怕Agent锁定), disruptor(SP干扰塔-极脆压制SP), splitter(裂变晶核-死后裂出2脆体)。\n"
     "只返回严格 JSON 对象（不要 markdown 代码块），格式如下：\n"
     '{"roster":["glitch","insulator",...],"hp_mult":1.05,"speed_mult":1.03,"dmg_mult":1.02,'
-    '"affix":"insulated_shell","red_brief":"红方30字内反制宣言","blue_counter":"蓝方Fairy30字内识破对策"}'
+    '"affix":"insulated_shell","detected_habit":"22字内观测到的玩家习惯",'
+    '"red_brief":"红方30字内反制宣言","blue_counter":"蓝方Fairy30字内识破对策",'
+    '"fairy_plan":"28字内Fairy具体协同拆招计划"}'
 )
+
+
+def _derive_detected_habit(tele: dict[str, Any], fast_streak: int, silent_ease: bool) -> str:
+    spells = tele.get("spell_counts") or {}
+    v_cnt = int(spells.get("V", 0))
+    z_cnt = int(spells.get("Z", 0))
+    w_cnt = int(spells.get("W", 0))
+    rifts = int(tele.get("rifts_used", 0))
+    if w_cnt >= max(2, v_cnt + 1):
+        return f"高频 W 雷暴清场 ({w_cnt} 次)"
+    if rifts >= 2:
+        return f"空间裂隙高频爆发 ({rifts} 次)"
+    if v_cnt >= max(2, z_cnt + 1):
+        return f"高频 V 寒冰控场 ({v_cnt} 次)"
+    if z_cnt >= 2:
+        return f"偏重 Z 火球定点轰炸 ({z_cnt} 次)"
+    if fast_streak >= 2 and not silent_ease:
+        return f"连续速通推进 (x{fast_streak})"
+    return "均衡切换画符与普攻"
+
+
+def _derive_fairy_plan(affix: str, strategy: str) -> str:
+    base = {
+        "insulated_shell": "先手 V 寒冰碎甲，再接普攻/裂隙收割",
+        "phase_blink": "红框锁定即刻瘫痪幽灵，集火带走",
+        "sp_jammer": "浮游炮+单指急斩优先拔除干扰塔",
+        "split_swarm": "引力球聚拢裂变子体后统一清场",
+    }.get(affix, "中路引力聚怪并保留 30 MP 应对突发")
+    strat_tag = {
+        "defend": "（保核求生：优先维持护盾）",
+        "overdrive": "（攒大做球：加速充能拉裂隙）",
+        "snipe": "（专杀特化：优先清除高危单位）",
+    }.get(strategy, "")
+    return f"{base}{strat_tag}"[:48]
+
+
+def _format_roster_summary(roster: list[str]) -> list[str]:
+    counts: dict[str, int] = {}
+    for k in roster:
+        counts[k] = counts.get(k, 0) + 1
+    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [f"{ENEMY_LABELS.get(k, k)} ×{cnt}" for k, cnt in ordered]
 
 
 def validate_enemy_plan(raw_plan: dict[str, Any], tele: dict[str, Any]) -> dict[str, Any]:
     """红方导演平衡裁判层：
+    - 支持按关卡白名单 (allowed_kinds / stage / stage_waves) 控制逐关递增的怪物种类与数量；
     - 连续速通 (fast_clear_streak) 越高，红方单波增强上限与特殊兵种占比越大；
     - 绝不在前端暴露怜悯值；仅在玩家连败 >= 2 局 (loss_streak >= 2) 时静默小幅降难。
     """
     next_wave = max(2, int(tele.get("next_wave", 2)))
+    stage = int(tele.get("stage", 0) or 0)
+    stage_waves = int(tele.get("stage_waves", 0) or 0)
+    strategy = str(tele.get("agent_strategy") or "balanced")
     fast_streak = max(0, int(tele.get("fast_clear_streak", 0)))
     loss_streak = max(0, int(tele.get("loss_streak", 0)))
     control_mode = str(tele.get("control_mode") or "gesture")
     silent_ease = loss_streak >= 2
 
-    # 1. 目标数量：随波次与连胜温和递增，连败时静默减少
-    base_count = min(11, 6 + (next_wave - 1) + min(2, fast_streak))
+    raw_allowed = tele.get("allowed_kinds")
+    allowed_list: list[str] = []
+    if isinstance(raw_allowed, list):
+        for k in raw_allowed:
+            if isinstance(k, str) and k in VALID_ENEMY_KINDS and k not in allowed_list:
+                allowed_list.append(k)
+    if not allowed_list:
+        allowed_list = list(VALID_ENEMY_KINDS)
+    allowed_set = set(allowed_list)
+
+    # 1. 目标数量：第 2 关中等波次、第 3 关高压多兵种波次；连败时静默减少
+    if stage == 2:
+        base_count = min(10, 6 + (next_wave - 1) + min(1, fast_streak))
+    elif stage == 3:
+        base_count = min(13, 8 + (next_wave - 1) + min(2, fast_streak))
+    else:
+        base_count = min(11, 6 + (next_wave - 1) + min(2, fast_streak))
     if silent_ease:
         base_count = max(5, base_count - 1)
 
@@ -497,10 +709,11 @@ def validate_enemy_plan(raw_plan: dict[str, Any], tele: dict[str, Any]) -> dict[
     cleaned: list[str] = []
     if isinstance(raw_roster, list):
         for k in raw_roster:
-            if isinstance(k, str) and k in VALID_ENEMY_KINDS:
+            if isinstance(k, str) and k in allowed_set:
                 cleaned.append(k)
     if not cleaned:
-        cleaned = ["glitch", "insulator", "tank", "splitter"]
+        fallback_order = ["glitch", "insulator", "tank", "splitter", "phase", "disruptor"]
+        cleaned = [k for k in fallback_order if k in allowed_set] or ["glitch"]
 
     roster: list[str] = []
     special_counts: dict[str, int] = {}
@@ -511,14 +724,14 @@ def validate_enemy_plan(raw_plan: dict[str, Any], tele: dict[str, Any]) -> dict[
         idx += 1
         if cand != "glitch":
             if special_counts.get(cand, 0) >= max_each_special:
-                cand = "glitch"
+                cand = "glitch" if "glitch" in allowed_set else cleaned[0]
             else:
                 special_counts[cand] = special_counts.get(cand, 0) + 1
         roster.append(cand)
         if idx > 48:
-            roster.append("glitch")
+            roster.append("glitch" if "glitch" in allowed_set else cleaned[0])
 
-    has_boss = next_wave % 3 == 0
+    has_boss = (next_wave >= stage_waves) if stage_waves >= 2 else (next_wave % 3 == 0)
 
     # 3. 数值步进上限：速通连胜越多，红方增幅空间越大；仅连败 >= 2 局才静默降难
     try:
@@ -534,6 +747,7 @@ def validate_enemy_plan(raw_plan: dict[str, Any], tele: dict[str, Any]) -> dict[
     except Exception:
         dmg_mult = 1.03
 
+    affix = str(raw_plan.get("affix") or "none")
     if silent_ease:
         # 连败 2 局以上静默降难（绝不向玩家展示任何怜悯提示）
         ease_step = 0.04 * min(3, loss_streak - 1)
@@ -555,9 +769,22 @@ def validate_enemy_plan(raw_plan: dict[str, Any], tele: dict[str, Any]) -> dict[
         hp_mult = _clamp(max(hp_mult, hp_floor), 0.98, hp_cap)
         speed_mult = _clamp(max(speed_mult, spd_floor), 0.96, spd_cap)
         dmg_mult = _clamp(max(dmg_mult, dmg_floor), 0.98, dmg_cap)
-        affix = str(raw_plan.get("affix") or "none")
         if affix not in VALID_AFFIXES:
             affix = "none"
+        affix_req = {
+            "insulated_shell": "insulator",
+            "phase_blink": "phase",
+            "sp_jammer": "disruptor",
+            "split_swarm": "splitter",
+        }
+        req_kind = affix_req.get(affix)
+        if req_kind and req_kind not in allowed_set:
+            if "insulator" in allowed_set:
+                affix = "insulated_shell"
+            elif "splitter" in allowed_set:
+                affix = "split_swarm"
+            else:
+                affix = "none"
 
     red_brief = str(raw_plan.get("red_brief") or "").strip()[:48]
     blue_counter = str(raw_plan.get("blue_counter") or "").strip()[:48]
@@ -570,6 +797,16 @@ def validate_enemy_plan(raw_plan: dict[str, Any], tele: dict[str, Any]) -> dict[
     if not blue_counter:
         blue_counter = "Fairy：已识破敌阵，准备中路引力做球。"
 
+    detected_habit = str(raw_plan.get("detected_habit") or "").strip()[:36] or _derive_detected_habit(tele, fast_streak, silent_ease)
+    fairy_plan = str(raw_plan.get("fairy_plan") or "").strip()[:48] or _derive_fairy_plan(affix, strategy)
+    hp_pct = round((hp_mult - 1.0) * 100)
+    spd_pct = round((speed_mult - 1.0) * 100)
+    dmg_pct = round((dmg_mult - 1.0) * 100)
+    if silent_ease or (hp_pct <= 0 and spd_pct <= 0 and dmg_pct <= 0):
+        threat_delta = "常规轮换编队"
+    else:
+        threat_delta = f"HP {hp_pct:+d}% · 速度 {spd_pct:+d}% · 攻击 {dmg_pct:+d}%"
+
     return {
         "ok": True,
         "source": raw_plan.get("source", "local"),
@@ -580,8 +817,13 @@ def validate_enemy_plan(raw_plan: dict[str, Any], tele: dict[str, Any]) -> dict[
         "speed_mult": round(speed_mult, 3),
         "dmg_mult": round(dmg_mult, 3),
         "affix": affix,
+        "affix_label": AFFIX_LABELS.get(affix, AFFIX_LABELS["none"]),
+        "detected_habit": detected_habit,
+        "roster_summary": _format_roster_summary(roster),
+        "threat_delta": threat_delta,
         "red_brief": red_brief,
         "blue_counter": blue_counter,
+        "fairy_plan": fairy_plan,
     }
 
 
@@ -592,8 +834,10 @@ def _local_enemy_director_fallback(tele: dict[str, Any]) -> dict[str, Any]:
     w_cnt = int(spells.get("W", 0))
     rifts = int(tele.get("rifts_used", 0))
     next_wave = int(tele.get("next_wave", 2))
+    raw_allowed = tele.get("allowed_kinds")
+    allowed = set(raw_allowed) if isinstance(raw_allowed, list) and raw_allowed else set(VALID_ENEMY_KINDS)
 
-    if w_cnt >= max(2, v_cnt + 1):
+    if w_cnt >= max(2, v_cnt + 1) and "insulator" in allowed:
         plan = {
             "source": "local",
             "roster": ["insulator", "glitch", "insulator", "tank", "glitch", "splitter"],
@@ -601,10 +845,12 @@ def _local_enemy_director_fallback(tele: dict[str, Any]) -> dict[str, Any]:
             "speed_mult": 1.03,
             "dmg_mult": 1.02,
             "affix": "insulated_shell",
+            "detected_habit": f"高频 W 雷暴清场 ({w_cnt} 次)",
             "red_brief": "侦测到高频 W 雷暴清场 → 编入【绝缘甲虫】抗雷反制！",
             "blue_counter": "Fairy：绝缘甲虫怕 V 寒冰碎甲，画 V 或等我寒冰脉冲破防！",
+            "fairy_plan": "先手 V 寒冰破甲 + 普攻快速收割绝缘甲虫",
         }
-    elif rifts >= 2:
+    elif rifts >= 2 and "disruptor" in allowed:
         plan = {
             "source": "local",
             "roster": ["disruptor", "glitch", "splitter", "disruptor", "tank", "glitch"],
@@ -612,10 +858,12 @@ def _local_enemy_director_fallback(tele: dict[str, Any]) -> dict[str, Any]:
             "speed_mult": 1.02,
             "dmg_mult": 1.03,
             "affix": "sp_jammer",
+            "detected_habit": f"空间裂隙高频爆发 ({rifts} 次)",
             "red_brief": "空间裂隙释放过频 → 投入【SP 干扰浮标】压制充能！",
             "blue_counter": "Fairy：干扰塔极脆，单手一划或交给我浮游炮立刻拔除！",
+            "fairy_plan": "浮游炮点杀干扰浮标，立即恢复 SP 充能节奏",
         }
-    elif v_cnt >= max(2, z_cnt + 1):
+    elif v_cnt >= max(2, z_cnt + 1) and "phase" in allowed:
         plan = {
             "source": "local",
             "roster": ["phase", "glitch", "phase", "tank", "splitter", "glitch"],
@@ -623,8 +871,10 @@ def _local_enemy_director_fallback(tele: dict[str, Any]) -> dict[str, Any]:
             "speed_mult": 1.04,
             "dmg_mult": 1.02,
             "affix": "phase_blink",
+            "detected_habit": f"高频 V 寒冰控场 ({v_cnt} 次)",
             "red_brief": "侦测到冰冻拖延打法 → 派遣【相位幽灵】周期闪现突防！",
             "blue_counter": "Fairy：相位幽灵被我锁定就会瘫痪，看红框集火收割！",
+            "fairy_plan": "自动锁定红框瘫痪相位幽灵，阻断闪现突进",
         }
     else:
         plan = {
@@ -634,26 +884,32 @@ def _local_enemy_director_fallback(tele: dict[str, Any]) -> dict[str, Any]:
             "speed_mult": 1.03,
             "dmg_mult": 1.03,
             "affix": "split_swarm",
+            "detected_habit": f"均衡推进防线（第 {next_wave} 波前测）",
             "red_brief": "投入【裂变晶核 + 混编小队】考验正面与聚怪防线！",
             "blue_counter": "Fairy：晶核会分裂脆皮子体，等我投引力球聚拢后一刀裂隙全收！",
+            "fairy_plan": "中路引力球聚拢分裂子体，雷暴/裂隙一次性清场",
         }
     return validate_enemy_plan(plan, tele)
 
 
-def call_enemy_director(tele: dict[str, Any]) -> dict[str, Any]:
-    if not LLM_CFG["api_key"]:
+def call_enemy_director(tele: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    eff = cfg or _effective_llm_cfg()
+    if not eff.get("api_key"):
         return _local_enemy_director_fallback(tele)
 
+    allowed_kinds = tele.get("allowed_kinds") or list(VALID_ENEMY_KINDS)
     user_msg = (
-        f"即将开始第 {tele.get('next_wave', 2)} 波 | 操控模式={tele.get('control_mode','gesture')}。\n"
+        f"第 {tele.get('stage', 3)} 关（共 {tele.get('stage_waves', 4)} 波）即将开始第 {tele.get('next_wave', 2)} 波 | "
+        f"允许兵种={allowed_kinds} | 操控模式={tele.get('control_mode','gesture')} | 蓝方策略={tele.get('agent_strategy','balanced')}。\n"
         f"上一波遥测: 剩余HP={tele.get('hp',100)}, 掉血={tele.get('hp_lost',0)}, "
         f"耗时={tele.get('wave_duration',20)}s, 连续速通={tele.get('fast_clear_streak',0)}波, "
         f"画符={tele.get('spell_counts',{})}, 裂隙={tele.get('rifts_used',0)}次, 蓝方已锻造={tele.get('forged_skills',[])}。\n"
-        "若连续速通>=1，请适当提高增幅并挑选针对性兵种（简短不超过22字），只返回严格 JSON。"
+        "roster 必须只从允许兵种里挑选；若连续速通>=1，请适当提高增幅并挑选针对性兵种，只返回严格 JSON。"
     )
+    t0 = time.perf_counter()
     raw = _post_deepseek(
         {
-            "model": LLM_CFG["model"],
+            "model": eff["model"],
             "messages": [
                 {"role": "system", "content": ENEMY_DIRECTOR_PROMPT},
                 {"role": "user", "content": user_msg},
@@ -662,7 +918,9 @@ def call_enemy_director(tele: dict[str, Any]) -> dict[str, Any]:
             "max_tokens": 260,
         },
         timeout=5.2,
+        cfg=eff,
     )
+    lat_ms = round((time.perf_counter() - t0) * 1000)
     if not raw:
         return _local_enemy_director_fallback(tele)
     try:
@@ -673,7 +931,11 @@ def call_enemy_director(tele: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(parsed, dict):
             return _local_enemy_director_fallback(tele)
         parsed["source"] = "llm"
-        return validate_enemy_plan(parsed, tele)
+        out = validate_enemy_plan(parsed, tele)
+        out["model"] = eff["model"]
+        out["usage"] = _extract_usage(raw)
+        out["latency_ms"] = lat_ms
+        return out
     except Exception:
         return _local_enemy_director_fallback(tele)
 
@@ -730,11 +992,11 @@ def validate_forge_response(selected_ids: list[str], reasons: dict[str, str], re
     upgrades_used = int(req_data.get("upgrades_used", 0))
     forged_skills = set(req_data.get("forged_skills") or [])
     if upgrades_used >= MAX_FORGES_PER_RUN:
-        return {"ok": True, "allowed": False, "reason": "本局锻造次数已达上限 (3/3)", "options": []}
+        return {"ok": True, "allowed": False, "source": "local", "reason": "本局锻造次数已达上限 (3/3)", "options": []}
 
     available = [item for item in FORGE_CATALOG.values() if item["skill"] not in forged_skills]
     if not available:
-        return {"ok": True, "allowed": False, "reason": "所有可改装技能槽位已满", "options": []}
+        return {"ok": True, "allowed": False, "source": "local", "reason": "所有可改装技能槽位已满", "options": []}
 
     chosen: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -760,20 +1022,22 @@ def validate_forge_response(selected_ids: list[str], reasons: dict[str, str], re
     return {
         "ok": True,
         "allowed": True,
+        "source": "local",
         "remaining_forges": MAX_FORGES_PER_RUN - upgrades_used,
         "max_forges": MAX_FORGES_PER_RUN,
         "options": chosen,
     }
 
 
-def call_forge_options(req_data: dict[str, Any]) -> dict[str, Any]:
+def call_forge_options(req_data: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    eff = cfg or _effective_llm_cfg()
     upgrades_used = int(req_data.get("upgrades_used", 0))
     forged_skills = set(req_data.get("forged_skills") or [])
     if upgrades_used >= MAX_FORGES_PER_RUN:
         return validate_forge_response([], {}, req_data)
 
     available = [item for item in FORGE_CATALOG.values() if item["skill"] not in forged_skills]
-    if not LLM_CFG["api_key"] or len(available) <= 3:
+    if not eff.get("api_key") or len(available) <= 3:
         return validate_forge_response([a["id"] for a in available[:3]], {}, req_data)
 
     catalog_desc = "\n".join(
@@ -783,18 +1047,21 @@ def call_forge_options(req_data: dict[str, Any]) -> dict[str, Any]:
         "你是蓝方军师 Fairy，正在为玩家挑选 3 张平衡技能改装卡（整局最多用 3 次，不可越界改数值）。\n"
         f"可选白名单 ID：\n{catalog_desc}\n"
         f"玩家上波遥测: 画符={req_data.get('spell_counts',{})}, HP={req_data.get('hp',100)}, "
-        f"红方即将派出的词缀={req_data.get('enemy_affix','none')}, 玩家偏好={req_data.get('custom_wish','') or '无'}。\n"
+        f"红方即将派出的词缀={req_data.get('enemy_affix','none')}, 跨局记忆={req_data.get('prev_profile','') or '无'}。\n"
         '请只返回严格 JSON: {"ids":["ID1","ID2","ID3"],"reasons":{"ID1":"20字内推荐理由",...}}'
     )
+    t0 = time.perf_counter()
     raw = _post_deepseek(
         {
-            "model": LLM_CFG["model"],
+            "model": eff["model"],
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.45,
             "max_tokens": 220,
         },
         timeout=4.5,
+        cfg=eff,
     )
+    lat_ms = round((time.perf_counter() - t0) * 1000)
     if not raw:
         return validate_forge_response([a["id"] for a in available[:3]], {}, req_data)
     try:
@@ -806,6 +1073,9 @@ def call_forge_options(req_data: dict[str, Any]) -> dict[str, Any]:
         reasons = parsed.get("reasons") if isinstance(parsed.get("reasons"), dict) else {}
         res = validate_forge_response(ids, reasons, req_data)
         res["source"] = "llm"
+        res["model"] = eff["model"]
+        res["usage"] = _extract_usage(raw)
+        res["latency_ms"] = lat_ms
         return res
     except Exception:
         return validate_forge_response([a["id"] for a in available[:3]], {}, req_data)
@@ -861,15 +1131,17 @@ def _ordered_breaks(broken: set[str]) -> list[str]:
     return [name for name in ("break_1", "break_2", "break_3") if name in broken]
 
 
-def _debate_llm(body: dict[str, Any], user_text: str, broken: set[str], seed_flags: set[str]) -> tuple[str | None, dict[str, str] | None]:
-    if not LLM_CFG["api_key"] or not user_text:
-        return None, None
+def _debate_llm(body: dict[str, Any], user_text: str, broken: set[str], seed_flags: set[str], cfg: dict[str, Any] | None = None) -> tuple[str | None, dict[str, str] | None, dict[str, int] | None, int]:
+    eff = cfg or _effective_llm_cfg()
+    if not eff.get("api_key") or not user_text:
+        return None, None, None, 0
     history = body.get("history") if isinstance(body.get("history"), list) else []
     hist_str = "\n".join(f"{h.get('speaker', '?')}: {h.get('text', '')}" for h in history[-6:] if isinstance(h, dict))
     intent_list = "、".join(DEBATE_INTENTS)
+    t0 = time.perf_counter()
     raw = _post_deepseek(
         {
-            "model": LLM_CFG["model"],
+            "model": eff["model"],
             "messages": [
                 {
                     "role": "system",
@@ -894,9 +1166,11 @@ def _debate_llm(body: dict[str, Any], user_text: str, broken: set[str], seed_fla
             "response_format": {"type": "json_object"},
         },
         timeout=6.0,
+        cfg=eff,
     )
+    lat_ms = round((time.perf_counter() - t0) * 1000)
     if not raw:
-        return None, None
+        return None, None, None, lat_ms
     try:
         content = (raw["choices"][0]["message"].get("content") or "").strip()
         if content.startswith("```"):
@@ -904,7 +1178,7 @@ def _debate_llm(body: dict[str, Any], user_text: str, broken: set[str], seed_fla
         parsed = json.loads(content)
         intent = str(parsed.get("intent") or "")
         if intent not in DEBATE_INTENTS:
-            return None, None
+            return None, None, None, lat_ms
         mood = str(parsed.get("mood") or "smirk")
         if mood not in DEBATE_REPLY_MOODS:
             mood = "smirk"
@@ -912,12 +1186,13 @@ def _debate_llm(body: dict[str, Any], user_text: str, broken: set[str], seed_fla
             "mood": mood,
             "youkai_reply": str(parsed.get("youkai_reply") or "")[:160],
             "fairy_reply": str(parsed.get("fairy_reply") or "")[:100],
-        }
+        }, _extract_usage(raw), lat_ms
     except Exception:
-        return None, None
+        return None, None, None, lat_ms
 
 
-def call_youkai_debate(body: dict[str, Any]) -> dict[str, Any]:
+def call_youkai_debate(body: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    eff = cfg or _effective_llm_cfg()
     user_text = str(body.get("text") or "").strip()
     broken = {k for k in (body.get("broken") or []) if k in ("break_1", "break_2", "break_3")}
     seed_flags = {k for k in (body.get("seed_flags") or []) if k in ("same_syntax", "restraint_wager")}
@@ -927,10 +1202,12 @@ def call_youkai_debate(body: dict[str, Any]) -> dict[str, Any]:
     choice_intent = str(body.get("choice_intent") or "")
     source = "local"
     llm_reply: dict[str, str] | None = None
+    usage: dict[str, int] | None = None
+    lat_ms = 0
     if choice_intent in DEBATE_INTENTS:
         intent = choice_intent
     else:
-        intent, llm_reply = _debate_llm(body, user_text, broken, seed_flags)
+        intent, llm_reply, usage, lat_ms = _debate_llm(body, user_text, broken, seed_flags, eff)
         if intent:
             source = "llm"
         else:
@@ -982,6 +1259,9 @@ def call_youkai_debate(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "ok": True,
         "source": source,
+        "model": eff["model"] if source == "llm" else "local-tactical-v2",
+        "usage": usage,
+        "latency_ms": lat_ms,
         "intent": intent,
         "youkai_reply": reply["youkai_reply"],
         "fairy_reply": reply["fairy_reply"],
@@ -994,6 +1274,156 @@ def call_youkai_debate(body: dict[str, Any]) -> dict[str, Any]:
         "turn": turn,
         "outcome": outcome,
     }
+
+
+# ==================== BYOK 连通性测试 & 赛后真实战绩 AI 复盘 ====================
+def call_test_connection(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    eff = cfg or _effective_llm_cfg()
+    if not eff.get("api_key"):
+        return {
+            "ok": True,
+            "connected": False,
+            "source": "local",
+            "key_source": "local",
+            "model": "local-tactical-v2",
+            "latency_ms": 0,
+            "usage": None,
+            "message": "未配置 API Key，当前使用离线战术引擎。",
+        }
+    t0 = time.perf_counter()
+    raw = _post_deepseek(
+        {
+            "model": eff["model"],
+            "messages": [{"role": "user", "content": "请只回复两个字母：OK"}],
+            "temperature": 0,
+            "max_tokens": 8,
+        },
+        timeout=7.0,
+        cfg=eff,
+    )
+    lat_ms = round((time.perf_counter() - t0) * 1000)
+    if not raw:
+        return {
+            "ok": True,
+            "connected": False,
+            "source": "local",
+            "key_source": eff.get("key_source", "byok"),
+            "model": eff["model"],
+            "latency_ms": lat_ms,
+            "usage": None,
+            "message": "云端连接失败，请核对 Base URL、模型名或 API Key。",
+        }
+    return {
+        "ok": True,
+        "connected": True,
+        "source": "llm",
+        "key_source": eff.get("key_source", "byok"),
+        "model": eff["model"],
+        "latency_ms": lat_ms,
+        "usage": _extract_usage(raw),
+        "message": f"云端连通正常（{eff['model']} · {lat_ms}ms）",
+    }
+
+
+def _local_reflection_fallback(req_data: dict[str, Any]) -> dict[str, Any]:
+    spells = req_data.get("spell_counts") or {}
+    v_cnt = int(spells.get("V", 0))
+    z_cnt = int(spells.get("Z", 0))
+    w_cnt = int(spells.get("W", 0))
+    o_cnt = int(spells.get("O", 0))
+    wave = int(req_data.get("wave", 1))
+    hp = int(req_data.get("hp", 0))
+    score = int(req_data.get("score", 0))
+    rifts = int(req_data.get("rifts_used", 0))
+    agent_tools = int(req_data.get("agent_tools", 0))
+    outcome = str(req_data.get("outcome") or "gameover")
+    top_glyph, top_cnt = max([("V寒冰", v_cnt), ("Z陨星", z_cnt), ("W雷暴", w_cnt), ("O护盾", o_cnt)], key=lambda x: x[1])
+    won = outcome != "gameover"
+    summary = (
+        f"第 {wave} 波{'突破终局' if won else '防线失守'}，总分 {score}，Fairy 协同介入 {agent_tools} 次。"
+    )
+    strength = (
+        f"高频调度{top_glyph}({top_cnt}次)与{rifts}次裂隙，火力节奏明确。"
+        if (top_cnt > 0 or rifts > 0)
+        else "已初步建立单指与手势防线响应节奏。"
+    )
+    if o_cnt <= 1 and hp < 50:
+        weakness = "护盾画符偏少，硬抗高压波次导致核心掉血偏快。"
+        next_tip = "下局开战先切【保核求生】方针，并预留 30 MP 展开五指护盾。"
+        memory_tag = f"偏好{top_glyph}输出，护盾覆盖偏低"
+    elif w_cnt >= v_cnt + 2:
+        weakness = "偏重雷暴清场，面对绝缘甲虫容易输出受阻。"
+        next_tip = "遇到绝缘体时先用 V 寒冰碎甲，或让 Fairy 提前寒冰脉冲。"
+        memory_tag = "主用W雷暴，需提示V碎甲配合"
+    else:
+        weakness = "引力聚怪后的爆发衔接仍有提升空间。"
+        next_tip = "可尝试【攒大做球】方针，等 Fairy 聚怪再接群攻/裂隙。"
+        memory_tag = f"擅长{top_glyph}，可深化人机协同做球"
+    return {
+        "ok": True,
+        "source": "local",
+        "model": "local-tactical-v2",
+        "usage": None,
+        "latency_ms": 0,
+        "summary": summary[:48],
+        "strength": strength[:38],
+        "weakness": weakness[:38],
+        "next_tip": next_tip[:44],
+        "memory_tag": memory_tag[:34],
+    }
+
+
+def call_post_run_reflection(req_data: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    eff = cfg or _effective_llm_cfg()
+    fb = _local_reflection_fallback(req_data)
+    if not eff.get("api_key"):
+        return fb
+    prompt = (
+        "你是蓝方 AI 副官 Fairy。根据下面这局真实战斗遥测数据，生成简洁、具体、不剧透任何剧情的战后复盘。\n"
+        f"数据: outcome={req_data.get('outcome')}, wave={req_data.get('wave')}, score={req_data.get('score')}, "
+        f"remain_hp={req_data.get('hp')}, kills={req_data.get('total_kills')}, spells={req_data.get('spell_counts',{})}, "
+        f"rifts={req_data.get('rifts_used',0)}, forged={req_data.get('forged_skills',[])}, "
+        f"agent_calls={req_data.get('agent_calls',0)}, agent_tools={req_data.get('agent_tools',0)}, "
+        f"strategy={req_data.get('strategy','balanced')}, prev_profile={req_data.get('prev_profile','') or '无'}。\n"
+        '严格返回 JSON: {"summary":"40字内总评","strength":"30字内亮点","weakness":"30字内短板","next_tip":"35字内下局建议","memory_tag":"28字内记住该玩家习惯的话"}'
+    )
+    t0 = time.perf_counter()
+    raw = _post_deepseek(
+        {
+            "model": eff["model"],
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.45,
+            "max_tokens": 240,
+            "response_format": {"type": "json_object"},
+        },
+        timeout=6.0,
+        cfg=eff,
+    )
+    lat_ms = round((time.perf_counter() - t0) * 1000)
+    if not raw:
+        return fb
+    try:
+        content = (raw["choices"][0]["message"].get("content") or "").strip()
+        if content.startswith("```"):
+            content = content.strip("`").lstrip("json").strip()
+        parsed = json.loads(content)
+        for k in ("summary", "strength", "weakness", "next_tip", "memory_tag"):
+            if not str(parsed.get(k) or "").strip():
+                return fb
+        return {
+            "ok": True,
+            "source": "llm",
+            "model": eff["model"],
+            "usage": _extract_usage(raw),
+            "latency_ms": lat_ms,
+            "summary": str(parsed["summary"]).strip()[:48],
+            "strength": str(parsed["strength"]).strip()[:38],
+            "weakness": str(parsed["weakness"]).strip()[:38],
+            "next_tip": str(parsed["next_tip"]).strip()[:44],
+            "memory_tag": str(parsed["memory_tag"]).strip()[:34],
+        }
+    except Exception:
+        return fb
 
 
 # ==================== 火山引擎豆包 TTS 推理接口（支持 Fairy & YouKai 复刻音色 + 本地磁盘缓存） ====================
@@ -1127,11 +1557,13 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
             self.send_error(404, "Not Found")
             return
         if clean_path == "/api/agent/status":
+            eff = _effective_llm_cfg(self.headers)
             self._send_json(
                 {
                     "ok": True,
-                    "llm_ready": bool(LLM_CFG["api_key"]),
-                    "model": LLM_CFG["model"] if LLM_CFG["api_key"] else "local-tactical-v2",
+                    "llm_ready": bool(eff["api_key"]),
+                    "key_source": eff["key_source"],
+                    "model": eff["model"] if eff["api_key"] else "local-tactical-v2",
                     "dual_channel": True,
                     "max_forges": MAX_FORGES_PER_RUN,
                     "youkai_tts_ready": bool(LLM_CFG["youkai_speaker"]),
@@ -1201,23 +1633,43 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": False, "error": "invalid json"}, 400)
             return
 
+        eff = _effective_llm_cfg(self.headers)
         if path == "/api/agent/decide":
             res = call_ally_agent(
                 str(body.get("trigger") or "auto"),
                 str(body.get("text") or ""),
                 body.get("state") if isinstance(body.get("state"), dict) else {},
+                str(body.get("strategy") or "balanced"),
+                body.get("memory") if isinstance(body.get("memory"), list) else [],
+                str(body.get("prev_profile") or ""),
+                cfg=eff,
             )
             res["ok"] = True
             self._send_json(res, 200)
             return
 
         if path == "/api/agent/enemy_director":
-            res = call_enemy_director(body)
+            res = call_enemy_director(body, cfg=eff)
+            self._send_json(res, 200)
+            return
+
+        if path == "/api/agent/forge_options":
+            res = call_forge_options(body, cfg=eff)
+            self._send_json(res, 200)
+            return
+
+        if path == "/api/agent/test_connection":
+            res = call_test_connection(cfg=eff)
+            self._send_json(res, 200)
+            return
+
+        if path == "/api/agent/reflect":
+            res = call_post_run_reflection(body, cfg=eff)
             self._send_json(res, 200)
             return
 
         if path == "/api/youkai/debate":
-            res = call_youkai_debate(body)
+            res = call_youkai_debate(body, cfg=eff)
             self._send_json(res, 200)
             return
 

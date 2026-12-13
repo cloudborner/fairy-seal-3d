@@ -1099,8 +1099,15 @@ export function createPhase2Cutscene(ctx) {
     S.lastShot = null;
     S.emitB = false;
     S.emitAcc = 0;
-    const pairs = [["V", "W"], ["V", "Z"], ["W", "Z"], ["Z", "V"]];
-    S.shieldSeq = pairs[Math.floor(Math.random() * pairs.length)];
+    const YOUKAI_SHIELD_SEQS = [
+      ["V", "W", "Z"],
+      ["V", "Z", "W"],
+      ["W", "V", "Z"],
+      ["W", "Z", "V"],
+      ["Z", "V", "W"],
+      ["Z", "W", "V"],
+    ];
+    S.shieldSeq = YOUKAI_SHIELD_SEQS[Math.floor(Math.random() * YOUKAI_SHIELD_SEQS.length)];
     impulses.flash.length = 0;
     impulses.radial.length = 0;
     clearParticles();
@@ -1244,12 +1251,12 @@ export function createPhase2Cutscene(ctx) {
       if (game.youkaiSkill.siphon) game.youkaiSkill.siphon.active = false;
       game.youkaiSkill.nextAt = Math.max(game.youkaiSkill.nextAt || 0, now + 5.2);
     }
-    // 展开 90% 加密绝对护盾（Fairy 1.6s 后破译出 2 步符文序列）
+    // 展开 90% 加密绝对护盾（Fairy 1.6s 后破译出 3 步符文序列）
     game.bossShield = { active: true, decrypted: false, decryptAt: now + 1.6, seq: S.shieldSeq, step: 0, brokenUntil: 0 };
     game.state = "playing";
     bgm.setDucked(false, 400);
-    hooks.showBanner("🔐 YOUKAI 半血展开 90% 免伤盾！", "等待 Fairy 破译符文序列，按顺序画符击碎护盾！", 2.8);
-    hooks.appendAgentLog("🔐 YouKai 生命降至 50%，强制展开【90% 加密绝对盾】！Fairy 正在破译…", "tool");
+    hooks.showBanner("🔐 YOUKAI 半血展开 90% 免伤盾！", "等待 Fairy 破译 3 步符文序列，按顺序画符击碎护盾！", 2.8);
+    hooks.appendAgentLog("🔐 YouKai 生命降至 50%，强制展开【90% 加密绝对盾】！Fairy 正在破译 3 步序列…", "tool");
     S.boss = null;
   }
 

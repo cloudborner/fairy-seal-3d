@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 animations/
 assets/tts_cache/
+assets/youkai/tts_cache/
 node_modules/
 dist_electron/
 *.log

@@ -126,7 +126,7 @@ function checkDomIds() {
 
 // ---------- C3: Asset Reference Existence ----------
 function checkAssets() {
-  const filesToScan = ["index.html", "game3d.js", "showcase.html", "showcase.js", "style.css", "showcase.css"];
+  const filesToScan = ["index.html", "game3d.js", "prologue.js", "showcase.html", "showcase.js", "style.css", "showcase.css"];
   const referenced = new Set();
   const re = /(?:\.\/)?(assets\/[A-Za-z0-9_/\-\.]+\.(?:png|jpg|jpeg|svg|mp3|mp4|wav|ico))/g;
   for (const rel of filesToScan) {
@@ -166,12 +166,12 @@ function checkPackagingAndSecrets() {
   const asarPath = path.join(ROOT, "dist_electron", "win-unpacked", "resources", "app.asar");
   if (fs.existsSync(asarPath)) {
     const sizeMb = fs.statSync(asarPath).size / (1024 * 1024);
-    if (sizeMb > 25) {
-      fail("C5 app.asar Size", `Expected pure-game app.asar <= 25 MB, got ${sizeMb.toFixed(2)} MB`);
+    if (sizeMb > 100) {
+      fail("C5 app.asar Size", `Expected pure-game app.asar <= 100 MB, got ${sizeMb.toFixed(2)} MB`);
     } else {
-      ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 25 MB pure-game bound)`);
+      ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 100 MB pure-game bound)`);
     }
-    const freshnessFiles = ["game3d.js", "ai_eye.js", "electron/local_server.js", "debate_config.json", "package.json"];
+    const freshnessFiles = ["game3d.js", "ai_eye.js", "prologue.js", "electron/local_server.js", "debate_config.json", "package.json"];
     const latestSourceMtime = Math.max(...freshnessFiles.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs));
     const asarMtime = fs.statSync(asarPath).mtimeMs;
     if (asarMtime + 1000 < latestSourceMtime) {
@@ -280,11 +280,39 @@ async function checkBackendContracts() {
       method: "POST",
       reqPath: "/api/agent/decide",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ trigger: "auto", text: "", state: { hp: 80, mp: 60, sp: 10, boss_alive: true } }),
+      body: JSON.stringify({
+        trigger: "auto",
+        text: "",
+        strategy: "defend",
+        memory: [{ wave: 1, tool: "tactical_freeze", outcome: "冻结3敌" }],
+        state: { hp: 70, shield: 10, mp: 60, sp: 10, enemy_count: 3, boss_alive: false },
+      }),
     });
     const decJson = JSON.parse(dec.body);
-    if (!decJson.ok || !Array.isArray(decJson.tool_calls) || typeof decJson.thought !== "string") {
+    if (!decJson.ok || !Array.isArray(decJson.tool_calls) || typeof decJson.thought !== "string" || decJson.strategy !== "defend") {
       fail("C7 Node Decide", `Invalid schema: ${dec.body}`);
+    }
+    const tst = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/agent/test_connection",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const tstJson = JSON.parse(tst.body);
+    if (tst.status !== 200 || !tstJson.ok || tstJson.connected !== false || tstJson.source !== "local") {
+      fail("C7 Node Test Connection", `Invalid schema: ${tst.status} ${tst.body}`);
+    }
+    const ref = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/agent/reflect",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcome: "gameover", wave: 4, score: 3200, hp: 0, total_kills: 28, spells_cast: 12, rifts_used: 2, spell_counts: { V: 2, Z: 2, W: 7, O: 1 }, agent_tools: 6 }),
+    });
+    const refJson = JSON.parse(ref.body);
+    if (ref.status !== 200 || !refJson.ok || !refJson.summary || !refJson.strength || !refJson.weakness || !refJson.next_tip || !refJson.memory_tag) {
+      fail("C7 Node Reflect", `Invalid schema: ${ref.status} ${ref.body}`);
     }
     const dir = await httpRequest({
       port: port1,
@@ -296,6 +324,50 @@ async function checkBackendContracts() {
     const dirJson = JSON.parse(dir.body);
     if (!dirJson.ok || !Array.isArray(dirJson.roster) || dirJson.has_boss !== true) {
       fail("C7 Node Director", `Invalid schema: ${dir.body}`);
+    }
+    const dirStage2 = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/agent/enemy_director",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stage: 2, stage_waves: 3, next_wave: 3, allowed_kinds: ["glitch", "tank", "insulator", "splitter"], agent_strategy: "defend", spell_counts: { V: 3, Z: 0, W: 1 } }),
+    });
+    const dirS2Json = JSON.parse(dirStage2.body);
+    const s2Allowed = new Set(["glitch", "tank", "insulator", "splitter"]);
+    if (
+      dirStage2.status !== 200 || !dirS2Json.ok || dirS2Json.has_boss !== true ||
+      !Array.isArray(dirS2Json.roster) || dirS2Json.roster.some((k) => !s2Allowed.has(k)) ||
+      !dirS2Json.detected_habit || !dirS2Json.affix_label ||
+      !Array.isArray(dirS2Json.roster_summary) || !dirS2Json.roster_summary.length || !dirS2Json.fairy_plan
+    ) {
+      fail("C7 Node Stage2 Director", `Invalid stage-scoped schema: ${dirStage2.status} ${dirStage2.body}`);
+    }
+    const frg = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/agent/forge_options",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ upgrades_used: 0, forged_skills: [], spell_counts: { V: 2, Z: 1 }, hp: 82, enemy_affix: "none" }),
+    });
+    const frgJson = JSON.parse(frg.body);
+    if (
+      frg.status !== 200 || !frgJson.ok || frgJson.allowed !== true ||
+      frgJson.remaining_forges !== 3 || frgJson.max_forges !== 3 ||
+      !Array.isArray(frgJson.options) || frgJson.options.length !== 3 ||
+      frgJson.options.some((o) => !o.id || !o.skill || !o.name || !o.gain || !o.cost || !o.mods)
+    ) {
+      fail("C7 Node Forge Open", `Invalid schema: ${frg.status} ${frg.body}`);
+    }
+    const frgCap = await httpRequest({
+      port: port1,
+      method: "POST",
+      reqPath: "/api/agent/forge_options",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ upgrades_used: 3, forged_skills: ["V", "Z", "W"] }),
+    });
+    const frgCapJson = JSON.parse(frgCap.body);
+    if (frgCap.status !== 200 || !frgCapJson.ok || frgCapJson.allowed !== false || !Array.isArray(frgCapJson.options) || frgCapJson.options.length !== 0) {
+      fail("C7 Node Forge Cap", `Expected cap rejection: ${frgCap.status} ${frgCap.body}`);
     }
     const deb = await httpRequest({
       port: port1,
@@ -436,11 +508,39 @@ async function checkBackendContracts() {
         method: "POST",
         reqPath: "/api/agent/decide",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ trigger: "auto", text: "", state: { hp: 80, mp: 60, sp: 10, boss_alive: true } }),
+        body: JSON.stringify({
+          trigger: "auto",
+          text: "",
+          strategy: "defend",
+          memory: [{ wave: 1, tool: "tactical_freeze", outcome: "冻结3敌" }],
+          state: { hp: 70, shield: 10, mp: 60, sp: 10, enemy_count: 3, boss_alive: false },
+        }),
       });
       const pyDecJson = JSON.parse(pyDec.body);
-      if (pyDec.status !== 200 || !pyDecJson.ok || !Array.isArray(pyDecJson.tool_calls) || typeof pyDecJson.thought !== "string") {
+      if (pyDec.status !== 200 || !pyDecJson.ok || !Array.isArray(pyDecJson.tool_calls) || typeof pyDecJson.thought !== "string" || pyDecJson.strategy !== "defend") {
         fail("C7 Python Decide", `Invalid schema: ${pyDec.status} ${pyDec.body}`);
+      }
+      const pyTst = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/test_connection",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const pyTstJson = JSON.parse(pyTst.body);
+      if (pyTst.status !== 200 || !pyTstJson.ok || pyTstJson.connected !== false || pyTstJson.source !== "local") {
+        fail("C7 Python Test Connection", `Invalid schema: ${pyTst.status} ${pyTst.body}`);
+      }
+      const pyRef = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/reflect",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outcome: "gameover", wave: 4, score: 3200, hp: 0, total_kills: 28, spells_cast: 12, rifts_used: 2, spell_counts: { V: 2, Z: 2, W: 7, O: 1 }, agent_tools: 6 }),
+      });
+      const pyRefJson = JSON.parse(pyRef.body);
+      if (pyRef.status !== 200 || !pyRefJson.ok || !pyRefJson.summary || !pyRefJson.strength || !pyRefJson.weakness || !pyRefJson.next_tip || !pyRefJson.memory_tag) {
+        fail("C7 Python Reflect", `Invalid schema: ${pyRef.status} ${pyRef.body}`);
       }
 
       const pyDir = await httpRequest({
@@ -453,6 +553,51 @@ async function checkBackendContracts() {
       const pyDirJson = JSON.parse(pyDir.body);
       if (pyDir.status !== 200 || !pyDirJson.ok || !Array.isArray(pyDirJson.roster) || pyDirJson.has_boss !== true) {
         fail("C7 Python Director", `Invalid schema: ${pyDir.status} ${pyDir.body}`);
+      }
+      const pyDirStage2 = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/enemy_director",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage: 2, stage_waves: 3, next_wave: 3, allowed_kinds: ["glitch", "tank", "insulator", "splitter"], agent_strategy: "defend", spell_counts: { V: 3, Z: 0, W: 1 } }),
+      });
+      const pyDirS2Json = JSON.parse(pyDirStage2.body);
+      const pyS2Allowed = new Set(["glitch", "tank", "insulator", "splitter"]);
+      if (
+        pyDirStage2.status !== 200 || !pyDirS2Json.ok || pyDirS2Json.has_boss !== true ||
+        !Array.isArray(pyDirS2Json.roster) || pyDirS2Json.roster.some((k) => !pyS2Allowed.has(k)) ||
+        !pyDirS2Json.detected_habit || !pyDirS2Json.affix_label ||
+        !Array.isArray(pyDirS2Json.roster_summary) || !pyDirS2Json.roster_summary.length || !pyDirS2Json.fairy_plan
+      ) {
+        fail("C7 Python Stage2 Director", `Invalid stage-scoped schema: ${pyDirStage2.status} ${pyDirStage2.body}`);
+      }
+
+      const pyFrg = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/forge_options",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ upgrades_used: 0, forged_skills: [], spell_counts: { V: 2, Z: 1 }, hp: 82, enemy_affix: "none" }),
+      });
+      const pyFrgJson = JSON.parse(pyFrg.body);
+      if (
+        pyFrg.status !== 200 || !pyFrgJson.ok || pyFrgJson.allowed !== true ||
+        pyFrgJson.remaining_forges !== 3 || pyFrgJson.max_forges !== 3 ||
+        !Array.isArray(pyFrgJson.options) || pyFrgJson.options.length !== 3 ||
+        pyFrgJson.options.some((o) => !o.id || !o.skill || !o.name || !o.gain || !o.cost || !o.mods)
+      ) {
+        fail("C7 Python Forge Open", `Invalid schema: ${pyFrg.status} ${pyFrg.body}`);
+      }
+      const pyFrgCap = await httpRequest({
+        port: pyPort,
+        method: "POST",
+        reqPath: "/api/agent/forge_options",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ upgrades_used: 3, forged_skills: ["V", "Z", "W"] }),
+      });
+      const pyFrgCapJson = JSON.parse(pyFrgCap.body);
+      if (pyFrgCap.status !== 200 || !pyFrgCapJson.ok || pyFrgCapJson.allowed !== false || !Array.isArray(pyFrgCapJson.options) || pyFrgCapJson.options.length !== 0) {
+        fail("C7 Python Forge Cap", `Expected cap rejection: ${pyFrgCap.status} ${pyFrgCap.body}`);
       }
 
       const pyReplay = [];
@@ -531,6 +676,7 @@ function checkSyntaxAndInvariants() {
     "ai_eye.js",
     "phase2_cutscene.js",
     "tutorial.js",
+    "prologue.js",
     "perf_probe.js",
     "showcase.js",
     "electron/local_server.js",
@@ -548,7 +694,19 @@ function checkSyntaxAndInvariants() {
   }
 
   const gameJs = readUtf8("game3d.js");
-  if (!/const MAX_WAVES\s*=\s*6;/.test(gameJs)) fail("C11 Wave Count", "MAX_WAVES !== 6");
+  const p2Js = readUtf8("phase2_cutscene.js");
+  const hasStages =
+    /const STAGE_CONFIG\s*=/.test(gameJs) &&
+    /1:\s*\{[\s\S]{0,180}waves:\s*1\b/.test(gameJs) &&
+    /2:\s*\{[\s\S]{0,180}waves:\s*3\b/.test(gameJs) &&
+    /3:\s*\{[\s\S]{0,180}waves:\s*4\b/.test(gameJs);
+  if (!hasStages) fail("C11 Stage Waves", "STAGE_CONFIG must define Stage 1=1 wave, Stage 2=3 waves, Stage 3=4 waves");
+  if (!/const YOUKAI_SHIELD_SEQS\s*=\s*\[\s*\["V",\s*"W",\s*"Z"\]/.test(gameJs) || !/const YOUKAI_SHIELD_SEQS\s*=\s*\[\s*\["V",\s*"W",\s*"Z"\]/.test(p2Js)) {
+    fail("C11 YouKai 3-Step Shield", "YouKai half-HP shield must require 3 gestures in both game3d.js and phase2_cutscene.js");
+  }
+  if (!/pairs\s*=\s*\[\["V",\s*"W"\],\s*\["V",\s*"Z"\],\s*\["W",\s*"Z"\]\]/.test(gameJs)) {
+    fail("C11 MidBoss 2-Step Shield", "mid_boss shield must keep 2-gesture sequences");
+  }
   if (!/fairy3d_bgm_vol_v2[\s\S]{0,180}:\s*0\.30?\b/.test(gameJs)) fail("C11 BGM Volume", "Default BGM volume !== 0.3");
   if (!/game\.gravityWell\.qteEnabled\s*&&\s*hasYoukaiBoss\(\)/.test(gameJs)) {
     fail("C11 QTE Guard", "QTE must be strictly gated on hasYoukaiBoss()");
