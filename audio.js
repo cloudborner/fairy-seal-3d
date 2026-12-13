@@ -328,4 +328,91 @@ export class ArcaneAudio {
     src.connect(hp).connect(g).connect(ctx.destination);
     src.start(t);
   }
+
+  // YouKai 终末格式化大招蓄力警报：高频上扫 + 脉冲低频（零音频文件，纯合成）
+  playUltCharge() {
+    const ctx = this._ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const sweep = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sweep.type = "sawtooth";
+    sweep.frequency.setValueAtTime(110, t);
+    sweep.frequency.exponentialRampToValueAtTime(640, t + 1.1);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(480, t);
+    lp.frequency.exponentialRampToValueAtTime(2800, t + 1.05);
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.exponentialRampToValueAtTime(0.14, t + 0.12);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+    sweep.connect(lp).connect(sg).connect(ctx.destination);
+    sweep.start(t);
+    sweep.stop(t + 1.18);
+
+    const pulse = ctx.createOscillator();
+    const pg = ctx.createGain();
+    pulse.type = "sine";
+    pulse.frequency.setValueAtTime(55, t);
+    pulse.frequency.exponentialRampToValueAtTime(135, t + 1.05);
+    pg.gain.setValueAtTime(0.0001, t);
+    pg.gain.exponentialRampToValueAtTime(0.24, t + 0.14);
+    pg.gain.exponentialRampToValueAtTime(0.001, t + 1.12);
+    pulse.connect(pg).connect(ctx.destination);
+    pulse.start(t);
+    pulse.stop(t + 1.15);
+  }
+
+  // YouKai 终末格式化光瀑贯通冲击：深低频下潜 + 过载锯齿 + 宽频爆发噪声
+  playUltBeamBlast() {
+    const ctx = this._ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(160, t);
+    sub.frequency.exponentialRampToValueAtTime(28, t + 1.25);
+    sg.gain.setValueAtTime(0.32, t);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+    sub.connect(sg).connect(ctx.destination);
+    sub.start(t);
+    sub.stop(t + 1.32);
+
+    const saw = ctx.createOscillator();
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const x = (i / 255) * 2 - 1;
+      curve[i] = Math.tanh(x * 4.5);
+    }
+    shaper.curve = curve;
+    const wg = ctx.createGain();
+    saw.type = "sawtooth";
+    saw.frequency.setValueAtTime(210, t);
+    saw.frequency.exponentialRampToValueAtTime(48, t + 1.1);
+    wg.gain.setValueAtTime(0.14, t);
+    wg.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+    saw.connect(shaper).connect(wg).connect(ctx.destination);
+    saw.start(t);
+    saw.stop(t + 1.18);
+
+    const bufSize = Math.floor(ctx.sampleRate * 0.95);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.3));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1400, t);
+    bp.frequency.exponentialRampToValueAtTime(320, t + 0.9);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.22, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+    noise.connect(bp).connect(ng).connect(ctx.destination);
+    noise.start(t);
+  }
 }

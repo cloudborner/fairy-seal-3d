@@ -139,10 +139,13 @@ function checkAssets() {
   for (const assetRel of referenced) {
     if (!fs.existsSync(path.join(ROOT, assetRel))) missing.push(assetRel);
   }
+  if (/\.png\b/i.test(readUtf8("index.html"))) {
+    fail("C3 Index SVG-Only", "index.html must use SVG/canvas instead of .png references");
+  }
   if (missing.length > 0) {
     fail("C3 Assets", `Missing referenced files: ${missing.join(", ")}`);
   } else {
-    ok("C3 Assets", `${referenced.size} literal asset references exist on disk`);
+    ok("C3 Assets", `${referenced.size} literal asset references exist on disk & index.html is PNG-free`);
   }
 }
 
@@ -171,7 +174,7 @@ function checkPackagingAndSecrets() {
     } else {
       ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 100 MB pure-game bound)`);
     }
-    const freshnessFiles = ["game3d.js", "ai_eye.js", "prologue.js", "electron/local_server.js", "debate_config.json", "package.json"];
+    const freshnessFiles = ["game3d.js", "ai_eye.js", "prologue.js", "stage_art.js", "electron/local_server.js", "debate_config.json", "package.json"];
     const latestSourceMtime = Math.max(...freshnessFiles.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs));
     const asarMtime = fs.statSync(asarPath).mtimeMs;
     if (asarMtime + 1000 < latestSourceMtime) {
@@ -677,6 +680,7 @@ function checkSyntaxAndInvariants() {
     "phase2_cutscene.js",
     "tutorial.js",
     "prologue.js",
+    "stage_art.js",
     "perf_probe.js",
     "showcase.js",
     "electron/local_server.js",

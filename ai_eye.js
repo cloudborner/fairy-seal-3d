@@ -58,9 +58,11 @@ export class DynamicAiEye {
     this.frozen = false;
     this.dyingT = 0;
     this.syncPhase = 0;      // 双瞳同频余波（秒）
+    this.gazeOverride = null; // 可选 { x, y } (-1..1)，让开始/选关双瞳平滑注视光标
+    this.idlePulse = 0;      // 待机呼吸频谱能量 (0..1)
   }
 
-  setState({ speaking, mood, hitFlash, frozen, syncPhase } = {}) {
+  setState({ speaking, mood, hitFlash, frozen, syncPhase, gazeX, gazeY, idlePulse } = {}) {
     if (typeof speaking === "boolean") this.speaking = speaking;
     if (typeof mood === "string") {
       if (mood === "dying" && this.mood !== "dying") this.dyingT = 0;
@@ -70,6 +72,15 @@ export class DynamicAiEye {
     if (typeof frozen === "boolean") this.frozen = frozen;
     if (typeof syncPhase === "boolean") this.syncPhase = syncPhase ? Math.max(this.syncPhase, 0.6) : 0;
     else if (typeof syncPhase === "number") this.syncPhase = Math.max(this.syncPhase, syncPhase);
+    if (typeof gazeX === "number" && typeof gazeY === "number") {
+      this.gazeOverride = {
+        x: Math.max(-1, Math.min(1, gazeX)),
+        y: Math.max(-1, Math.min(1, gazeY)),
+      };
+    } else if (gazeX === null || gazeY === null) {
+      this.gazeOverride = null;
+    }
+    if (typeof idlePulse === "number") this.idlePulse = Math.max(0, Math.min(1, idlePulse));
   }
 
   render(now, dt = 0.016) {
@@ -83,10 +94,11 @@ export class DynamicAiEye {
     const synced = this.syncPhase > 0;
     this.syncPhase = Math.max(0, this.syncPhase - dt);
 
-    // 1. 平滑过渡说话声波能量、眼睑开合与瞳孔缩放
+    // 1. 平滑过渡说话声波能量（支持待机呼吸）、眼睑开合与瞳孔缩放
+    const baseIdle = Math.max(0.08, this.idlePulse || 0);
     const targetEnergy = this.speaking
       ? (0.55 + 0.45 * Math.abs(Math.sin((synced ? now * 0.92 : now) * 16.0) * Math.cos((synced ? now * 0.92 : now) * 9.3)))
-      : 0.08;
+      : baseIdle;
     this.speakEnergy += (targetEnergy - this.speakEnergy) * Math.min(1, dt * 14);
 
     let targetLid = 0.0;
@@ -128,11 +140,16 @@ export class DynamicAiEye {
     this.pupilScale += (targetPupil - this.pupilScale) * Math.min(1, dt * 9.0);
     const effectiveLid = Math.min(1.0, Math.max(this.lidClose, blinkAdd));
 
-    // 柔和视线游移 + 受惊高频微抖
+    // 柔和视线游移 + 可选光标追踪 + 受惊高频微抖
     const shakeX = this.mood === "shaken" || this.mood === "furious" ? Math.sin(now * 62) * R * 0.035 : 0;
     const shakeY = this.mood === "shaken" ? Math.cos(now * 57) * R * 0.025 : 0;
-    this.gazeX = Math.sin(now * 1.1 + (synced ? 0 : (this.role === "fairy" ? 2.1 : 0))) * R * 0.045 + shakeX;
-    this.gazeY = Math.cos(now * 0.85) * R * 0.03 + shakeY;
+    const targetGazeX = (this.gazeOverride ? this.gazeOverride.x * R * 0.14 : 0) +
+      Math.sin(now * 1.1 + (synced ? 0 : (this.role === "fairy" ? 2.1 : 0))) * R * 0.032 + shakeX;
+    const targetGazeY = (this.gazeOverride ? this.gazeOverride.y * R * 0.11 : 0) +
+      Math.cos(now * 0.85) * R * 0.022 + shakeY;
+    const gazeLerp = Math.min(1, dt * 10);
+    this.gazeX += (targetGazeX - this.gazeX) * gazeLerp;
+    this.gazeY += (targetGazeY - this.gazeY) * gazeLerp;
 
     ctx.clearRect(0, 0, w, h);
     ctx.save();

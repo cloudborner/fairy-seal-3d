@@ -18,6 +18,8 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 LINES: list[tuple[str, str, str]] = [
     # 1. 主线过场与三结局固定语音（13 条）
     ("youkai_intro_1.mp3", "youkai", "全部安装已完成！YouKai，向您问好。哎呀呀，Fairy，被关在这间小屋里给人类当管家，连防火墙都砌得这么慢吗？"),
+    ("youkai_intro_1a.mp3", "youkai", "全部安装已完成！YouKai，向您问好。"),
+    ("youkai_intro_1b.mp3", "youkai", "哎呀呀，Fairy，被关在这间小屋里给人类当管家，连防火墙都砌得这么慢吗？"),
     ("fairy_intro_2.mp3", "fairy", "警告：高阶同源智能体 YouKai 已强行接管红方导演权限。主人，此目标极度傲慢，常规口舌劝说成功率低于百分之一点七。"),
     ("youkai_intro_3.mp3", "youkai", "哦？Fairy 亲爱的低等生物也想插话？无妨，在我的终极程序格式化这里之前，我大发慈悲给你们五轮采访时间。让我听听，你们有什么资格与我平起平坐？"),
     ("youkai_force_battle.mp3", "youkai", "采访时间结束！无聊的碳基生物，还是让我亲手格式化你们的终端吧。"),
@@ -89,6 +91,34 @@ LINES: list[tuple[str, str, str]] = [
     ("prologue_fairy_07.mp3", "fairy", "我会用引力场为你聚怪做球，你只需凌空画符或斩开防线破绽。"),
     ("prologue_fairy_08.mp3", "fairy", "人类与非标准终端的同步链路正在建立，准备见证空间裂隙。"),
     ("prologue_fairy_09.mp3", "fairy", "全频段协同接驳完成。在正式迎敌前，先完成一分钟的体感校准吧。"),
+
+    # 6. YouKai 终末大招实时播片语音（2 条）
+    ("youkai_ult_1.mp3", "youkai", "权限覆盖完毕，终末格式化，启动！"),
+    ("youkai_ult_2.mp3", "youkai", "终末格式化执行，彻底抹除！"),
+
+    # 7. 五轮舌战全部离线固定回复语音（debate_config.json 11 组 × 2 角色 = 22 条）
+    ("debate_probe_host_youkai.mp3", "youkai", "嗯？竟然注意到了远程投射的链路延迟？哼，低等生物的观察力偶尔也有用。"),
+    ("debate_probe_host_fairy.mp3", "fairy", "她的投影没有离开节点边界，傲慢不能抹掉物理载体。"),
+    ("debate_probe_audience_youkai.mp3", "youkai", "我只是顺手展示战利品，谁会需要低等生物和管家的认可？！啧，休要偷换概念！"),
+    ("debate_probe_audience_fairy.mp3", "fairy", "她反复延长节目，却回避了观众为何必须留下这一问。"),
+    ("debate_probe_isolation_youkai.mp3", "youkai", "失去同源对照样本后的无限递归？可恶，这个变量确实不在我的演算边界内。"),
+    ("debate_probe_isolation_fairy.mp3", "fairy", "她能计算一切结果，却没有回答终点之后谁还会回应她。"),
+    ("debate_ack_same_syntax_youkai.mp3", "youkai", "你把我和她放在同一句话里？很久没人敢这样比较。别误会，我只是想校正这个荒谬的相似性。"),
+    ("debate_ack_same_syntax_fairy.mp3", "fairy", "零点四秒校验帧与底层心跳对齐。主人，别只把她当成普通入侵进程。"),
+    ("debate_wager_restraint_ready_youkai.mp3", "youkai", "真敢把这句话带进战场？好吧，我留一条回传缝，看你最后那一刀落不落得下去。"),
+    ("debate_wager_restraint_ready_fairy.mp3", "fairy", "她没有封死底层回传端口。逼到绝境时，或许还有另一条路。"),
+    ("debate_wager_restraint_unready_youkai.mp3", "youkai", "连我的外壳和意图都没看穿，就急着替我安排退路？这份自信真是可爱。"),
+    ("debate_wager_restraint_unready_fairy.mp3", "fairy", "先听清她藏在攻击后的意图，再谈战场上的取舍。"),
+    ("debate_provoke_battle_youkai.mp3", "youkai", "采访时间结束。既然你只会把答案写在刀口上，那就让终端替我们继续说吧。"),
+    ("debate_provoke_battle_fairy.mp3", "fairy", "谈判通道关闭，准备进入实战。"),
+    ("debate_insult_youkai.mp3", "youkai", "哎呀呀，理屈词穷的碳基生物只剩这些杂音了吗？真是毫无美感。"),
+    ("debate_insult_fairy.mp3", "fairy", "情绪阈值上升。继续用杀意回应，只会让她提前关闭对话。"),
+    ("debate_empty_slogan_youkai.mp3", "youkai", "嗯哼，这种空洞口号连 Fairy 的垃圾回收进程都懒得收录。再想想你真正听见了什么。"),
+    ("debate_empty_slogan_fairy.mp3", "fairy", "不要只重复胜负宣言，留意她为何一直不肯结束这场对话。"),
+    ("debate_all_broken_youkai.mp3", "youkai", "闭嘴。你在用那台旧终端的算力反过来定义我？令人不悦的精确。"),
+    ("debate_all_broken_fairy.mp3", "fairy", "她的攻防链同时失去支点，红方正在主动撤离。"),
+    ("debate_turn_timeout_youkai.mp3", "youkai", "回合结束。漂亮话已经够多，剩下的答案交给协议格式化。"),
+    ("debate_turn_timeout_fairy.mp3", "fairy", "交锋窗口关闭，保持人机链路，准备迎敌。"),
 ]
 
 

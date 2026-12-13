@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <radialGradient id="fairyBg" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#2265f5"/>
+      <stop offset="62%" stop-color="#0c3299"/>
+      <stop offset="100%" stop-color="#04113d"/>
+    </radialGradient>
+    <radialGradient id="irisRim" cx="50%" cy="50%" r="50%">
+      <stop offset="72%" stop-color="#ffffff"/>
+      <stop offset="94%" stop-color="#e0f2fe"/>
+      <stop offset="100%" stop-color="#bae6fd"/>
+    </radialGradient>
+    <radialGradient id="outerAura" cx="50%" cy="50%" r="50%">
+      <stop offset="84%" stop-color="#38bdf8" stop-opacity="0.34"/>
+      <stop offset="94%" stop-color="#38bdf8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metalRim" x1="18%" y1="12%" x2="82%" y2="88%">
+      <stop offset="0%" stop-color="#bae6fd"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <filter id="cyanGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#38bdf8" flood-opacity="0.72"/>
+    </filter>
+    <filter id="irisGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="0" stdDeviation="8" flood-color="#38bdf8" flood-opacity="0.65"/>
+    </filter>
+    <clipPath id="orbClip">
+      <circle cx="256" cy="256" r="224"/>
+    </clipPath>
+  </defs>
+
+  <!-- 透明边缘外柔光光晕（无任何方形背景） -->
+  <circle cx="256" cy="256" r="250" fill="url(#outerAura)"/>
+
+  <!-- 圆形机械眼腔内部元素 -->
+  <g clip-path="url(#orbClip)">
+    <circle cx="256" cy="256" r="224" fill="url(#fairyBg)"/>
+
+    <!-- 同心精密校准细环与刻度 -->
+    <circle cx="256" cy="256" r="204" stroke="#60a5fa" stroke-width="1.5" opacity="0.45"/>
+    <circle cx="256" cy="256" r="192" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="6 7" opacity="0.42"/>
+    <line x1="460.00" y1="256.00" x2="477.00" y2="256.00" stroke="#bae6fd" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/><line x1="458.84" y1="310.35" x2="469.47" y2="313.20" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="437.87" y1="361.00" x2="447.39" y2="366.50" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="404.49" y1="404.49" x2="412.27" y2="412.27" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="361.00" y1="437.87" x2="366.50" y2="447.39" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="310.35" y1="458.84" x2="313.20" y2="469.47" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="256.00" y1="460.00" x2="256.00" y2="477.00" stroke="#bae6fd" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/><line x1="201.65" y1="458.84" x2="198.80" y2="469.47" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="151.00" y1="437.87" x2="145.50" y2="447.39" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="107.51" y1="404.49" x2="99.73" y2="412.27" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="74.13" y1="361.00" x2="64.61" y2="366.50" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="53.16" y1="310.35" x2="42.53" y2="313.20" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="52.00" y1="256.00" x2="35.00" y2="256.00" stroke="#bae6fd" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/><line x1="53.16" y1="201.65" x2="42.53" y2="198.80" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="74.13" y1="151.00" x2="64.61" y2="145.50" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="107.51" y1="107.51" x2="99.73" y2="99.73" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="151.00" y1="74.13" x2="145.50" y2="64.61" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="201.65" y1="53.16" x2="198.80" y2="42.53" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="256.00" y1="52.00" x2="256.00" y2="35.00" stroke="#bae6fd" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/><line x1="310.35" y1="53.16" x2="313.20" y2="42.53" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="361.00" y1="74.13" x2="366.50" y2="64.61" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="404.49" y1="107.51" x2="412.27" y2="99.73" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="437.87" y1="151.00" x2="447.39" y2="145.50" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/><line x1="458.84" y1="201.65" x2="469.47" y2="198.80" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity="0.48"/>
+
+    <!-- 标志性 8 尖星芒机械齿轮 -->
+    <polygon points="456.00,256.00 390.89,311.87 397.42,397.42 311.87,390.89 256.00,456.00 200.13,390.89 114.58,397.42 121.11,311.87 56.00,256.00 121.11,200.13 114.58,114.58 200.13,121.11 256.00,56.00 311.87,121.11 397.42,114.58 390.89,200.13" fill="#081c54" stroke="#bae6fd" stroke-width="3" stroke-linejoin="round" filter="url(#cyanGlow)"/>
+    <polygon points="434.00,256.00 379.80,307.28 381.87,381.87 307.28,379.80 256.00,434.00 204.72,379.80 130.13,381.87 132.20,307.28 78.00,256.00 132.20,204.72 130.13,130.13 204.72,132.20 256.00,78.00 307.28,132.20 381.87,130.13 379.80,204.72" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-linejoin="round" opacity="0.45"/>
+
+    <!-- 高频频谱射线刻度 -->
+    <line x1="395.33" y1="269.72" x2="406.97" y2="270.87" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.58"/><line x1="389.97" y1="296.64" x2="411.12" y2="303.06" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.77"/><line x1="379.47" y1="322.00" x2="393.69" y2="329.59" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.66"/><line x1="364.22" y1="344.82" x2="383.92" y2="360.98" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.83"/><line x1="344.82" y1="364.22" x2="353.39" y2="374.67" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.61"/><line x1="322.00" y1="379.47" x2="331.56" y2="397.35" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.73"/><line x1="296.64" y1="389.97" x2="303.58" y2="412.86" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.80"/><line x1="269.72" y1="395.33" x2="270.95" y2="407.75" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.59"/><line x1="242.28" y1="395.33" x2="241.13" y2="406.97" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.58"/><line x1="215.36" y1="389.97" x2="208.94" y2="411.12" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.77"/><line x1="190.00" y1="379.47" x2="182.41" y2="393.69" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.66"/><line x1="167.18" y1="364.22" x2="151.02" y2="383.92" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.83"/><line x1="147.78" y1="344.82" x2="137.33" y2="353.39" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.61"/><line x1="132.53" y1="322.00" x2="114.65" y2="331.56" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.73"/><line x1="122.03" y1="296.64" x2="99.14" y2="303.58" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.80"/><line x1="116.67" y1="269.72" x2="104.25" y2="270.95" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.59"/><line x1="116.67" y1="242.28" x2="105.03" y2="241.13" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.58"/><line x1="122.03" y1="215.36" x2="100.88" y2="208.94" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.77"/><line x1="132.53" y1="190.00" x2="118.31" y2="182.41" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.66"/><line x1="147.78" y1="167.18" x2="128.08" y2="151.02" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.83"/><line x1="167.18" y1="147.78" x2="158.61" y2="137.33" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.61"/><line x1="190.00" y1="132.53" x2="180.44" y2="114.65" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.73"/><line x1="215.36" y1="122.03" x2="208.42" y2="99.14" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.80"/><line x1="242.28" y1="116.67" x2="241.05" y2="104.25" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.59"/><line x1="269.72" y1="116.67" x2="270.87" y2="105.03" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.58"/><line x1="296.64" y1="122.03" x2="303.06" y2="100.88" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.77"/><line x1="322.00" y1="132.53" x2="329.59" y2="118.31" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.66"/><line x1="344.82" y1="147.78" x2="360.98" y2="128.08" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.83"/><line x1="364.22" y1="167.18" x2="374.67" y2="158.61" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.61"/><line x1="379.47" y1="190.00" x2="397.35" y2="180.44" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.73"/><line x1="389.97" y1="215.36" x2="412.86" y2="208.42" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.80"/><line x1="395.33" y1="242.28" x2="407.75" y2="241.05" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" opacity="0.59"/>
+
+    <!-- 机械光瞳多层虹膜 -->
+    <circle cx="256" cy="256" r="126" fill="url(#irisRim)" filter="url(#irisGlow)"/>
+    <circle cx="256" cy="256" r="113" stroke="#93c5fd" stroke-width="1.4" opacity="0.55"/>
+    <circle cx="256" cy="256" r="80" fill="#7dd3fc"/>
+    <circle cx="256" cy="256" r="59" fill="#1d4ed8"/>
+    <circle cx="256" cy="256" r="35" fill="#0c2461"/>
+    <circle cx="256" cy="256" r="35" stroke="#60a5fa" stroke-width="1.4" opacity="0.55"/>
+
+    <!-- 左上微高光与右下标志性高光圆 -->
+    <circle cx="216" cy="214" r="9" fill="#ffffff" opacity="0.42"/>
+    <circle cx="322" cy="316" r="31" fill="#f0f9ff" filter="url(#cyanGlow)"/>
+  </g>
+
+  <!-- 最外层双环精细金属锁边（圆外完全透明） -->
+  <circle cx="256" cy="256" r="224" stroke="url(#metalRim)" stroke-width="6.5"/>
+  <circle cx="256" cy="256" r="217" stroke="#e0f2fe" stroke-width="1.5" opacity="0.72"/>
+</svg>

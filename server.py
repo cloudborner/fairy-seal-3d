@@ -979,10 +979,10 @@ FORGE_CATALOG: dict[str, dict[str, Any]] = {
     "ULT_TWIN_X": {
         "id": "ULT_TWIN_X",
         "skill": "ULT",
-        "name": "双子 X 型交叉裂隙",
-        "gain": "每次拉裂隙自动交错撕开第 2 道青金裂隙，Boss 斩杀伤 +28%",
-        "cost": "单道裂隙视觉略收窄，施放后 2s 内蓝条暂停自然恢复",
-        "mods": {"boss_dmg_mult": 1.28, "mp_pause": 2.0, "mech": "cross_rift"},
+        "name": "过载宽域次元裂隙",
+        "gain": "单道裂隙范围扩宽 +25% 并消除边缘衰减，Boss 斩杀伤 +28%",
+        "cost": "施放后 2s 内蓝条暂停自然恢复",
+        "mods": {"boss_dmg_mult": 1.28, "mp_pause": 2.0, "mech": "overclock_rift"},
     },
 }
 

@@ -4,10 +4,11 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { HAND_STATE, classifyHand21, recognizeGlyph } from "./recognizer.js?v=20261209_v11";
 import { ArcaneAudio } from "./audio.js?v=20261209_v11";
-import { DynamicAiEye } from "./ai_eye.js?v=20261209_v11";
-import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261210_p7";
-import { createTutorial } from "./tutorial.js?v=20261210_p7";
+import { DynamicAiEye } from "./ai_eye.js?v=20261213_p17";
+import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261213_p23";
+import { createTutorial } from "./tutorial.js?v=20261213_p18";
 import { createPrologue } from "./prologue.js?v=20261213_p11";
+import { createStageArtRenderer } from "./stage_art.js?v=20261213_p17";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
 const DEBUG_MODE = new URLSearchParams(window.location.search).get("debug") === "1";
@@ -195,8 +196,8 @@ const RIFT_FRAG = `
   }
 
   void main() {
-    float active = max(uOpen, uCharge);
-    if (active < 0.01) discard;
+    float riftActive = max(uOpen, uCharge);
+    if (riftActive < 0.01) discard;
 
     vec2 uv = vUv;
     vec2 p = vec2(uv.x * uAspect, uv.y);
@@ -284,16 +285,18 @@ const ui = {
   remainVal: $("remain-val"),
   bossWrap: $("boss-bar-wrap"),
   bossFill: $("boss-fill"),
+  bossUltWrap: $("boss-ult-wrap"),
+  bossUltLabel: $("boss-ult-label"),
+  bossUltStatus: $("boss-ult-status"),
+  bossUltFill: $("boss-ult-fill"),
   bossShieldRow: $("boss-shield-row"),
   duelBanner: $("duel-banner"),
   duelStageTitle: $("duel-stage-title"),
   duelSourceBadge: $("duel-source-badge"),
   duelRedHabit: $("duel-red-habit"),
   duelRedTxt: $("duel-red-txt"),
-  duelRedTags: $("duel-red-tags"),
   duelBlueMode: $("duel-blue-mode"),
   duelBlueTxt: $("duel-blue-txt"),
-  duelBluePlan: $("duel-blue-plan"),
   spellBanner: $("spell-banner"),
   spellTitle: $("spell-banner-title"),
   spellSub: $("spell-banner-sub"),
@@ -333,7 +336,16 @@ const ui = {
   handCanvas: $("hand-canvas"),
   camLabel: $("cam-label"),
   titleScreen: $("screen-title"),
+  stageSelectScreen: $("screen-stage-select"),
+  modeSelectScreen: $("screen-mode-select"),
+  btnEnterStages: $("btn-enter-stages"),
+  btnTitleSettings: $("btn-title-settings"),
+  btnStagesBack: $("btn-stages-back"),
+  titleEngineStatus: $("title-engine-status"),
   stageGrid: $("stage-grid"),
+  canvasStage1: $("canvas-stage-1"),
+  canvasStage2: $("canvas-stage-2"),
+  canvasStage3: $("canvas-stage-3"),
   btnStage1: $("btn-stage-1"),
   btnStage2: $("btn-stage-2"),
   btnStage3: $("btn-stage-3"),
@@ -396,8 +408,6 @@ const ui = {
   btnByokTest: $("btn-byok-test"),
   btnByokClear: $("btn-byok-clear"),
   byokStatus: $("byok-status"),
-  startVoiceChk: $("chk-start-voice"),
-  chkLeftHand: $("chk-left-hand"),
   // 1:1 《绝区零》三者对话界面 & 三结局结算引用
   zzzDialogue: $("zzz-dialogue"),
   zzzHudBar: $("zzz-hud-bar"),
@@ -407,6 +417,8 @@ const ui = {
   colFairy: $("col-fairy"),
   canvasYoukaiEye: $("canvas-youkai-eye"),
   canvasFairyEye: $("canvas-fairy-eye"),
+  canvasTitleFairy: $("canvas-title-fairy"),
+  canvasTitleYoukai: $("canvas-title-youkai"),
   zzzInteract: $("zzz-interact"),
   zzzTriptych: $("zzz-triptych"),
   zzzChoices: $("zzz-choices"),
@@ -488,9 +500,19 @@ const midBossTex = texLoader.load("./assets/img/enemy_boss.png?v=20261209_v11");
 midBossTex.colorSpace = THREE.SRGBColorSpace;
 const coreRuneTex = texLoader.load("./assets/svg/core_rune.svg");
 
-// 60FPS 同源动态 AI 瞳引擎（三者对话左右双瞳 + 3D 终极 Boss YouKai 实时 CanvasTexture）
+// 60FPS 同源动态 AI 瞳引擎（开始界面双瞳 + 三者对话左右双瞳 + 3D 终极 Boss YouKai 实时 CanvasTexture）
 const youkaiDlgEye = new DynamicAiEye(ui.canvasYoukaiEye, "youkai");
 const fairyDlgEye = new DynamicAiEye(ui.canvasFairyEye, "fairy");
+const titleFairyEye = ui.canvasTitleFairy ? new DynamicAiEye(ui.canvasTitleFairy, "fairy") : null;
+const titleYoukaiEye = ui.canvasTitleYoukai ? new DynamicAiEye(ui.canvasTitleYoukai, "youkai") : null;
+if (titleFairyEye) { titleFairyEye.setState({ speaking: false, mood: "smug", idlePulse: 0.22 }); titleFairyEye.render(0, 0.016); }
+if (titleYoukaiEye) { titleYoukaiEye.setState({ speaking: false, mood: "intrigued", idlePulse: 0.26 }); titleYoukaiEye.render(0, 0.016); }
+const stageArt = createStageArtRenderer({
+  canvases: [ui.canvasStage1, ui.canvasStage2, ui.canvasStage3],
+  DynamicAiEye,
+});
+const menuPointer = { x: 0, y: 0 };
+let hoveredStage = 0;
 
 const youkaiBossCanvas = document.createElement("canvas");
 // 战斗中用 512（每帧 Canvas2D 重绘 + 上传，成本是 1024 的 1/4），并限制到 30 帧刷新
@@ -854,6 +876,7 @@ const game = {
   state: "title", // title | playing | gameover
   stage: 1,
   selectedStage: 1,
+  pendingTutorialReplay: false,
   lastDuel: null,
   hp: 100,
   maxHp: 100,
@@ -931,7 +954,7 @@ const game = {
   telemetry: { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: 100, waveStartAt: 0, riftsThisWave: 0 },
   fastClearStreak: 0,
   lossStreak: Number(localStorage.getItem("fairy3d_loss_streak") || "0") || 0,
-  controlMode: "gesture", // "gesture" (纯手势) | "mouse" (纯鼠标)
+  controlMode: (localStorage.getItem("fairy3d_control_mode") === "mouse" ? "mouse" : "gesture"), // "gesture" (纯手势) | "mouse" (纯鼠标)
 
   // AI Agent 与可选语音状态（含闭环记忆、策略方针、Token 监控与跨局画像）
   agentBusy: false,
@@ -1010,6 +1033,15 @@ const game = {
     cycleIdx: 0,
     siphon: { active: false, startAt: 0, until: 0, hits: 0 },
   },
+  youkaiUlt: {
+    charge: 0,
+    phase2Rush: false,
+    rushElapsed: 0,
+    rushDur: 8.0,
+    cooldownUntil: 0,
+    castCount: 0,
+    pendingFireAt: 0,
+  },
 };
 
 // 性能监测打点（监测程序未运行时为空操作）
@@ -1018,10 +1050,17 @@ function perfMark(name, data = null) {
   if (perfProbe) perfProbe.mark(name, data);
 }
 
-// ==================== 双 BGM 互斥循环播放器（普通关卡 vs YouKai Boss 战，绝不混播） ====================
-const BGM_TRACKS = {
-  normal: "./assets/music/bgm_normal.mp3",
-  boss: "./assets/music/bgm_youkai_boss.mp3",
+// ==================== 双 BGM 互斥播放器（普通关卡顺序歌单 vs Boss 波次专属战斗曲，绝不混播） ====================
+const BGM_PLAYLISTS = {
+  normal: [
+    "./assets/music/bgm_normal.mp3",
+    "./assets/music/bgm_youkai_boss.mp3",
+    "./assets/music/bgm_night.mp3",
+    "./assets/music/bgm_day.mp3",
+  ],
+  boss: [
+    "./assets/music/bgm_boss_battle.mp3",
+  ],
 };
 
 class BgmManager {
@@ -1032,6 +1071,7 @@ class BgmManager {
     this.baseVolume = Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0.30;
     this.ducked = false;
     this.currentKey = null;
+    this.trackIdx = { normal: 0, boss: 0 };
     this.audio = null;
     this.opToken = 0;
     this.rafId = 0;
@@ -1053,6 +1093,8 @@ class BgmManager {
     this._cancelFade();
     if (this.audio) {
       try {
+        this.audio.onended = null;
+        this.audio.onerror = null;
         this.audio.pause();
         this.audio.currentTime = 0;
         this.audio.src = "";
@@ -1086,8 +1128,43 @@ class BgmManager {
     this.rafId = requestAnimationFrame(step);
   }
 
+  _startTrack(trackKey, fadeMs = 600) {
+    const list = BGM_PLAYLISTS[trackKey];
+    if (!list || list.length === 0) return;
+    const idx = (this.trackIdx[trackKey] || 0) % list.length;
+    this.trackIdx[trackKey] = idx;
+    const token = this.opToken;
+    try {
+      const a = new Audio(list[idx]);
+      const singleLoop = list.length <= 1;
+      a.loop = singleLoop;
+      a.volume = 0;
+      if (!singleLoop) {
+        a.onended = () => {
+          if (token !== this.opToken || this.audio !== a || !this.enabled || this.currentKey !== trackKey) return;
+          this.trackIdx[trackKey] = (idx + 1) % list.length;
+          this.opToken += 1;
+          this._stopAudioImmediate();
+          this._startTrack(trackKey, 350);
+        };
+      }
+      a.onerror = () => {
+        if (token !== this.opToken || this.audio !== a || !this.enabled || this.currentKey !== trackKey) return;
+        if (list.length > 1) {
+          this.trackIdx[trackKey] = (idx + 1) % list.length;
+          this.opToken += 1;
+          this._stopAudioImmediate();
+          this._startTrack(trackKey, 350);
+        }
+      };
+      this.audio = a;
+      a.play().catch(() => {});
+      this._rampTo(this._targetVol(), fadeMs);
+    } catch (_) {}
+  }
+
   play(trackKey, { ducked = false, fadeMs = 600 } = {}) {
-    if (!BGM_TRACKS[trackKey]) return;
+    if (!BGM_PLAYLISTS[trackKey]) return;
     this.ducked = Boolean(ducked);
     if (!this.enabled) {
       this.currentKey = trackKey;
@@ -1107,14 +1184,7 @@ class BgmManager {
     this.opToken += 1;
     this._stopAudioImmediate();
     this.currentKey = trackKey;
-    try {
-      const a = new Audio(BGM_TRACKS[trackKey]);
-      a.loop = true;
-      a.volume = 0;
-      this.audio = a;
-      a.play().catch(() => {});
-      this._rampTo(this._targetVol(), fadeMs);
-    } catch (_) {}
+    this._startTrack(trackKey, fadeMs);
   }
 
   setDucked(ducked, fadeMs = 450) {
@@ -1138,7 +1208,7 @@ class BgmManager {
       this.opToken += 1;
       this._stopAudioImmediate();
     } else {
-      const key = this.currentKey || (game.isFinalBossFight ? "boss" : "normal");
+      const key = this.currentKey || (isInBossBattleWave() ? "boss" : "normal");
       if (game.state === "playing" || game.state === "dialogue" || game.state === "forging") {
         this.play(key, { ducked: game.state === "dialogue", fadeMs: 450 });
       }
@@ -1157,6 +1227,12 @@ class BgmManager {
 }
 
 const bgm = new BgmManager();
+
+function isInBossBattleWave() {
+  if (game.isFinalBossFight) return true;
+  const stageCfg = getStageConfig(game.stage);
+  return Boolean(stageCfg.bossKind === "mid_boss" && game.wave >= stageCfg.waves);
+}
 
 function hasYoukaiBoss() {
   return game.enemies.some((e) => e.kind === "boss" && e.hp > 0);
@@ -1232,9 +1308,9 @@ const STAGE_CONFIG = {
     isTutorial: true,
     bossKind: null,
     shieldSteps: 0,
-    allowedKinds: ["glitch", "insulator", "tank"],
+    allowedKinds: ["glitch", "tank"],
     waveQuotas: [0, 6],
-    initialRoster: ["glitch", "insulator", "tank"],
+    initialRoster: ["glitch", "tank"],
     forgeAfterWaves: [],
   },
   2: {
@@ -1367,6 +1443,14 @@ function resetGame(startNow = true, opts = {}) {
   if (ui.goScreen) ui.goScreen.classList.add("hidden");
   if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
   if (ui.duelBanner) ui.duelBanner.classList.add("hidden");
+  if (ui.stageSelectScreen) ui.stageSelectScreen.classList.add("hidden");
+  if (ui.modeSelectScreen) ui.modeSelectScreen.classList.add("hidden");
+  if (startNow) {
+    setMenuMode(false);
+    if (ui.titleScreen) ui.titleScreen.classList.add("hidden");
+  } else if (!opts.keepMenu) {
+    setMenuMode(false);
+  }
   camera.position.copy(BASE_CAM_POS);
   camera.lookAt(BASE_CAM_LOOK);
   pylonStripMat.color.setHex(0x38bdf8);
@@ -1376,6 +1460,14 @@ function resetGame(startNow = true, opts = {}) {
     telegraph: null,
     cycleIdx: 0,
     siphon: { active: false, startAt: 0, until: 0, hits: 0 },
+  };
+  game.youkaiUlt = {
+    charge: 0,
+    phase2Rush: false,
+    rushElapsed: 0,
+    rushDur: 6.0,
+    castCount: 0,
+    pendingFireAt: 0,
   };
   youkaiSiphonGroup.visible = false;
   if (startNow) {
@@ -1459,7 +1551,7 @@ function resetGame(startNow = true, opts = {}) {
   renderAgentInspector();
   refreshSkillCostUI();
 
-  ui.titleScreen.classList.toggle("hidden", startNow);
+  if (ui.titleScreen && !opts.keepMenu) ui.titleScreen.classList.toggle("hidden", startNow);
   if (ui.forgeScreen) ui.forgeScreen.classList.add("hidden");
   ui.duelBanner.classList.add("hidden");
   ui.goScreen.classList.add("hidden");
@@ -1475,26 +1567,22 @@ function resetGame(startNow = true, opts = {}) {
       ? {
           source: "local",
           next_wave: 1,
-          affix_label: "⚔ 第 2 关 · 先锋试探",
-          detected_habit: "第 2 关防线展开（3 波）",
-          roster_summary: ["故障蜂 ×3", "重甲蟹 ×2", "绝缘甲虫 ×1", "裂变晶核 ×1"],
-          threat_delta: "标准中枢强度 · 第 3 波领主",
-          red_brief: "OVERLORD 已接管中枢外环，派出 4 类构装体测试防线！",
-          blue_counter: "Fairy：建议优先清理裂变晶核与绝缘甲虫，攒好 MP 迎战第 3 波领主。",
-          fairy_plan: "中路聚怪 + 留意 W1/W2 战后技能锻造窗口",
+          affix_label: "第 2 关 · 先锋试探",
+          detected_habit: "中枢防线 3 波",
+          red_brief: "OVERLORD 已部署 4 类构装体试探中枢防线",
+          blue_counter: "优先清理裂变晶核与绝缘甲虫，攒 MP 迎战领主",
+          fairy_plan: "中路聚怪 + W1/W2 战后技能锻造",
         }
       : {
           source: "local",
           next_wave: 1,
-          affix_label: "⚔ 第 3 关 · 全阵高压混编",
-          detected_habit: "全 6 类构装体高压协议激活",
-          roster_summary: ["故障蜂 ×2", "重甲蟹 ×2", "绝缘甲虫 ×2", "相位幽灵 ×2", "SP干扰塔 ×1", "裂变晶核 ×1"],
-          threat_delta: "高压混编 · 第 4 波终局对峙",
-          red_brief: "全 6 类红方编队同步投入裂隙！相位幽灵与 SP 干扰塔已上线！",
-          blue_counter: "Fairy：干扰塔优先点杀，相位幽灵交给我红框锁定瘫痪！",
-          fairy_plan: "全兵种协同应对 · 连续速通将触发红方强化博弈",
+          affix_label: "第 3 关 · 高压混编",
+          detected_habit: "全 6 类构装体",
+          red_brief: "全 6 类构装体投入裂隙，相位与干扰塔已上线",
+          blue_counter: "优先拔除干扰塔，红框锁定瘫痪相位幽灵",
+          fairy_plan: "全兵种协同应对 · 第 4 波终局对峙",
         };
-    showDuelBanner(openerPlan, 4.6);
+    showDuelBanner(openerPlan, 4.4);
   }
   if (!opts.quiet) {
     showBanner(
@@ -2037,13 +2125,6 @@ function spawnEnemy(kind, customPos = null) {
     yOuterGear.position.z = 0.22;
     visualRoot.add(yOuterGear);
 
-    const yInnerGear = new THREE.Mesh(
-      new THREE.TorusGeometry(2.15, 0.06, 10, 48),
-      new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xd946ef, emissiveIntensity: 1.45, metalness: 0.72, roughness: 0.2 })
-    );
-    yInnerGear.position.z = 0.36;
-    visualRoot.add(yInnerGear);
-
     const crownGroup = new THREE.Group();
     crownGroup.position.z = 0.3;
     const bladeMat = new THREE.MeshStandardMaterial({ color: 0xff2e7a, emissive: 0xe11d48, emissiveIntensity: 1.45, metalness: 0.65, roughness: 0.2 });
@@ -2056,7 +2137,7 @@ function spawnEnemy(kind, customPos = null) {
     }
     visualRoot.add(crownGroup);
     extra.yOuterGear = yOuterGear;
-    extra.yInnerGear = yInnerGear;
+    extra.yInnerGear = null;
     extra.crownGroup = crownGroup;
 
     const shieldRing = new THREE.Mesh(
@@ -2227,6 +2308,13 @@ function enterBossResonanceWindow(boss, now) {
   game.youkaiSkill.telegraph = null;
   game.youkaiSkill.siphon.active = false;
   game.youkaiSkill.nextAt = now + 13.0;
+  if (game.youkaiUlt) {
+    game.youkaiUlt.phase2Rush = false;
+    game.youkaiUlt.rushElapsed = 0;
+    game.youkaiUlt.cooldownUntil = 0;
+    game.youkaiUlt.pendingFireAt = 0;
+    game.youkaiUlt.charge = 0;
+  }
   game.lockedSkills = {};
   game.gravityWell.active = false;
   gravityWellGroup.visible = false;
@@ -2394,6 +2482,10 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
     showBanner("🔐 YOUKAI 半血展开 90% 免伤盾！", "等待 Fairy 破译 3 步符文序列，按顺序画符击碎护盾！", 2.8);
     appendAgentLog("🔐 YouKai 生命降至 50%，强制展开【90% 加密绝对盾】！Fairy 正在破译 3 步序列…", "tool");
   }
+  if (e.kind === "boss" && e.hp > 0 && e.hp / e.maxHp <= 0.32 && !game.youkaiLowHpVoiced && !game.bossResonanceWindow?.active) {
+    game.youkaiLowHpVoiced = true;
+    playBattleVoice("youkai_low_hp.mp3");
+  }
 
   // 若 YouKai 正在引导「算力虹吸黑洞」，玩家用技能/QTE/裂隙（1 次）或普攻（2 次）命中即可强势打断！
   if (e.kind === "boss" && game.youkaiSkill.siphon && game.youkaiSkill.siphon.active) {
@@ -2403,6 +2495,7 @@ function damageEnemy(e, dmg, source = "sword", pushForce = 0, spellGlyph = null)
       sip.active = false;
       youkaiSiphonGroup.visible = false;
       e.frozenUntil = Math.max(e.frozenUntil, nowSec + 2.4);
+      if (game.youkaiUlt) game.youkaiUlt.charge = Math.max(0, game.youkaiUlt.charge - 18);
       game.mp = Math.min(game.maxMp, game.mp + 14);
       game.sp = Math.min(game.maxSp, game.sp + 8);
       game.shake = Math.max(game.shake, 0.85);
@@ -2554,16 +2647,34 @@ function castGlyphSpell(glyph, strokePts = []) {
         game.bossShield.active = false;
         game.bossShield.brokenUntil = now + 7.5;
         game.lockedSkills = {}; // 破盾同时反制清除 YouKai 全部技能黑入封锁！
-        game.sp = Math.min(game.maxSp, game.sp + 10);
-        game.shake = Math.max(game.shake, 1.0);
         const boss = game.enemies.find((e) => e.kind === "boss" || e.kind === "mid_boss");
+        const brokeUltRush = Boolean(boss && boss.kind === "boss" && game.youkaiUlt && (game.youkaiUlt.phase2Rush || game.youkaiUlt.pendingFireAt > 0 || game.youkaiUlt.charge >= 85));
+        if (boss && boss.kind === "boss" && game.youkaiUlt) {
+          game.youkaiUlt.phase2Rush = false;
+          game.youkaiUlt.rushElapsed = 0;
+          game.youkaiUlt.pendingFireAt = 0;
+          game.youkaiUlt.charge = 0;
+          game.youkaiUlt.cooldownUntil = now + 6.0;
+        }
+        const spBonus = brokeUltRush ? 20 : 10;
+        game.sp = Math.min(game.maxSp, game.sp + spBonus);
+        game.shake = Math.max(game.shake, 1.0);
         if (boss) {
           boss.frozenUntil = Math.max(boss.frozenUntil, now + 6.5);
           spawnShockRing3D(boss.mesh.position, 0x34d399, 9.0, 0.6);
           spawnParticles3D(boss.mesh.position, 0xfde047, 40, 12.0, 1.25);
         }
-        showBanner("💥 Boss 加密护盾已粉碎！", "人机破译成功 · 眩晕 6.5s、清除黑入封锁且 2.0x 易伤（+10% SP）！", 2.8);
-        appendAgentLog("💥 蓝方破译 + 人类结印配合完美！Boss 加密盾已碎裂并清除技能封锁！", "tool");
+        showBanner(
+          brokeUltRush ? "💥 终末格式化已被破盾打断！" : "💥 Boss 加密护盾已粉碎！",
+          `人机破译成功 · 眩晕 6.5s、清除黑入封锁且 2.0x 易伤（+${spBonus}% SP）！`,
+          2.8
+        );
+        appendAgentLog(
+          brokeUltRush
+            ? "💥 你在终末蓄力前及时击碎加密盾，强行打断了 YouKai 大招！"
+            : "💥 蓝方破译 + 人类结印配合完美！Boss 加密盾已碎裂并清除技能封锁！",
+          "tool"
+        );
         playBattleVoice("fairy_boss_shield_broken.mp3");
       } else {
         const totalSteps = game.bossShield.seq.length;
@@ -2829,17 +2940,17 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
   const nowSec = performance.now() * 0.001;
   const ultMod = game.forgedMods.ULT || {};
   const mBal = getModeBal();
-  const isCoopWell = game.gravityWell.active && qteGateOpen() && nowSec < game.gravityWell.until;
-  const isTwinX = isCoopWell || ultMod.mech === "cross_rift";
+  const isOverclockRift = ultMod.mech === "overclock_rift" || ultMod.mech === "cross_rift";
 
-  game.sp = isCoopWell ? mBal.coopSpRefund : 0; // 配合蓝方引力聚怪触发协同裂隙 -> 返还 SP！
+  // 普通 SP 次元裂隙永远保持单道裂隙；双子 X 交叉裂隙仅在 YouKai Boss 战人机协同 QTE 中触发
+  game.sp = 0;
   if (ultMod.mp_pause) game.mpPauseUntil = nowSec + ultMod.mp_pause;
   game.riftsUsed += 1;
   game.telemetry.riftsThisWave += 1;
-  perfMark("rift_ultimate", { coop: isCoopWell, mode: game.controlMode });
+  perfMark("rift_ultimate", { coop: false, mode: game.controlMode });
   if (game.tutorial) tutorial.onEvent("rift");
   game.hitstop = 0.18;
-  game.shake = isTwinX ? 1.55 : 1.35;
+  game.shake = isOverclockRift ? 1.45 : 1.35;
 
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -2855,25 +2966,10 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
 
   game.riftAnim = {
     active: true, t: 0, dur: 1.75, p0: startUv, p1: endUv,
-    tint: "#d946ef", widthScale: ultMod.mech === "cross_rift" ? 0.85 : 1.0,
+    tint: "#d946ef", widthScale: isOverclockRift ? 1.25 : 1.0,
     ...riftData,
   };
-  // 若触发人机协同引力球或双子 X 锻造，Fairy 从另一侧交错斩出第 2 道青金空间裂隙！
-  if (isTwinX) {
-    const cross0 = { x: w * 0.12, y: h * 0.24 };
-    const cross1 = { x: w * 0.88, y: h * 0.76 };
-    game.riftSecondary = {
-      active: true, t: 0, dur: 1.65, tint: "#38bdf8", widthScale: 0.78,
-      ...buildSpatialRiftData(cross0, cross1),
-    };
-    if (isCoopWell) {
-      game.gravityWell.active = false;
-      gravityWellGroup.visible = false;
-      appendAgentLog("⚡ 人机协同双子 X 裂隙触发！Boss 伤害提升并返还 +35% SP！", "tool");
-    }
-  } else {
-    game.riftSecondary = null;
-  }
+  game.riftSecondary = null;
 
   riftUniforms.uP0.value.set(startUv.x, startUv.y);
   riftUniforms.uP1.value.set(endUv.x, endUv.y);
@@ -2882,14 +2978,14 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
   audio.playSpatialRift();
   flashCard("card-ULT");
   showBanner(
-    isCoopWell ? "【人机协同 · 双子 X 空间裂隙】" : (isTwinX ? "【双子 X 型交叉裂隙】" : "【次元空间裂隙 · 终序重斩】"),
-    isCoopWell ? `引力协同重斩 · 返还 +${mBal.coopSpRefund}% SP` : "空间撕裂 · 沿裂隙高额斩击！",
+    isOverclockRift ? "【过载宽域裂隙 · 终序重斩】" : "【次元空间裂隙 · 终序重斩】",
+    "空间撕裂 · 沿裂隙高额斩击！",
     2.2
   );
 
   // 削弱后的真实裂隙伤害：主斩击带全额高伤，远离裂隙 65% 震荡伤（不再无脑 9999 秒杀重甲/Boss！）
-  const mobBase = Math.round(mBal.riftMobDmg * (isCoopWell ? 1.25 : 1.0));
-  const bossDmgBase = Math.round(mBal.bossRiftDmg * (ultMod.boss_dmg_mult || 1.0) * (isCoopWell ? 1.20 : 1.0));
+  const mobBase = Math.round(mBal.riftMobDmg);
+  const bossDmgBase = Math.round(mBal.bossRiftDmg * (ultMod.boss_dmg_mult || 1.0));
   const survivors = [];
   let executedCount = 0;
   for (const e of game.enemies) {
@@ -2897,7 +2993,7 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
     const scr = worldToScreen(e.mesh.position);
     // 计算敌人到裂隙主轴的垂直像素距离（主斩击带内 100% 伤害，外围 65% 溅射）
     const distToRift = Math.abs((scr.x - riftData.s0.x) * riftData.nrmX + (scr.y - riftData.s0.y) * riftData.nrmY);
-    const zoneMult = (isTwinX || distToRift < Math.min(w, h) * 0.24) ? 1.0 : 0.65;
+    const zoneMult = (isOverclockRift || distToRift < Math.min(w, h) * 0.24) ? 1.0 : 0.65;
     const dmg = e.kind === "boss" ? bossDmgBase : Math.round(mobBase * zoneMult);
     if (damageEnemy(e, dmg, "rift", 5.2)) {
       executedCount += 1;
@@ -2907,7 +3003,7 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
   }
   game.enemies = survivors;
   if (executedCount > 0) {
-    addFloatText(w / 2, h / 2 - 115, isTwinX ? `双裂隙重斩击破 x${executedCount}` : `空间裂隙击破 x${executedCount}`, "#f5d0fe", 24);
+    addFloatText(w / 2, h / 2 - 115, `空间裂隙击破 x${executedCount}`, "#f5d0fe", 24);
   }
 }
 
@@ -3290,6 +3386,7 @@ function stopWebcamHands() {
 
 function setControlMode(mode, notify = true) {
   game.controlMode = mode === "mouse" ? "mouse" : "gesture";
+  try { localStorage.setItem("fairy3d_control_mode", game.controlMode); } catch (_) {}
   game.mouseLeftDown = false;
   game.mouseRightDown = false;
   game.isDrawing = false;
@@ -3339,7 +3436,7 @@ function scheduleWebcamFrame() {
 async function pumpWebcam() {
   if (!game.camActive || !mpHands || !ui.webcam) return;
   // 按摄像头新帧推理，而不是按显示器 rAF 重复处理同一帧。
-  if (!camBusy && ui.webcam.readyState >= 2 && game.state !== "boss_phase2_cutscene") {
+  if (!camBusy && ui.webcam.readyState >= 2 && game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") {
     camBusy = true;
     try {
       await mpHands.send({ image: ui.webcam });
@@ -3717,6 +3814,14 @@ window.addEventListener("keydown", (e) => {
       tutorial.skip();
       return;
     }
+    if (game.state === "mode_select") {
+      openStageSelect(1);
+      return;
+    }
+    if (game.state === "stage_select") {
+      openTitleScreen();
+      return;
+    }
     if (game.state === "playing") {
       openSettingsModal();
       return;
@@ -3733,9 +3838,9 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "r" || e.key === "R") {
-    if (game.state === "title" || game.state === "prologue" || prologue.isActive()) return;
+    if (game.state === "title" || game.state === "stage_select" || game.state === "mode_select" || game.state === "prologue" || prologue.isActive()) return;
     e.preventDefault();
-    startStage(game.stage, { mode: game.controlMode, skipPrologue: true });
+    startStage(game.stage, { mode: game.controlMode, skipPrologue: true, skipModePrompt: true });
   } else if (game.state === "playing") {
     if (e.key === "1") castGlyphSpell("V");
     else if (e.key === "2") castGlyphSpell("Z");
@@ -3762,7 +3867,18 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// ==================== 三关选关与开局流程（第 1 关教程 · 第 2 关中枢领主 · 第 3 关 YouKai 终局） ====================
+// ==================== 独立开始界面 / 三关选关界面 / 教程模式弹窗 & 开局流程 ====================
+function setMenuMode(on) {
+  document.body.classList.toggle("menu-mode", Boolean(on));
+}
+
+function hideAllMenuScreens() {
+  setMenuMode(false);
+  if (ui.titleScreen) ui.titleScreen.classList.add("hidden");
+  if (ui.stageSelectScreen) ui.stageSelectScreen.classList.add("hidden");
+  if (ui.modeSelectScreen) ui.modeSelectScreen.classList.add("hidden");
+}
+
 function syncStageSelectUI() {
   const cleared = new Set(loadClearedStages());
   for (const id of [1, 2, 3]) {
@@ -3779,13 +3895,34 @@ function selectStage(stageId) {
   syncStageSelectUI();
 }
 
+function openTitleScreen() {
+  resetGame(false, { quiet: true, keepMenu: true, stage: game.selectedStage });
+  game.state = "title";
+  setMenuMode(true);
+  if (ui.stageSelectScreen) ui.stageSelectScreen.classList.add("hidden");
+  if (ui.modeSelectScreen) ui.modeSelectScreen.classList.add("hidden");
+  if (ui.titleScreen) ui.titleScreen.classList.remove("hidden");
+}
+
 function openStageSelect(preferredStage = null) {
   if ([1, 2, 3].includes(Number(preferredStage))) {
     game.selectedStage = Number(preferredStage);
   }
-  resetGame(false, { quiet: true, stage: game.selectedStage });
+  resetGame(false, { quiet: true, keepMenu: true, stage: game.selectedStage });
+  game.state = "stage_select";
+  setMenuMode(true);
   syncStageSelectUI();
-  if (ui.titleScreen) ui.titleScreen.classList.remove("hidden");
+  if (ui.titleScreen) ui.titleScreen.classList.add("hidden");
+  if (ui.modeSelectScreen) ui.modeSelectScreen.classList.add("hidden");
+  if (ui.stageSelectScreen) ui.stageSelectScreen.classList.remove("hidden");
+}
+
+function openModeSelectForTutorial(replay = false) {
+  resetGame(false, { quiet: true, stage: 1 });
+  hideAllMenuScreens();
+  game.state = "mode_select";
+  game.pendingTutorialReplay = Boolean(replay);
+  if (ui.modeSelectScreen) ui.modeSelectScreen.classList.remove("hidden");
 }
 
 function runPrologueComic(onDone) {
@@ -3793,7 +3930,7 @@ function runPrologueComic(onDone) {
     onDone();
     return;
   }
-  ui.titleScreen.classList.add("hidden");
+  hideAllMenuScreens();
   prologue.start({ replay: false, onDone });
 }
 
@@ -3834,44 +3971,67 @@ function startStage(stageId, opts = {}) {
   game.selectedStage = s;
   game.stage = s;
   syncStageSelectUI();
-  const mode = opts.mode || game.controlMode || "mouse";
-  setControlMode(mode, false);
-  if (ui.startVoiceChk && ui.startVoiceChk.checked && !game.voiceEnabled) toggleVoiceControl(true);
+  hideAllMenuScreens();
+  const mode = opts.mode || game.controlMode || "gesture";
 
-  const launch = () => {
-    if (s === 1) {
+  if (s === 1) {
+    const afterPrologue = () => {
+      if (!opts.skipModePrompt) {
+        openModeSelectForTutorial(Boolean(opts.replay));
+        return;
+      }
+      setControlMode(mode, false);
       tutorial.start({
         replay: Boolean(opts.replay),
         onComplete: () => handleStageClear(1),
         onSkip: () => startStage(2, { mode, skipPrologue: true }),
       });
-    } else {
-      resetGame(true, { stage: s, skipStartVoice: Boolean(opts.skipStartVoice) });
-    }
-  };
-
-  if (opts.skipPrologue || prologue.isDone()) {
-    launch();
-  } else {
-    runPrologueComic(launch);
+    };
+    if (opts.skipPrologue || prologue.isDone()) afterPrologue();
+    else runPrologueComic(afterPrologue);
+    return;
   }
+
+  setControlMode(mode, false);
+  resetGame(true, { stage: s, skipStartVoice: Boolean(opts.skipStartVoice) });
 }
 
-// 默认选中第一个未通关的关卡（首次未完成教学默认第 1 关）
+// 默认记录第一个未通关关卡作为高亮项，初始停留在独立全屏开始界面（不引用尚未初始化的 tutorial，避免 TDZ 卡死）
 (() => {
   const cleared = new Set(loadClearedStages());
-  if (!tutorial.isDone() || !cleared.has(1)) selectStage(1);
+  let tutDone = false;
+  try { tutDone = localStorage.getItem("fairy3d_tutorial_done") === "1"; } catch (_) {}
+  if (!tutDone || !cleared.has(1)) selectStage(1);
   else if (!cleared.has(2)) selectStage(2);
   else selectStage(3);
+  setMenuMode(true);
 })();
 
+window.addEventListener("mousemove", (e) => {
+  if (game.state === "title" || game.state === "stage_select") {
+    menuPointer.x = THREE.MathUtils.clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+    menuPointer.y = THREE.MathUtils.clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+  }
+});
+
+if (ui.btnEnterStages) ui.btnEnterStages.addEventListener("click", () => openStageSelect());
+if (ui.btnTitleSettings) ui.btnTitleSettings.addEventListener("click", () => openSettingsModal());
+if (ui.btnStagesBack) ui.btnStagesBack.addEventListener("click", () => openTitleScreen());
 for (const sid of [1, 2, 3]) {
   const btn = ui[`btnStage${sid}`];
-  if (btn) btn.addEventListener("click", () => selectStage(sid));
+  if (btn) {
+    btn.addEventListener("mouseenter", () => { hoveredStage = sid; });
+    btn.addEventListener("mouseleave", () => { if (hoveredStage === sid) hoveredStage = 0; });
+    btn.addEventListener("click", () => startStage(sid));
+  }
 }
-$("btn-start-gesture").addEventListener("click", () => startStage(game.selectedStage, { mode: "gesture" }));
-$("btn-start-mouse").addEventListener("click", () => startStage(game.selectedStage, { mode: "mouse" }));
-$("btn-restart").addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true }));
+$("btn-start-gesture").addEventListener("click", () => {
+  startStage(1, { mode: "gesture", skipPrologue: true, skipModePrompt: true, replay: game.pendingTutorialReplay });
+});
+$("btn-start-mouse").addEventListener("click", () => {
+  startStage(1, { mode: "mouse", skipPrologue: true, skipModePrompt: true, replay: game.pendingTutorialReplay });
+});
+$("btn-restart").addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true, skipModePrompt: true }));
 if (ui.btnGoStages) ui.btnGoStages.addEventListener("click", () => openStageSelect(game.stage));
 if (ui.btnEndStages) ui.btnEndStages.addEventListener("click", () => openStageSelect(3));
 if (ui.btnStageNext) {
@@ -3881,7 +4041,7 @@ if (ui.btnStageNext) {
   });
 }
 if (ui.btnStageReplay) {
-  ui.btnStageReplay.addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true, replay: true }));
+  ui.btnStageReplay.addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true, skipModePrompt: true, replay: true }));
 }
 if (ui.btnStageMenu) ui.btnStageMenu.addEventListener("click", () => openStageSelect(game.stage));
 ui.btnMode.addEventListener("click", () => setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true));
@@ -3906,7 +4066,6 @@ function syncAudioAndSettingsUI() {
   }
   if (ui.airModeHint) ui.airModeHint.textContent = game.fullscreenDraw ? "全屏画符" : "区画模式";
   if (ui.chkSetLeftHand) ui.chkSetLeftHand.checked = game.leftHandMode;
-  if (ui.chkLeftHand) ui.chkLeftHand.checked = game.leftHandMode;
   if (ui.btnLeftHand) {
     ui.btnLeftHand.textContent = game.leftHandMode ? "左手:开" : "左手:关";
     ui.btnLeftHand.classList.toggle("active", game.leftHandMode);
@@ -3974,6 +4133,10 @@ function shiftBattleTimers(shift) {
     bump(game.youkaiSkill, "nextAt");
     if (game.youkaiSkill.telegraph) { bump(game.youkaiSkill.telegraph, "startAt"); bump(game.youkaiSkill.telegraph, "fireAt"); }
     if (game.youkaiSkill.siphon) { bump(game.youkaiSkill.siphon, "startAt"); bump(game.youkaiSkill.siphon, "until"); }
+  }
+  if (game.youkaiUlt) {
+    bump(game.youkaiUlt, "pendingFireAt");
+    bump(game.youkaiUlt, "cooldownUntil");
   }
   for (const e of game.enemies) {
     bump(e, "frozenUntil");
@@ -4066,8 +4229,8 @@ if (ui.settingsScreen) {
 if (ui.btnSetPrologue) {
   ui.btnSetPrologue.addEventListener("click", () => {
     closeSettingsModal();
+    hideAllMenuScreens();
     resetGame(false, { quiet: true });
-    ui.titleScreen.classList.add("hidden");
     prologue.start({ replay: true, onDone: () => resetGame(true) });
   });
 }
@@ -4086,6 +4249,7 @@ if (ui.btnSetTutorial) {
 if (ui.btnSetYoukai) {
   ui.btnSetYoukai.addEventListener("click", () => {
     closeSettingsModal();
+    hideAllMenuScreens();
     game.stage = 3;
     game.wave = STAGE_CONFIG[3].waves;
     startYoukaiCutscene();
@@ -4111,7 +4275,6 @@ if (ui.chkSetVoice) ui.chkSetVoice.addEventListener("change", () => toggleVoiceC
 
 if (ui.btnFullscreenDraw) ui.btnFullscreenDraw.addEventListener("click", () => setFullscreenDraw(!game.fullscreenDraw, true));
 if (ui.btnLeftHand) ui.btnLeftHand.addEventListener("click", () => setLeftHandMode(!game.leftHandMode, true));
-if (ui.chkLeftHand) ui.chkLeftHand.addEventListener("change", () => setLeftHandMode(ui.chkLeftHand.checked, false));
 if (ui.btnCamFeed) ui.btnCamFeed.addEventListener("click", () => setCamFeed(!game.showCamFeed));
 if (ui.btnVoice) ui.btnVoice.addEventListener("click", () => toggleVoiceControl(!game.voiceEnabled));
 if (ui.btnSfx) ui.btnSfx.addEventListener("click", () => setSfxEnabled(!audio.enabled));
@@ -4305,10 +4468,14 @@ async function checkAgentStatus() {
       const prefix = data.key_source === "byok" ? "BYOK" : "LLM";
       ui.agentBadge.textContent = `${prefix} · ${data.model}`;
       ui.agentBadge.classList.add("llm");
+      setText(ui.titleEngineStatus, `${prefix} 在线 · ${data.model}`);
+      if (ui.titleEngineStatus) ui.titleEngineStatus.classList.add("llm");
       appendAgentLog(`已接入大模型 Agent (${data.model})，闭环协同已激活。`, "sys");
     } else {
       ui.agentBadge.textContent = "本地战术 Agent";
       ui.agentBadge.classList.remove("llm");
+      setText(ui.titleEngineStatus, "本地离线战术引擎在线");
+      if (ui.titleEngineStatus) ui.titleEngineStatus.classList.remove("llm");
       appendAgentLog("本地战术 Agent 已上线（可在设置页填 Key 或配置 .env 启用云端大模型）。", "sys");
     }
     renderAgentInspector();
@@ -4617,47 +4784,33 @@ ui.agentForm.addEventListener("submit", (e) => {
 });
 
 // ==================== 红方敌军导演通道 & 蓝方受限技能锻造（双 AI 实时博弈可视化） ====================
-function showDuelBanner(plan, durSec = 5.4) {
+function showDuelBanner(plan, durSec = 4.6) {
   if (!ui.duelBanner || !plan) return;
   const stageCfg = getStageConfig(game.stage);
   const wNum = Number(plan.next_wave || game.wave || 1);
   const isLlm = plan.source === "llm";
-  const habit = plan.detected_habit || "动态战术采样";
-  const redBrief = plan.red_brief || "红方针对编队已部署";
-  const blueCounter = plan.blue_counter || "Fairy：已识破敌阵，准备中路引力做球！";
+  const habit = plan.detected_habit || "动态采样";
+  const rawAffix = String(plan.affix_label || habit).replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, "").trim();
+  const shortTag = (rawAffix.split("·")[0] || rawAffix).trim().slice(0, 14);
+  const redBrief = String(plan.red_brief || "红方针对编队已部署").slice(0, 34);
+  const rawBlue = String(plan.blue_counter || "已识破敌阵，中路引力做球").replace(/^Fairy[：:]\s*/i, "");
+  const blueCounter = rawBlue.slice(0, 34);
   const fairyPlan = plan.fairy_plan || "中路引力聚怪并保留 30 MP 应对突发";
   const stratLabel = STRATEGY_LABELS[game.agentStrategy] || "自由协同";
 
-  setText(ui.duelStageTitle, `STAGE 0${stageCfg.id} · W${wNum}/${stageCfg.waves} 双 AGENT 博弈交锋`);
+  setText(ui.duelStageTitle, `STAGE 0${stageCfg.id} · W${wNum}/${stageCfg.waves} 双 AI 博弈`);
   if (ui.duelSourceBadge) {
-    setText(ui.duelSourceBadge, isLlm ? `LLM · ${plan.model || "deepseek"}` : "本地战术引擎");
+    setText(ui.duelSourceBadge, isLlm ? `LLM · ${plan.model || "deepseek"}` : "本地");
     ui.duelSourceBadge.classList.toggle("llm", isLlm);
   }
-  setText(ui.duelRedHabit, `观测：${habit}`);
+  setText(ui.duelRedHabit, shortTag || "常规编队");
   setText(ui.duelRedTxt, redBrief);
-  setText(ui.duelBlueMode, `方针：${stratLabel}`);
+  setText(ui.duelBlueMode, stratLabel);
   setText(ui.duelBlueTxt, blueCounter);
-  setText(ui.duelBluePlan, `💡 拆招计划：${fairyPlan}`);
-
-  if (ui.duelRedTags) {
-    ui.duelRedTags.innerHTML = "";
-    const addChip = (text, cls = "") => {
-      if (!text) return;
-      const span = document.createElement("span");
-      span.className = cls ? `duel-chip ${cls}` : "duel-chip";
-      span.textContent = text;
-      ui.duelRedTags.appendChild(span);
-    };
-    if (plan.affix_label) addChip(plan.affix_label, "affix");
-    if (Array.isArray(plan.roster_summary)) {
-      for (const item of plan.roster_summary.slice(0, 4)) addChip(item);
-    }
-    if (plan.threat_delta) addChip(plan.threat_delta, "delta");
-  }
 
   game.lastDuel = {
-    red: `${habit} → ${redBrief}`,
-    blue: `${blueCounter}｜${fairyPlan}`,
+    red: `${habit} → ${plan.red_brief || redBrief}`,
+    blue: `${rawBlue}｜${fairyPlan}`,
   };
   renderAgentInspector();
 
@@ -4685,6 +4838,10 @@ function applyWavePlan(plan) {
   game.nextSpawnAt = nowSec + 1.1;
   game.telemetry = { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: game.hp, waveStartAt: nowSec, riftsThisWave: 0 };
   game.state = "playing";
+
+  if (stageCfg.bossKind === "mid_boss" && game.wave >= stageCfg.waves) {
+    bgm.play("boss", { ducked: false, fadeMs: 650 });
+  }
 
   showDuelBanner(plan, 5.5);
   appendAgentLog(`🔴 S${stageCfg.id} W${game.wave}/${stageCfg.waves} [${plan.detected_habit || "动态采样"}]：${plan.red_brief}`, "sys");
@@ -5037,8 +5194,15 @@ const YOUKAI_INTRO_LINES = [
     speaker: "YouKai",
     role: "youkai",
     mood: "smug",
-    clip: "./assets/youkai/voices/youkai_intro_1.mp3",
-    text: "全部安装已完成！……YouKai，向您问好~ 哎呀呀，Fairy，被关在这间小屋里给人类当管家，连防火墙都砌得这么慢吗？",
+    clip: "./assets/youkai/voices/youkai_intro_1a.mp3",
+    text: "全部安装已完成！……YouKai，向您问好~",
+  },
+  {
+    speaker: "YouKai",
+    role: "youkai",
+    mood: "smug",
+    clip: "./assets/youkai/voices/youkai_intro_1b.mp3",
+    text: "哎呀呀，Fairy，被关在这间小屋里给人类当管家，连防火墙都砌得这么慢吗？",
   },
   {
     speaker: "Fairy",
@@ -5143,7 +5307,8 @@ function showZzzLine(line) {
     "zzz-speaker-pill " + (line.role === "youkai" ? "sp-youkai" : (line.role === "fairy" ? "sp-fairy" : ""));
   ui.zzzText.textContent = line.text;
   setZzzVisuals(line.role, line.mood || "smug", Boolean(line.syncPhase));
-  playDialogueVoice(line.role, line.text, line.clip || null);
+  const voiceRole = line.voiceRole || (line.role === "both" ? (line.speaker === "Fairy" ? "fairy" : "youkai") : line.role);
+  playDialogueVoice(voiceRole, line.text, line.clip || null);
 }
 
 function updateZzzDebateHud() {
@@ -5238,6 +5403,18 @@ function startYoukaiCutscene() {
   }, 900);
 }
 
+function findDebateReplyClip(role, text) {
+  const clean = String(text || "").trim();
+  if (!clean || !debateConfig || !debateConfig.replies) return null;
+  const field = role === "fairy" ? "fairy_reply" : "youkai_reply";
+  for (const [key, item] of Object.entries(debateConfig.replies)) {
+    if (item && String(item[field] || "").trim() === clean) {
+      return `./assets/youkai/voices/debate_${key}_${role}.mp3`;
+    }
+  }
+  return null;
+}
+
 async function submitYoukaiDebate(userText, choiceIntent = null) {
   if (zzz.busy || !userText.trim()) return;
   zzz.busy = true;
@@ -5275,8 +5452,8 @@ async function submitYoukaiDebate(userText, choiceIntent = null) {
     zzz.history.push({ speaker: "YouKai", text: yText });
     const syncPhase = Boolean(data.signal_sync);
     const replyLines = [
-      { speaker: "YouKai", role: "youkai", mood: data.mood || "smug", syncPhase, text: yText },
-      { speaker: "Fairy", role: "fairy", mood: data.mood || "smug", syncPhase, text: fText },
+      { speaker: "YouKai", role: "youkai", mood: data.mood || "smug", syncPhase, clip: findDebateReplyClip("youkai", yText), text: yText },
+      { speaker: "Fairy", role: "fairy", mood: data.mood || "smug", syncPhase, clip: findDebateReplyClip("fairy", fText), text: fText },
     ];
 
     openZzzQueue(replyLines, "debate_reply", () => {
@@ -5336,6 +5513,14 @@ function startYoukaiBossFightImmediate() {
     cycleIdx: 0,
     siphon: { active: false, startAt: 0, until: 0, hits: 0 },
   };
+  game.youkaiUlt = {
+    charge: 0,
+    phase2Rush: false,
+    rushElapsed: 0,
+    rushDur: 6.0,
+    castCount: 0,
+    pendingFireAt: 0,
+  };
   youkaiSiphonGroup.visible = false;
   // 清空旧杂兵并让终极 Boss YouKai 降临纵深地平线！
   for (const e of game.enemies) enemiesGroup.remove(e.mesh);
@@ -5357,7 +5542,103 @@ function startYoukaiBossFight() {
   runBlackFadeTransition(450, 180, 550, () => startYoukaiBossFightImmediate());
 }
 
-// ==================== YouKai 终极 Boss 主动技能循环（黑入封锁 / 算力虹吸黑洞 / 召唤小怪 / 猩红射线） ====================
+// 统一核心归零败北结算（小怪撞核 / YouKai 大招击穿共用）
+function triggerDefeatIfCoreDead() {
+  if (game.hp <= 0 && game.tutorial) {
+    game.hp = 25;
+    return false;
+  }
+  if (game.hp > 0 || game.state === "gameover") return false;
+  game.state = "gameover";
+  bgm.fadeOutStop(1000);
+  game.lossStreak += 1;
+  try { localStorage.setItem("fairy3d_loss_streak", String(game.lossStreak)); } catch (_) {}
+  const stageCfgGo = getStageConfig(game.stage);
+  ui.goStats.innerHTML =
+    `当前关卡：<b>第 ${stageCfgGo.id} 关 · WAVE ${game.wave}/${stageCfgGo.waves}</b> · 总分：<b>${game.score}</b> · 最高连击：<b>x${game.maxCombo}</b><br/>` +
+    `总击杀：<b>${game.totalKills}</b> · 画符施法：<b>${game.spellsCast}</b> 次 · 次元裂隙：<b>${game.riftsUsed}</b> 次`;
+  ui.goQuote.textContent =
+    game.riftsUsed > 0
+      ? "“主人，那几道空间裂隙切得还算利落，下一局记得画圆保住护盾。”"
+      : "“主人，SP 条还没放完裂隙就结束了？下局别省着大招了。”";
+  ui.goScreen.classList.remove("hidden");
+  requestPostRunReflection("gameover", ui.goReflectionBody);
+  return true;
+}
+
+function applyYoukaiUltimateImpact(boss, fromShieldTimeout = false) {
+  const now = performance.now() * 0.001;
+  const baseDmg = fromShieldTimeout ? 40 : 32;
+  let dmgLeft = baseDmg;
+  const shieldedStrong = game.shield >= 15;
+  if (game.shield > 0) {
+    const abs = Math.min(game.shield, dmgLeft);
+    game.shield -= abs;
+    dmgLeft -= abs;
+  }
+  if (shieldedStrong && dmgLeft > 0) {
+    dmgLeft *= 0.75;
+  }
+  if (dmgLeft > 0) {
+    game.hp = Math.max(0, game.hp - dmgLeft);
+  }
+  if (game.hp <= 0 && game.tutorial) game.hp = 25;
+
+  // 额外随机暂时封锁 1 个未封锁的输出符文（仅限 V / Z / W，绝不封锁五指 O 护盾或当前破盾下一步所需符文）
+  const nextBreakGlyph = (game.bossShield.active && game.bossShield.decrypted && Array.isArray(game.bossShield.seq))
+    ? game.bossShield.seq[game.bossShield.step]
+    : null;
+  const atkGlyphs = ["V", "Z", "W"].filter((g) => g !== nextBreakGlyph && now >= (game.lockedSkills[g] || 0));
+  if (atkGlyphs.length > 0) {
+    const pick = atkGlyphs[Math.floor(Math.random() * atkGlyphs.length)];
+    game.lockedSkills[pick] = now + 3.5;
+  }
+  game.youkaiSkill.nextAt = now + 1.4;
+  game.shake = Math.max(game.shake, 1.0);
+  spawnShockRing3D(CORE_POS, 0xff2a6d, 9.5, 0.55);
+  const cScr = worldToScreen(CORE_POS);
+  addFloatText(
+    cScr.x,
+    cScr.y - 56,
+    dmgLeft > 0 ? `终末格式化 -${Math.round(dmgLeft)}` : "护盾硬抗终末冲击!",
+    dmgLeft > 0 ? "#ff2a6d" : "#6ee7b7",
+    22
+  );
+  showBanner(
+    shieldedStrong ? "💥 终末格式化冲击已缓冲！" : "💥 终末格式化 · 核心重创！",
+    shieldedStrong ? "护盾吸收大幅冲击 · 另 1 项输出符文暂时被锁" : "高额权限伤害命中核心 · 1 项输出符文暂时被锁",
+    2.4
+  );
+  appendAgentLog(
+    shieldedStrong
+      ? "🛡 护盾成功缓冲了 YouKai 的【终末格式化】冲击！"
+      : "💥 YouKai 释放【终末格式化】，核心承受高额权限冲击！",
+    "sys"
+  );
+  if (game.youkaiUlt) {
+    game.youkaiUlt.charge = 0;
+    game.youkaiUlt.cooldownUntil = now + 6.0;
+  }
+  triggerDefeatIfCoreDead();
+}
+
+function startYoukaiUltimate(boss, { fromShieldTimeout = false } = {}) {
+  if (game.state !== "playing" || !boss || boss.kind !== "boss" || boss.hp <= 0) return false;
+  if (phase2Cutscene.isActive() || game.bossResonanceWindow?.active) return false;
+  if (game.youkaiUlt) {
+    game.youkaiUlt.phase2Rush = false;
+    game.youkaiUlt.rushElapsed = 0;
+    game.youkaiUlt.pendingFireAt = 0;
+    game.youkaiUlt.charge = 0;
+    game.youkaiUlt.castCount += 1;
+  }
+  perfMark("youkai_ultimate", { fromShieldTimeout, p2: Boolean(boss.p2Active) });
+  return phase2Cutscene.startUltimate(boss, {
+    onImpact: (b) => applyYoukaiUltimateImpact(b, fromShieldTimeout),
+  });
+}
+
+// ==================== YouKai 终极 Boss 主动技能循环（黑入封锁 / 算力虹吸黑洞 / 召唤小怪 / 猩红射线 + 终末大招） ====================
 function updateYoukaiBossSkills(boss, now, dt) {
   if (!boss || boss.kind !== "boss" || game.state !== "playing") {
     youkaiSiphonGroup.visible = false;
@@ -5368,6 +5649,44 @@ function updateYoukaiBossSkills(boss, now, dt) {
     return;
   }
   const isFrozen = now < (boss.frozenUntil || 0);
+  const ult = game.youkaiUlt;
+
+  // 仅二阶段启用终末大招条与充能（一阶段不显示、不充能、不开大）
+  if (ult) {
+    if (!boss.p2Active) {
+      ult.charge = 0;
+      ult.phase2Rush = false;
+      ult.rushElapsed = 0;
+      ult.cooldownUntil = 0;
+      ult.pendingFireAt = 0;
+    } else if (ult.phase2Rush) {
+      if (!game.bossShield.active) {
+        ult.phase2Rush = false;
+        ult.rushElapsed = 0;
+        ult.charge = 0;
+      } else {
+        ult.rushElapsed += dt;
+        ult.charge = Math.min(100, (ult.rushElapsed / Math.max(0.1, ult.rushDur)) * 100);
+        if (Math.random() < 0.25) {
+          spawnParticles3D(boss.mesh.position, 0xff2a6d, 2, 7.5, 0.55);
+        }
+        if (ult.rushElapsed >= ult.rushDur) {
+          startYoukaiUltimate(boss, { fromShieldTimeout: true });
+        }
+        return;
+      }
+    } else if (now < (ult.cooldownUntil || 0)) {
+      ult.charge = 0;
+      ult.pendingFireAt = 0;
+    } else if (!isFrozen && now >= game.bossShield.brokenUntil) {
+      ult.charge = Math.min(100, ult.charge + (100 / 8.0) * dt);
+      if (ult.charge >= 100) {
+        startYoukaiUltimate(boss, { fromShieldTimeout: false });
+        return;
+      }
+    }
+  }
+
   if (game.youkaiSkill.nextAt <= 0) {
     game.youkaiSkill.nextAt = now + 4.8;
   }
@@ -5866,6 +6185,7 @@ function perfStatus() {
   const p2 = phase2Cutscene.debugInfo();
   let label;
   if (game.state === "boss_phase2_cutscene") label = `二阶段实时过场 ${p2.shot || ""}`.trim();
+  else if (game.state === "boss_ult_cutscene") label = `YouKai 终末大招 ${p2.shot || ""}`.trim();
   else if (game.tutorial) label = `新手教程 第${tutorial.debugStep()}步`;
   else if (game.state === "playing") {
     if (boss && boss.kind === "boss") label = `第${game.wave}波 YouKai${boss.p2Active ? "二阶段" : "一阶段"}`;
@@ -6115,6 +6435,7 @@ function animate(ts) {
     const boss = bd.boss;
     bd.t += rawDt;
     if (ui.bossFill) ui.bossFill.style.width = "0%";
+    if (ui.bossUltWrap) ui.bossUltWrap.classList.add("hidden");
     if (ui.bossShieldRow) ui.bossShieldRow.classList.add("hidden");
 
     // 1. 停止左右移动，受重力坠落至走廊地面并略微倾倒
@@ -6569,23 +6890,7 @@ function animate(ts) {
           game.waveKills += 1;
           enemiesGroup.remove(e.mesh);
         }
-        if (game.hp <= 0 && game.tutorial) game.hp = 25; // 新手教程不会失败
-        if (game.hp <= 0) {
-          game.state = "gameover";
-          bgm.fadeOutStop(1000);
-          game.lossStreak += 1;
-          try { localStorage.setItem("fairy3d_loss_streak", String(game.lossStreak)); } catch (_) {}
-          const stageCfgGo = getStageConfig(game.stage);
-          ui.goStats.innerHTML =
-            `当前关卡：<b>第 ${stageCfgGo.id} 关 · WAVE ${game.wave}/${stageCfgGo.waves}</b> · 总分：<b>${game.score}</b> · 最高连击：<b>x${game.maxCombo}</b><br/>` +
-            `总击杀：<b>${game.totalKills}</b> · 画符施法：<b>${game.spellsCast}</b> 次 · 次元裂隙：<b>${game.riftsUsed}</b> 次`;
-          ui.goQuote.textContent =
-            game.riftsUsed > 0
-              ? "“主人，那几道空间裂隙切得还算利落，下一局记得画圆保住护盾。”"
-              : "“主人，SP 条还没放完裂隙就结束了？下局别省着大招了。”";
-          ui.goScreen.classList.remove("hidden");
-          requestPostRunReflection("gameover", ui.goReflectionBody);
-        }
+        triggerDefeatIfCoreDead();
         continue;
       }
 
@@ -6607,6 +6912,32 @@ function animate(ts) {
       }
       const bossPct = Math.max(0, (bossRef.hp / bossRef.maxHp) * 100);
       setWidthPct(ui.bossFill, bossPct);
+      if (ui.bossUltWrap) {
+        const showUltBar = bossRef.kind === "boss" && Boolean(bossRef.p2Active) && !game.bossResonanceWindow?.active;
+        ui.bossUltWrap.classList.toggle("hidden", !showUltBar);
+        if (showUltBar && game.youkaiUlt) {
+          const inCooldown = now < (game.youkaiUlt.cooldownUntil || 0);
+          const ultPct = inCooldown ? 0 : Math.max(0, Math.min(100, game.youkaiUlt.charge || 0));
+          const rush = !inCooldown && Boolean(game.youkaiUlt.phase2Rush);
+          const pending = !inCooldown && game.youkaiUlt.pendingFireAt > 0;
+          setWidthPct(ui.bossUltFill, ultPct);
+          ui.bossUltWrap.classList.toggle("overdrive", rush || pending || ultPct >= 85);
+          if (ui.bossUltLabel) {
+            setText(
+              ui.bossUltLabel,
+              inCooldown
+                ? "协议覆写 · 冷却重构中"
+                : (rush ? "⚠ 终末格式化蓄力 · 立即破盾打断！" : (pending ? "⚠ 终末格式化即将释放！" : "协议覆写 · ROOT://FORMAT_ALL"))
+            );
+          }
+          if (ui.bossUltStatus) {
+            setText(
+              ui.bossUltStatus,
+              inCooldown ? "冷却中" : (rush ? "高危蓄力" : (pending ? "准备迎击" : `${Math.floor(ultPct)}%`))
+            );
+          }
+        }
+      }
       // Boss 加密护盾破译进度与 HUD 提示（普通领主 2 步，YouKai 3 步）
       if (game.bossShield.active) {
         const seq = Array.isArray(game.bossShield.seq) ? game.bossShield.seq : ["V", "W"];
@@ -6648,8 +6979,8 @@ function animate(ts) {
   if (game.tutorial) tutorial.update(now, dt);
 
   // 相机震屏 + YouKai 死亡残骸微推近镜头（始终朝向纵深战线焦点）
-  if (game.state === "boss_phase2_cutscene") {
-    // 一→二阶段实时过场：镜头 / 灯光 / 后处理 / 本体表演全部由过场模块驱动
+  if (game.state === "boss_phase2_cutscene" || game.state === "boss_ult_cutscene") {
+    // 一→二阶段 / 终末大招实时过场：镜头 / 灯光 / 后处理 / 本体表演全部由过场模块驱动
     phase2Cutscene.update(now, rawDt);
   } else if (game.state === "boss_dying" && game.bossDeath && game.bossDeath.boss) {
     const bd = game.bossDeath;
@@ -6719,24 +7050,52 @@ function animate(ts) {
     }
   }
 
-  // 渲染 60FPS 三者对话界面的 YouKai & Fairy 同源动态双瞳
+  // 渲染 60FPS 开始界面、三斜栏选关界面与三者对话界面的动态视觉
+  if (titleFairyEye && titleYoukaiEye && ui.titleScreen && !ui.titleScreen.classList.contains("hidden")) {
+    const fairyBreath = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(now * 2.1));
+    const youkaiBreath = 0.20 + 0.18 * (0.5 + 0.5 * Math.sin(now * 2.1 + 1.8));
+    const youkaiCycle = (now % 9.5) > 5.8 ? "smirk" : "intrigued";
+    titleFairyEye.setState({
+      speaking: false,
+      mood: "smug",
+      idlePulse: fairyBreath,
+      gazeX: menuPointer.x,
+      gazeY: menuPointer.y,
+    });
+    titleYoukaiEye.setState({
+      speaking: false,
+      mood: youkaiCycle,
+      idlePulse: youkaiBreath,
+      gazeX: menuPointer.x,
+      gazeY: menuPointer.y,
+    });
+    titleFairyEye.render(now, rawDt);
+    titleYoukaiEye.render(now, rawDt);
+  }
+  if (ui.stageSelectScreen && !ui.stageSelectScreen.classList.contains("hidden")) {
+    stageArt.render(now, rawDt, hoveredStage, menuPointer);
+  }
   if (ui.zzzDialogue && !ui.zzzDialogue.classList.contains("hidden")) {
     youkaiDlgEye.render(now, rawDt);
     fairyDlgEye.render(now, rawDt);
   }
 
-  // 渲染 3D 场景（含 UnrealBloom 泛光）
-  renderer.info.reset();
-  composer.render();
-  lastRenderedW = renderer.domElement.width;
-  lastRenderedH = renderer.domElement.height;
+  // 全屏开始/选关界面遮蔽时跳过 3D 主场景与战斗 HUD 绘制，确保菜单 60FPS 顺滑
+  const inFullscreenMenu = game.state === "title" || game.state === "stage_select";
+  if (!inFullscreenMenu) {
+    // 渲染 3D 场景（含 UnrealBloom 泛光）
+    renderer.info.reset();
+    composer.render();
+    lastRenderedW = renderer.domElement.width;
+    lastRenderedH = renderer.domElement.height;
 
-  // 渲染 60FPS 右上精致 AIR CANVAS · 隔空画符区（手骨 + 鼠标映射 + 发光符文）；过场期间面板隐藏，跳过绘制
-  if (game.state !== "boss_phase2_cutscene") renderAirCanvas(now, rawDt);
+    // 渲染 60FPS 右上精致 AIR CANVAS · 隔空画符区（手骨 + 鼠标映射 + 发光符文）；过场期间面板隐藏，跳过绘制
+    if (game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") renderAirCanvas(now, rawDt);
 
-  // 绘制 2D 叠加层：满 SP 裂隙、协同线、Agent 锁定框、漂浮数字（以及可选全屏画符轨迹）
-  drawOverlay2D(rawDt, now);
-  if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
+    // 绘制 2D 叠加层：满 SP 裂隙、协同线、Agent 锁定框、漂浮数字（以及可选全屏画符轨迹）
+    drawOverlay2D(rawDt, now);
+    if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
+  }
   if (perfProbe) perfProbe.frame(frameDt);
 }
 

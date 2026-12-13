@@ -88,9 +88,9 @@ const P2_EYE_FRAG = `
       tex.r = texture2D(uMap, uv + vec2(0.012 * uGlitch, 0.0)).r;
       tex.b = texture2D(uMap, uv - vec2(0.012 * uGlitch, 0.0)).b;
     }
-    vec3 rimCol = mix(vec3(0.98, 0.22, 0.52), vec3(1.0, 0.86, 0.28), uOverclock);
-    vec3 col = tex * (1.08 + uRage * 0.06) + rimCol * rim * (0.95 + uRage * 0.3 + uOverclock * 0.25);
-    col = mix(col, col * vec3(1.08, 0.86, 0.92), uRage * 0.3);
+    vec3 rimCol = mix(vec3(0.95, 0.20, 0.48), vec3(0.96, 0.80, 0.24), uOverclock);
+    vec3 col = tex * (0.86 + uRage * 0.04) + rimCol * rim * (0.48 + uRage * 0.16 + uOverclock * 0.15);
+    col = mix(col, col * vec3(1.04, 0.84, 0.90), uRage * 0.25);
     if (uFrozen > 0.5) col = mix(col, vec3(0.35, 0.88, 1.0), 0.48);
     col = mix(col, vec3(1.0, 0.96, 0.90), uHitFlash * 0.88);
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
@@ -255,10 +255,8 @@ const P2_GRADE_SHADER = {
       vec3 col = acc / wsum;
       float vig = 1.0 - smoothstep(0.22, 0.92, length(dir * vec2(1.0, 0.82)));
       col *= mix(1.0, vig, uVignette);
-      col = mix(col, vec3(1.25, 1.22, 1.18), clamp(uFlash, 0.0, 1.0));
+      col = mix(col, vec3(1.0, 0.96, 0.92), clamp(uFlash * 0.5, 0.0, 0.5));
       gl_FragColor = vec4(col, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
     }
   `,
 };
@@ -268,27 +266,33 @@ const P2_GRADE_SHADER = {
 const MOODS = {
   shaken_crack: {
     eye: "shaken", gearOuter: -0.4, gearInner: 0.3, scale: 0.92, bobAmp: 0.04, bobHz: 0.6, sink: -0.25,
-    spread: 18, sweep: -12, flapAmp: 1.5, flapHz: 6, emissive: 0.6, rage: 0.25, collapse: 0.85, overclock: 0,
-    gold: 0, jitterPos: 0.14, jitterRot: 0, jitterHz: 28, cageSpin: 0.2, cageOpacity: 0.22, haloOpacity: 0.45,
+    spread: 18, sweep: -12, flapAmp: 1.5, flapHz: 6, emissive: 0.42, rage: 0.25, collapse: 0.85, overclock: 0,
+    gold: 0, jitterPos: 0.14, jitterRot: 0, jitterHz: 28, cageSpin: 0.2, cageOpacity: 0.18, haloOpacity: 0.26,
     dur: 0.18, ease: "outQuad",
   },
   humiliated_fury: {
     eye: "furious", gearOuter: 4.8, gearInner: -6.2, scale: 1.18, bobAmp: 0.35, bobHz: 9, sink: 0,
-    spread: 68, sweep: -28, flapAmp: 7, flapHz: 11, emissive: 1.6, rage: 1.0, collapse: 0.2, overclock: 0,
-    gold: 0, jitterPos: 0.05, jitterRot: 0.22, jitterHz: 22, cageSpin: 2.4, cageOpacity: 0.4, haloOpacity: 0.7,
+    spread: 68, sweep: -28, flapAmp: 7, flapHz: 11, emissive: 0.92, rage: 1.0, collapse: 0.2, overclock: 0,
+    gold: 0, jitterPos: 0.05, jitterRot: 0.22, jitterHz: 22, cageSpin: 2.4, cageOpacity: 0.28, haloOpacity: 0.38,
     dur: 0.45, ease: "outBack",
   },
   obsessive_overclock: {
     eye: "intrigued", gearOuter: -3.8, gearInner: 5.2, scale: 1.06, bobAmp: 0.08, bobHz: 1.4, sink: 0,
-    spread: 46, sweep: 24, flapAmp: 0.8, flapHz: 3, emissive: 1.3, rage: 0.75, collapse: 0, overclock: 1.0,
-    gold: 0.65, jitterPos: 0.03, jitterRot: 0, jitterHz: 40, cageSpin: -1.2, cageOpacity: 0.34, haloOpacity: 0.6,
+    spread: 46, sweep: 24, flapAmp: 0.8, flapHz: 3, emissive: 0.82, rage: 0.75, collapse: 0, overclock: 1.0,
+    gold: 0.65, jitterPos: 0.03, jitterRot: 0, jitterHz: 40, cageSpin: -1.2, cageOpacity: 0.24, haloOpacity: 0.34,
     dur: 0.85, ease: "inOutCubic",
   },
   phase2_combat: {
     eye: null, gearOuter: -2.4, gearInner: 3.1, scale: 1.0, bobAmp: 0.22, bobHz: 2.2, sink: 0,
-    spread: 38, sweep: -18, flapAmp: 6, flapHz: 1.8, emissive: 1.1, rage: 0.45, collapse: 0, overclock: 0.2,
-    gold: 0, jitterPos: 0, jitterRot: 0, jitterHz: 1, cageSpin: 0.6, cageOpacity: 0.3, haloOpacity: 0.5,
+    spread: 38, sweep: -18, flapAmp: 6, flapHz: 1.8, emissive: 0.75, rage: 0.45, collapse: 0, overclock: 0.2,
+    gold: 0, jitterPos: 0, jitterRot: 0, jitterHz: 1, cageSpin: 0.6, cageOpacity: 0.22, haloOpacity: 0.3,
     dur: 0.6, ease: "inOutSine",
+  },
+  ult_overdrive: {
+    eye: "furious", gearOuter: -7.5, gearInner: 9.2, scale: 1.16, bobAmp: 0.14, bobHz: 6, sink: 0,
+    spread: 74, sweep: 16, flapAmp: 4.5, flapHz: 10, emissive: 0.95, rage: 1.0, collapse: 0, overclock: 1.0,
+    gold: 0.85, jitterPos: 0.04, jitterRot: 0.08, jitterHz: 32, cageSpin: -3.2, cageOpacity: 0.30, haloOpacity: 0.36,
+    dur: 0.35, ease: "outBack",
   },
 };
 const MOOD_KEYS = Object.keys(MOODS.phase2_combat).filter((k) => typeof MOODS.phase2_combat[k] === "number" && k !== "dur");
@@ -402,7 +406,7 @@ export function createPhase2Cutscene(ctx) {
   const WING_COUNT = 6;
   const WING_PIVOT_R = 2.45;
   const WING_LEN = 2.95;
-  const wingMat = new THREE.MeshStandardMaterial({ color: 0x1e0716, emissive: 0xff2a6d, emissiveIntensity: 1.55, metalness: 0.88, roughness: 0.16 });
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x1e0716, emissive: 0xff2a6d, emissiveIntensity: 0.95, metalness: 0.88, roughness: 0.16 });
   const wings = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), wingMat, WING_COUNT);
   wings.name = "p2WingRibs";
   wings.frustumCulled = false;
@@ -410,7 +414,7 @@ export function createPhase2Cutscene(ctx) {
   const wingEmRed = new THREE.Color(0xff2a6d);
   const wingEmGold = new THREE.Color(0xfde047);
 
-  const tiltRingMat = new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xff2a6d, emissiveIntensity: 1.8, metalness: 0.85, roughness: 0.15 });
+  const tiltRingMat = new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xff2a6d, emissiveIntensity: 1.1, metalness: 0.85, roughness: 0.15 });
   const tiltRing = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.055, 10, 64), tiltRingMat);
   tiltRing.name = "p2TiltRing";
   rigInner.add(tiltRing);
@@ -435,6 +439,58 @@ export function createPhase2Cutscene(ctx) {
   dome.position.z = 0.1;
   dome.visible = false;
   rigInner.add(dome);
+
+  // ---------- 大招实时播片程序化 3D 特效组（准星锁定环 + 格式化十字光瀑） ----------
+  const ULT_BOSS_POS = new THREE.Vector3(0, 5.2, -16.5);
+  const ULT_TOTAL_SEC = 4.0;
+  const ultReticleGroup = new THREE.Group();
+  ultReticleGroup.name = "ultReticleGroup";
+  ultReticleGroup.visible = false;
+  const ultRetRingOuter = new THREE.Mesh(
+    new THREE.TorusGeometry(2.6, 0.065, 10, 64),
+    new THREE.MeshBasicMaterial({ color: 0xff2a6d, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  const ultRetRingInner = new THREE.Mesh(
+    new THREE.TorusGeometry(1.75, 0.055, 10, 48),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  ultReticleGroup.add(ultRetRingOuter, ultRetRingInner);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const br = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.95, 0.12),
+      new THREE.MeshBasicMaterial({ color: 0xff2a6d, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    br.position.set(Math.cos(a) * 3.15, Math.sin(a) * 3.15, 0);
+    br.rotation.z = a;
+    ultReticleGroup.add(br);
+  }
+  ultReticleGroup.position.lerpVectors(ULT_BOSS_POS, CORE_POS, 0.62);
+  ultReticleGroup.lookAt(CORE_POS);
+  scene.add(ultReticleGroup);
+
+  const ultBeamGroup = new THREE.Group();
+  ultBeamGroup.name = "ultBeamGroup";
+  ultBeamGroup.visible = false;
+  const ultBeamDir = new THREE.Vector3().subVectors(CORE_POS, ULT_BOSS_POS);
+  const ultBeamLen = ultBeamDir.length() + 2.0;
+  ultBeamGroup.position.lerpVectors(ULT_BOSS_POS, CORE_POS, 0.5);
+  ultBeamGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ultBeamDir.clone().normalize());
+  const ultBeamCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.55, ultBeamLen, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xff2a6d, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  const ultBeamOuter = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.35, 1.35, ultBeamLen, 24, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  const ultSlashMatA = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const ultSlashMatB = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const ultSlashPlaneA = new THREE.Mesh(new THREE.PlaneGeometry(5.2, ultBeamLen), ultSlashMatA);
+  const ultSlashPlaneB = new THREE.Mesh(new THREE.PlaneGeometry(4.4, ultBeamLen), ultSlashMatB);
+  ultSlashPlaneB.rotation.y = Math.PI / 2;
+  ultBeamGroup.add(ultBeamCore, ultBeamOuter, ultSlashPlaneA, ultSlashPlaneB);
+  scene.add(ultBeamGroup);
 
   // ---------- 粒子系统（单个 Points，峰值 260 枚 = 1 个 Draw Call） ----------
   const PMAX = 260;
@@ -622,8 +678,10 @@ export function createPhase2Cutscene(ctx) {
     wingMat.emissive.copy(wingEmRed).lerp(wingEmGold, cur.gold);
     wingMat.emissiveIntensity = cur.emissive * (1 - rigState.dieT * 0.92);
 
-    // 复用一阶段双齿轮（位于 visualRoot，随镜头朝向）
+    // 复用一阶段外环齿轮（位于 visualRoot，随镜头朝向，保持平行不穿插眼部）
     if (boss.yOuterGear) {
+      boss.yOuterGear.rotation.x = 0;
+      boss.yOuterGear.rotation.y = 0;
       boss.yOuterGear.rotation.z = rigState.gearOuterA;
       boss.yOuterGear.material.emissiveIntensity = 1.8 * (cur.emissive / 1.55) * (1 - rigState.dieT * 0.92);
     }
@@ -674,6 +732,7 @@ export function createPhase2Cutscene(ctx) {
     if (boss.discMesh) boss.discMesh.visible = false;
     if (boss.crownGroup) boss.crownGroup.visible = false;
     if (boss.shieldRing) boss.shieldRing.visible = false;
+    if (boss.yInnerGear) boss.yInnerGear.visible = false;
     rig.visible = true;
     rigState.popT = 0;
     boss.p2Active = true;
@@ -682,20 +741,20 @@ export function createPhase2Cutscene(ctx) {
   // ---------- 关键帧轨道（docs §5 表演时间轴） ----------
   const T = {
     // 亮度上限：bloom ≤ 0.98、阈值 ≥ 0.30（战斗基准 0.76 / 0.25），避免整屏泛白
-    bloomS: makeTrack([[0, BASE.bloom.s], [0.25, 0.95, "outQuad"], [0.85, 0.85], [5.6, 0.85], [5.9, 0.98, "outQuad"], [10.5, 0.98], [10.9, 0.82], [14.2, 0.82], [14.6, 0.9], [17.5, 0.9], [17.8, 0.98, "outQuad"], [20.0, BASE.bloom.s]]),
-    bloomR: makeTrack([[0, BASE.bloom.r], [0.25, 0.46], [17.5, 0.46], [20.0, BASE.bloom.r]]),
-    bloomT: makeTrack([[0, BASE.bloom.t], [0.25, 0.34], [17.5, 0.34], [20.0, BASE.bloom.t]]),
+    bloomS: makeTrack([[0, BASE.bloom.s], [0.25, 0.58, "outQuad"], [0.85, 0.52], [5.6, 0.52], [5.9, 0.64, "outQuad"], [10.5, 0.64], [10.9, 0.52], [14.2, 0.52], [14.6, 0.58], [17.5, 0.58], [17.8, 0.62, "outQuad"], [20.0, BASE.bloom.s]]),
+    bloomR: makeTrack([[0, BASE.bloom.r], [0.25, 0.36], [17.5, 0.36], [20.0, BASE.bloom.r]]),
+    bloomT: makeTrack([[0, BASE.bloom.t], [0.25, 0.48], [17.5, 0.48], [20.0, BASE.bloom.t]]),
     chroma: makeTrack([[0, 0.008], [0.85, 0.004], [2.4, 0.002], [5.6, 0.002], [5.75, 0.006, "outQuad"], [10.5, 0.006], [10.9, 0.002], [17.5, 0.002], [17.65, 0.006, "outQuad"], [20.0, 0]]),
     vignette: makeTrack([[0, 0.15], [0.85, 0.38], [2.4, 0.45], [10.5, 0.45], [10.9, 0.48], [14.2, 0.48], [14.6, 0.32], [20.0, 0.15], [22.0, 0]]),
     glitch: makeTrack([[0, 0.2], [0.3, 0.0], [0.62, 0.0], [0.72, 0.7, "outQuad"], [0.98, 0.7], [1.25, 0.0], [5.55, 0.0], [5.62, 0.4, "outQuad"], [5.9, 0.0]]),
     horizonC: makeTrack([[0, BASE.horizon.color], [0.4, 0xff2a6d], [5.6, 0xff2a6d], [5.8, 0xff1e56], [17.5, 0xff1e56], [18.3, 0x9333ea], [20.0, BASE.horizon.color]], true),
-    horizonI: makeTrack([[0, BASE.horizon.i], [0.4, 4.8], [5.6, 4.8], [5.8, 6.0, "outQuad"], [17.5, 6.0], [18.3, 4.6], [20.0, BASE.horizon.i]]),
+    horizonI: makeTrack([[0, BASE.horizon.i], [0.4, 3.1], [5.6, 3.1], [5.8, 3.8, "outQuad"], [17.5, 3.8], [18.3, 3.0], [20.0, BASE.horizon.i]]),
     coreC: makeTrack([[0, BASE.core.color], [0.85, BASE.core.color], [1.4, 0x1e40af], [17.5, 0x1e40af], [18.2, BASE.core.color]], true),
     coreI: makeTrack([[0, BASE.core.i], [0.85, BASE.core.i], [1.4, 2.2], [17.5, 2.2], [18.2, BASE.core.i]]),
     rimC: makeTrack([[0, BASE.rim.color], [2.4, BASE.rim.color], [3.0, 0xf43f5e], [14.2, 0xf43f5e], [14.6, 0xfde047], [20.0, BASE.rim.color]], true),
     rimI: makeTrack([[0, BASE.rim.i], [2.4, BASE.rim.i], [3.0, 1.6], [14.2, 1.6], [14.6, 1.8], [20.0, BASE.rim.i]]),
     bossLC: makeTrack([[0, 0xff2a6d], [10.5, 0xff2a6d], [10.9, 0xe879f9], [17.5, 0xe879f9], [18.5, 0xfde047]], true),
-    bossLI: makeTrack([[0, 0], [5.6, 0], [5.8, 3.2, "outQuad"], [10.5, 3.2], [10.9, 2.6], [17.5, 2.6], [18.5, 1.2], [20.0, 0]]),
+    bossLI: makeTrack([[0, 0], [5.6, 0], [5.8, 1.35, "outQuad"], [10.5, 1.35], [10.9, 1.15], [17.5, 1.15], [18.5, 0.65], [20.0, 0]]),
     fogD: makeTrack([[0, BASE.fogDensity], [0.85, BASE.fogDensity], [1.6, 0.026], [17.5, 0.026], [18.6, BASE.fogDensity]]),
     fogC: makeTrack([[0, BASE.fogColor], [5.6, BASE.fogColor], [5.9, 0x12030c], [10.5, 0x12030c], [10.9, 0x100412], [17.5, 0x100412], [18.6, BASE.fogColor]], true),
     bossX: null, // 由 bossTrack 动态生成（起点为触发时 Boss 实际位置）
@@ -719,6 +778,7 @@ export function createPhase2Cutscene(ctx) {
   // ---------- 运行状态 ----------
   const S = {
     active: false,
+    mode: "phase2",
     ct: 0,
     boss: null,
     startNow: 0,
@@ -738,6 +798,11 @@ export function createPhase2Cutscene(ctx) {
     emitAcc: 0,
     shieldSeq: ["V", "W"],
     subtitleHideAt: 0,
+    ultOrigPos: new THREE.Vector3(),
+    ultWasP2: false,
+    ultOnImpact: null,
+    ultFired: false,
+    ultShot: null,
   };
 
   const P_RECOIL = new THREE.Vector3(0, 4.6, -23.5);
@@ -963,9 +1028,14 @@ export function createPhase2Cutscene(ctx) {
     bump(g.director, "duelUntil");
     // 波次计时起点是「过去时刻」：无条件顺延，使过场时长不计入本波用时遥测
     if (g.telemetry && typeof g.telemetry.waveStartAt === "number") g.telemetry.waveStartAt += shift;
+    bump(g.bossShield, "decryptAt");
     bump(g.bossShield, "brokenUntil");
     if (g.lockedSkills) for (const k of Object.keys(g.lockedSkills)) bump(g.lockedSkills, k);
     if (g.youkaiSkill) bump(g.youkaiSkill, "nextAt");
+    if (g.youkaiUlt) {
+      bump(g.youkaiUlt, "pendingFireAt");
+      bump(g.youkaiUlt, "cooldownUntil");
+    }
     for (const e of g.enemies) {
       bump(e, "frozenUntil");
       bump(e, "markedUntil");
@@ -975,11 +1045,12 @@ export function createPhase2Cutscene(ctx) {
 
   function freezeBattlefield(boss, now) {
     const g = game;
-    // 算力虹吸 / 技能前摇：强制终止
+    // 算力虹吸 / 技能前摇 / 大招待发：强制终止
     if (g.youkaiSkill) {
       g.youkaiSkill.telegraph = null;
       if (g.youkaiSkill.siphon) g.youkaiSkill.siphon.active = false;
     }
+    if (g.youkaiUlt) g.youkaiUlt.pendingFireAt = 0;
     if (youkaiSiphonGroup) youkaiSiphonGroup.visible = false;
     // 引力奇点 + QTE：冻结隐藏，结束后带顺延恢复
     S.savedWell = null;
@@ -1082,6 +1153,7 @@ export function createPhase2Cutscene(ctx) {
   function start(boss) {
     if (S.active || !boss) return false;
     const now = performance.now() * 0.001;
+    S.mode = "phase2";
     S.active = true;
     S.boss = boss;
     S.ct = 0;
@@ -1133,8 +1205,276 @@ export function createPhase2Cutscene(ctx) {
     return S.voice && !S.voice.done;
   }
 
+  const ULT_LOOK = {
+    bloomS: makeTrack([[0, BASE.bloom.s], [0.25, 0.56], [2.1, 0.56], [2.22, 0.62], [3.15, 0.58], [4.0, BASE.bloom.s]]),
+    bloomR: makeTrack([[0, BASE.bloom.r], [0.25, 0.36], [3.15, 0.36], [4.0, BASE.bloom.r]]),
+    bloomT: makeTrack([[0, BASE.bloom.t], [0.25, 0.48], [3.15, 0.48], [4.0, BASE.bloom.t]]),
+    chroma: makeTrack([[0, 0.005], [0.9, 0.003], [2.1, 0.004], [2.22, 0.009], [3.15, 0.004], [4.0, 0]]),
+    vignette: makeTrack([[0, 0.16], [0.5, 0.42], [2.1, 0.46], [3.15, 0.35], [4.0, 0]]),
+    glitch: makeTrack([[0, 0.42], [0.35, 0.0], [2.05, 0.0], [2.16, 0.55], [2.45, 0.0]]),
+    horizonC: makeTrack([[0, BASE.horizon.color], [0.35, 0xff1e56], [3.15, 0x9333ea], [4.0, BASE.horizon.color]], true),
+    horizonI: makeTrack([[0, BASE.horizon.i], [0.35, 3.2], [2.12, 3.4], [3.15, 2.8], [4.0, BASE.horizon.i]]),
+    coreC: makeTrack([[0, BASE.core.color], [0.9, 0x1e40af], [3.15, 0x38bdf8], [4.0, BASE.core.color]], true),
+    coreI: makeTrack([[0, BASE.core.i], [0.9, 2.2], [3.15, 2.4], [4.0, BASE.core.i]]),
+    bossLI: makeTrack([[0, 0], [0.35, 1.15], [2.15, 1.25], [3.15, 0.85], [4.0, 0]]),
+    fogC: makeTrack([[0, BASE.fogColor], [0.4, 0x0c0209], [3.15, 0x090412], [4.0, BASE.fogColor]], true),
+  };
+
+  function evalUltLook(ct, now) {
+    bloomPass.strength = ULT_LOOK.bloomS(ct);
+    bloomPass.radius = ULT_LOOK.bloomR(ct);
+    bloomPass.threshold = ULT_LOOK.bloomT(ct);
+    gU.uChroma.value = ULT_LOOK.chroma(ct);
+    gU.uVignette.value = ULT_LOOK.vignette(ct);
+    gU.uGlitch.value = ULT_LOOK.glitch(ct);
+    gU.uFlash.value = evalImpulse("flash");
+    gU.uRadial.value = evalImpulse("radial");
+    gU.uTime.value = now;
+    horizonLight.color.copy(ULT_LOOK.horizonC(ct));
+    horizonLight.intensity = ULT_LOOK.horizonI(ct);
+    coreLight.color.copy(ULT_LOOK.coreC(ct));
+    coreLight.intensity = ULT_LOOK.coreI(ct);
+    bossLight.color.setHex(ct >= 2.1 && ct < 3.2 ? 0xe879f9 : 0xff2a6d);
+    bossLight.intensity = ULT_LOOK.bossLI(ct);
+    if (scene.fog) {
+      scene.fog.density = BASE.fogDensity * (ct < 3.15 ? 1.3 : 1.0);
+      scene.fog.color.copy(ULT_LOOK.fogC(ct));
+    }
+    if (scene.background && scene.background.isColor) scene.background.copy(ULT_LOOK.fogC(ct));
+    pylonStripMat.color.setHex(ct < 3.3 ? 0xff1e56 : BASE.pylon);
+  }
+
+  function evalUltCamera(ct, bp, now) {
+    let shotId = "U4";
+    if (ct < 0.9) {
+      shotId = "U1";
+      const u = EASE.outCubic(clamp01(ct / 0.9));
+      cam.pos.lerpVectors(BASE_CAM_POS, V(0, 5.1, -6.5), u);
+      cam.look.lerpVectors(BASE_CAM_LOOK, bp, u);
+      cam.fov = 48 + (34 - 48) * u;
+    } else if (ct < 2.1) {
+      shotId = "U2";
+      const u = EASE.inOutCubic(clamp01((ct - 0.9) / 1.2));
+      cam.pos.lerpVectors(V(4.6, 3.6, -24.0), V(2.2, 4.4, -22.2), u);
+      cam.look.set(CORE_POS.x, CORE_POS.y + 0.15, CORE_POS.z);
+      cam.fov = 44 + (38 - 44) * u;
+    } else if (ct < 3.15) {
+      shotId = "U3";
+      const u = EASE.outCubic(clamp01((ct - 2.1) / 1.05));
+      cam.pos.lerpVectors(V(13.5, 12.2, 4.5), V(9.2, 9.6, 9.5), u);
+      cam.look.set(0, 2.2, -4.5);
+      cam.fov = 54 + (58 - 54) * u;
+    } else {
+      shotId = "U4";
+      const u = EASE.inOutCubic(clamp01((ct - 3.15) / 0.85));
+      cam.pos.lerpVectors(V(9.2, 9.6, 9.5), BASE_CAM_POS, u);
+      cam.look.lerpVectors(V(0, 2.2, -4.5), BASE_CAM_LOOK, u);
+      cam.fov = 58 + (48 - 58) * u;
+    }
+    S.ultShot = shotId;
+    if (S.shake > 0.01) {
+      cam.pos.x += (Math.random() - 0.5) * S.shake;
+      cam.pos.y += (Math.random() - 0.5) * S.shake * 0.7;
+      S.shake *= 0.86;
+    }
+    camera.position.copy(cam.pos);
+    camera.lookAt(cam.look);
+    if (Math.abs(camera.fov - cam.fov) > 0.01) {
+      camera.fov = cam.fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function startUltimate(boss, opts = {}) {
+    if (S.active || !boss || !boss.mesh) return false;
+    const now = performance.now() * 0.001;
+    S.mode = "ult";
+    S.active = true;
+    S.boss = boss;
+    S.ct = 0;
+    S.startNow = now;
+    S.ultOrigPos.copy(boss.mesh.position);
+    S.ultWasP2 = Boolean(boss.p2Active);
+    S.ultOnImpact = typeof opts.onImpact === "function" ? opts.onImpact : null;
+    S.ultFired = false;
+    S.ultShot = "U1";
+    S.shake = 0.28;
+    S.emitB = true;
+    S.emitAcc = 0;
+    impulses.flash.length = 0;
+    impulses.radial.length = 0;
+    clearParticles();
+
+    if (!S.ultWasP2) {
+      attachRig(boss);
+      swapToRig(boss, now);
+    }
+    eyeUniforms.uMap.value = youkaiBossTex;
+    if (boss.uniforms && boss.uniforms.uMap) boss.uniforms.uMap.value = youkaiBossTex;
+    setMood("humiliated_fury", now, true);
+    eyeMoodOverride = "furious";
+    ultReticleGroup.visible = false;
+    ultBeamGroup.visible = false;
+    ultBeamGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ultBeamDir.clone().normalize());
+    ultSlashPlaneA.rotation.y = 0;
+    ultSlashPlaneB.rotation.y = Math.PI / 2;
+    dome.visible = Boolean(S.ultWasP2 && game.bossShield && game.bossShield.active);
+
+    game.state = "boss_ult_cutscene";
+    game.cinematicToken += 1;
+    freezeBattlefield(boss, now);
+    hooks.stopBattleVoice();
+    bgm.setDucked(true, 260);
+    gradePass.enabled = true;
+    setCinematicChrome(true);
+    audio.playUltCharge?.();
+    hooks.playScriptVoice("youkai", "权限覆盖完毕——终末格式化，启动！", "youkai_ult_1");
+    showSubtitle({ speaker: "YouKai", role: "youkai", text: "权限覆盖完毕——终末格式化，启动！" });
+    return true;
+  }
+
+  function finishUltimate(skipped) {
+    if (!S.active || S.mode !== "ult") return;
+    const now = performance.now() * 0.001;
+    const boss = S.boss;
+    const onImpact = S.ultOnImpact;
+    S.active = false;
+    S.mode = "phase2";
+    S.ultOnImpact = null;
+    S.emitB = false;
+    if (skipped) hooks.stopAllDialogueAudio();
+    ultReticleGroup.visible = false;
+    ultBeamGroup.visible = false;
+    clearParticles();
+    setCinematicChrome(false);
+    restoreLook();
+    eyeUniforms.uMap.value = combatTex;
+    if (boss && boss.uniforms && boss.uniforms.uMap) boss.uniforms.uMap.value = combatTex;
+    eyeMoodOverride = null;
+
+    if (boss && boss.mesh) {
+      boss.mesh.position.copy(S.ultOrigPos);
+      boss.pushVel.set(0, 0, 0);
+      if (boss.visualRoot) boss.visualRoot.position.x = 0;
+      if (S.ultWasP2) {
+        setMood("phase2_combat", now, true);
+        dome.visible = Boolean(game.bossShield && game.bossShield.active);
+        domeUniforms.uProgress.value = 1;
+      } else {
+        rig.visible = false;
+        dome.visible = false;
+        if (rig.parent) rig.parent.remove(rig);
+        boss.p2Active = false;
+        if (boss.discMesh) boss.discMesh.visible = true;
+        if (boss.crownGroup) boss.crownGroup.visible = true;
+        if (boss.yOuterGear && boss.yOuterGear.material) boss.yOuterGear.material.emissiveIntensity = 1.65;
+        if (boss.yInnerGear && boss.yInnerGear.material) boss.yInnerGear.material.emissiveIntensity = 1.45;
+      }
+    }
+
+    const shift = now - S.startNow;
+    shiftTimers(shift);
+    restoreBattlefield(now, shift);
+    bgm.setDucked(false, 350);
+    game.state = "playing";
+    S.boss = null;
+    if (onImpact && boss) onImpact(boss);
+  }
+
+  function updateUltimate(now, rawDt) {
+    if (!S.active || S.mode !== "ult") return false;
+    const boss = S.boss;
+    if (!boss || !boss.mesh) { finishUltimate(true); return false; }
+
+    // U3 光瀑命中瞬间 0.14s 顿帧打击感
+    const dt = (S.ct >= 2.12 && S.ct < 2.26) ? rawDt * 0.25 : rawDt;
+    S.ct += dt;
+
+    // 站位平滑抬升至中轴施法位
+    if (S.ct < 0.85) {
+      _bp.lerpVectors(S.ultOrigPos, ULT_BOSS_POS, EASE.outCubic(clamp01(S.ct / 0.85)));
+    } else if (S.ct < 3.15) {
+      _bp.copy(ULT_BOSS_POS);
+    } else {
+      _bp.lerpVectors(ULT_BOSS_POS, S.ultOrigPos, EASE.inOutCubic(clamp01((S.ct - 3.15) / 0.85)));
+    }
+    boss.mesh.position.copy(_bp);
+    bossLight.position.set(_bp.x, _bp.y + 1.2, _bp.z + 3.2);
+
+    if (S.ct >= 0.9 && S.ct < 3.15 && moodName !== "ult_overdrive") {
+      setMood("ult_overdrive", now);
+    } else if (S.ct >= 3.15 && S.ultWasP2 && moodName !== "phase2_combat") {
+      setMood("phase2_combat", now);
+      eyeMoodOverride = null;
+    }
+
+    // U2 准星锁死核心
+    if (S.ct >= 0.9 && S.ct < 2.12) {
+      ultReticleGroup.visible = true;
+      const u2 = clamp01((S.ct - 0.9) / 1.2);
+      const rScale = 2.4 - (2.4 - 0.82) * EASE.outCubic(u2);
+      ultReticleGroup.scale.setScalar(rScale);
+      ultRetRingOuter.rotation.z = now * 3.8;
+      ultRetRingInner.rotation.z = -now * 5.2;
+    } else {
+      ultReticleGroup.visible = false;
+    }
+
+    // U3 格式化十字光瀑爆发
+    if (S.ct >= 2.12 && !S.ultFired) {
+      S.ultFired = true;
+      audio.playUltBeamBlast?.();
+      fx.spawnShockRing3D(CORE_POS, 0xff2a6d, 13.0, 0.72);
+      fx.spawnShockRing3D(CORE_POS, 0xfde047, 8.5, 0.52);
+      fx.spawnParticles3D(CORE_POS, 0xff2a6d, 46, 13.5, 1.2);
+      fx.spawnLightning3D(ULT_BOSS_POS.clone(), CORE_POS.clone(), 0xe879f9, 0.65, 0.22);
+      impulse("flash", 0.14, 0.28);
+      impulse("radial", 0.34, 0.38);
+      S.shake = 0.55;
+      S.emitB = false;
+      hooks.playScriptVoice("youkai", "ROOT://FORMAT_ALL —— 彻底抹除！", "youkai_ult_2");
+      showSubtitle({ speaker: "YouKai", role: "youkai", text: "ROOT://FORMAT_ALL —— 彻底抹除！" });
+    }
+    if (S.ct >= 2.12 && S.ct < 3.45) {
+      ultBeamGroup.visible = true;
+      let bw = 1.1;
+      if (S.ct < 2.28) {
+        bw = 0.3 + 0.95 * EASE.outCubic((S.ct - 2.12) / 0.16);
+      } else if (S.ct < 3.15) {
+        bw = 1.05 + Math.sin(now * 42) * 0.14;
+      } else {
+        bw = 1.1 * (1 - EASE.inCubic((S.ct - 3.15) / 0.30));
+      }
+      ultBeamGroup.scale.set(Math.max(0.02, bw), 1, Math.max(0.02, bw));
+      ultBeamCore.material.opacity = 0.78 + Math.sin(now * 36) * 0.1;
+      ultBeamOuter.material.opacity = 0.34 + Math.sin(now * 24) * 0.06;
+    } else {
+      ultBeamGroup.visible = false;
+    }
+
+    updateRig(boss, now, rawDt);
+    youkaiBossEye.setState({ speaking: true, mood: S.ct >= 2.12 ? "smirk" : "furious", hitFlash: 0, frozen: false });
+    youkaiBossEye.render(now, rawDt);
+    youkaiBossTex.needsUpdate = true;
+
+    if (S.emitB && S.ct < 2.05) {
+      S.emitAcc += rawDt * 70;
+      const n = Math.floor(S.emitAcc);
+      if (n > 0) { emitSpiralB(n); S.emitAcc -= n; }
+    }
+    pUniforms.uScale.value = (window.innerHeight * Math.min(window.devicePixelRatio || 1, 2)) / (2 * Math.tan((camera.fov * DEG) / 2));
+    updateParticles(rawDt, _bp);
+
+    evalUltLook(S.ct, now);
+    evalUltCamera(S.ct, _bp, now);
+
+    if (S.ct >= ULT_TOTAL_SEC - 1e-3) finishUltimate(false);
+    return true;
+  }
+
   function update(now, rawDt) {
     if (!S.active) return false;
+    if (S.mode === "ult") return updateUltimate(now, rawDt);
     const boss = S.boss;
     if (!boss || !boss.mesh) { finish(true); return false; }
 
@@ -1251,18 +1591,27 @@ export function createPhase2Cutscene(ctx) {
       if (game.youkaiSkill.siphon) game.youkaiSkill.siphon.active = false;
       game.youkaiSkill.nextAt = Math.max(game.youkaiSkill.nextAt || 0, now + 5.2);
     }
-    // 展开 90% 加密绝对护盾（Fairy 1.6s 后破译出 3 步符文序列）
-    game.bossShield = { active: true, decrypted: false, decryptAt: now + 1.6, seq: S.shieldSeq, step: 0, brokenUntil: 0 };
+    // 展开 90% 加密绝对护盾并立即启动二阶段终末蓄力（Fairy 0.85s 后破译出 3 步符文序列）
+    game.bossShield = { active: true, decrypted: false, decryptAt: now + 0.85, seq: S.shieldSeq, step: 0, brokenUntil: 0 };
+    if (game.youkaiUlt) {
+      game.youkaiUlt.phase2Rush = true;
+      game.youkaiUlt.rushElapsed = 0;
+      game.youkaiUlt.rushDur = 8.0;
+      game.youkaiUlt.cooldownUntil = 0;
+      game.youkaiUlt.charge = 0;
+      game.youkaiUlt.pendingFireAt = 0;
+    }
     game.state = "playing";
     bgm.setDucked(false, 400);
-    hooks.showBanner("🔐 YOUKAI 半血展开 90% 免伤盾！", "等待 Fairy 破译 3 步符文序列，按顺序画符击碎护盾！", 2.8);
-    hooks.appendAgentLog("🔐 YouKai 生命降至 50%，强制展开【90% 加密绝对盾】！Fairy 正在破译 3 步序列…", "tool");
+    hooks.showBanner("🔐 YOUKAI 展开 90% 绝对盾并启动终末蓄力！", "立即按 Fairy 破译的 3 步符文序列破盾打断！", 2.8);
+    hooks.appendAgentLog("🔐 YouKai 展开【90% 加密绝对盾】并开始终末格式化蓄力！请迅速破盾打断！", "tool");
     S.boss = null;
   }
 
   function skip() {
     if (!S.active) return;
-    finish(true);
+    if (S.mode === "ult") finishUltimate(true);
+    else finish(true);
   }
 
   // 二阶段常态战斗中每帧调用（战斗循环 boss 分支内，齿轮赋值之后）
@@ -1291,12 +1640,16 @@ export function createPhase2Cutscene(ctx) {
       S.active = false;
       hooks.stopAllDialogueAudio();
     }
+    S.mode = "phase2";
     S.boss = null;
+    S.ultOnImpact = null;
     S.hiddenMinions = [];
     S.savedWell = null;
     clearParticles();
     setCinematicChrome(false);
     restoreLook();
+    ultReticleGroup.visible = false;
+    ultBeamGroup.visible = false;
     if (rig.parent) rig.parent.remove(rig);
     rig.visible = false;
     dome.visible = false;
@@ -1332,11 +1685,12 @@ export function createPhase2Cutscene(ctx) {
 
   return {
     start,
+    startUltimate,
     update,
     skip,
     reset,
     warmup,
-    debugInfo: () => ({ shot: S.active && S.lastShot ? S.lastShot.id : null, ct: S.active ? +S.ct.toFixed(2) : null }),
+    debugInfo: () => ({ shot: S.active ? (S.mode === "ult" ? S.ultShot : (S.lastShot ? S.lastShot.id : null)) : null, ct: S.active ? +S.ct.toFixed(2) : null }),
     updateCombatRig,
     onBossDying,
     isActive: () => S.active,

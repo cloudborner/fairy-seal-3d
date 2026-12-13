@@ -181,13 +181,13 @@ export function createTutorial(ctx) {
       title: "寒冰符文 · V",
       icon: { gesture: "✌", mouse: "V" },
       desc: {
-        gesture: "伸出 ✌ 食指+中指，凌空画一个 V，收回手指即释放：冻结并击碎绝缘甲虫的护甲",
-        mouse: "按住左键画出 V 后松开（也可按数字键 1）：冻结并击碎绝缘甲虫的护甲",
+        gesture: "伸出 ✌ 食指+中指，凌空画一个 V，收回手指即释放：冻结面前的重甲蟹",
+        mouse: "按住左键画出 V 后松开（也可按数字键 1）：冻结面前的重甲蟹",
       },
       voice: { gesture: VOICE.s2g, mouse: VOICE.s2m },
       setup() {
         clearEnemies();
-        T.ins = spawnTut("insulator", 0, -9.0, 45);
+        T.ins = spawnTut("tank", 0, -9.0, 55);
         if (mode() === "gesture") highlight("air-canvas-deck");
       },
       timed: [
@@ -208,7 +208,7 @@ export function createTutorial(ctx) {
       },
       check: (now) => {
         const e = T.ins;
-        return T.casts.V >= 1 && (!e || e.hp <= 0 || e.armorBroken || now < (e.frozenUntil || 0));
+        return T.casts.V >= 1 && (!e || e.hp <= 0 || now < (e.frozenUntil || 0));
       },
     },
     {

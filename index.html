@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
-  <link rel="stylesheet" href="./style.css?v=20261213_p14" />
+  <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg" />
+  <link rel="stylesheet" href="./style.css?v=20261213_p24" />
   <script type="importmap">
     {
       "imports": {
@@ -16,7 +17,7 @@
   <!-- 本地固定版本 MediaPipe Hands，避免运行时依赖外部 CDN -->
   <script src="./vendor/mediapipe/hands/hands.js" crossorigin="anonymous" defer></script>
 </head>
-<body>
+<body class="menu-mode">
   <!-- Three.js 3D 主渲染画布 -->
   <div id="canvas-wrap"></div>
   <!-- 2D 顶层发光符文轨迹、空间裂隙撕裂层 & Agent 锁定框 -->
@@ -63,30 +64,35 @@
       <div id="boss-bar-wrap" class="hidden">
         <div class="boss-title">YOUKAI · 高阶入侵智能体</div>
         <div class="boss-track"><div id="boss-fill" class="boss-fill"></div></div>
+        <div id="boss-ult-wrap" class="boss-ult-wrap hidden">
+          <div class="boss-ult-head">
+            <span id="boss-ult-label" class="boss-ult-label">协议覆写 · ROOT://FORMAT_ALL</span>
+            <span id="boss-ult-status" class="boss-ult-status">0%</span>
+          </div>
+          <div class="boss-ult-track"><div id="boss-ult-fill" class="boss-ult-fill"></div></div>
+        </div>
         <div id="boss-shield-row" class="boss-shield-row hidden"></div>
       </div>
       <div id="duel-banner" class="duel-banner hidden">
         <div class="duel-head">
-          <span id="duel-stage-title" class="duel-stage-title">红蓝双 AGENT 实时博弈交锋</span>
-          <span id="duel-source-badge" class="duel-source-badge">本地战术引擎</span>
+          <span id="duel-stage-title" class="duel-stage-title">双 AI 实时博弈</span>
+          <span id="duel-source-badge" class="duel-source-badge">本地</span>
         </div>
         <div class="duel-grid">
           <div class="duel-col red">
             <div class="duel-col-head">
-              <span class="duel-tag red">🔴 OVERLORD · 敌军导演</span>
-              <span id="duel-red-habit" class="duel-pill red">观测待命</span>
+              <span class="duel-tag red">🔴 OVERLORD</span>
+              <span id="duel-red-habit" class="duel-pill red">先锋试探</span>
             </div>
             <div id="duel-red-txt" class="duel-txt"></div>
-            <div id="duel-red-tags" class="duel-chip-row"></div>
           </div>
           <div class="duel-vs">VS</div>
           <div class="duel-col blue">
             <div class="duel-col-head">
-              <span class="duel-tag blue">🔵 FAIRY · 战术副官</span>
+              <span class="duel-tag blue">🔵 FAIRY</span>
               <span id="duel-blue-mode" class="duel-pill blue">自由协同</span>
             </div>
             <div id="duel-blue-txt" class="duel-txt"></div>
-            <div id="duel-blue-plan" class="duel-plan"></div>
           </div>
         </div>
       </div>
@@ -260,66 +266,111 @@
     </div>
   </footer>
 
-  <!-- 开局选关与模式选择遮罩（3 关递进选关 + 纯手势 / 纯鼠标） -->
-  <div id="screen-title" class="screen-overlay">
-    <div class="title-card title-stage-card">
-      <div class="eyebrow">SKYDESK · DUAL AI ARENA</div>
-      <h1>FAIRY 结印防线 <span class="accent-3d">3D</span></h1>
-      <p class="subtitle">三关递进防线 · 红蓝双 AI 实时博弈 · 选择关卡与操控方式立刻出击</p>
+  <!-- ① 独立全屏开始界面（无黑边，满屏斜切双幕：左 Fairy 蓝瞳 / 右 YouKai 绯红瞳） -->
+  <div id="screen-title" class="screen-overlay menu-fullscreen title-screen">
+    <div class="title-split-stage">
+      <div class="title-col title-col-fairy">
+        <div class="zzz-scanlines"></div>
+        <div class="title-watermark left" aria-hidden="true">FAIRY</div>
+        <div class="title-eye-stage">
+          <canvas id="canvas-title-fairy" class="zzz-eye-media" width="460" height="460"></canvas>
+        </div>
+      </div>
+      <div class="title-col title-col-youkai">
+        <div class="zzz-scanlines"></div>
+        <div class="title-watermark right" aria-hidden="true">YOUKAI</div>
+        <div class="title-eye-stage">
+          <canvas id="canvas-title-youkai" class="zzz-eye-media" width="460" height="460"></canvas>
+        </div>
+      </div>
+      <div class="title-rift-seam" aria-hidden="true"></div>
+    </div>
 
-      <div class="stage-section-label">① 选择作战关卡（全部开放 · 推荐按序推进）</div>
-      <div id="stage-grid" class="stage-grid">
-        <button id="btn-stage-1" type="button" class="stage-card active" data-stage="1">
+    <div class="title-hero">
+      <div class="title-pill">SKYDESK · ZERO-NODE PROTOCOL</div>
+      <h1 class="title-main-h1">FAIRY 结印防线 <span class="accent-3d">3D</span></h1>
+      <button id="btn-enter-stages" type="button" class="title-cta-btn">进入防线 · 选择关卡 ▸</button>
+    </div>
+
+    <div class="title-foot-bar">
+      <span id="title-engine-status" class="title-engine-pill">战术引擎检测中…</span>
+      <button id="btn-title-settings" type="button" class="title-mini-btn">⚙ 系统设置</button>
+    </div>
+  </div>
+
+  <!-- ② 独立全屏三斜栏选关界面（无黑边，满屏三连斜切分镜） -->
+  <div id="screen-stage-select" class="screen-overlay menu-fullscreen stage-select-screen hidden">
+    <button id="btn-stages-back" type="button" class="stage-back-btn">← 返回开始</button>
+
+    <div id="stage-grid" class="stage-triptych">
+      <button id="btn-stage-1" type="button" class="stage-slice stage-slice-1 active" data-stage="1">
+        <canvas id="canvas-stage-1" class="stage-live-canvas"></canvas>
+        <div class="zzz-scanlines"></div>
+        <div class="stage-slice-vignette"></div>
+        <div class="stage-slice-body">
           <div class="stage-top">
-            <span class="stage-code">STAGE 01</span>
+            <span class="stage-code">01 · CALIBRATION</span>
             <span id="stage-clear-1" class="stage-clear-badge hidden">✓ 已通关</span>
           </div>
           <div class="stage-name">新手校准</div>
           <div class="stage-meta">1 波 · 新手教程</div>
-          <div class="stage-desc">普攻 / V·Z·W 符文 / 🖐 护盾 / 空间裂隙 / 协同 QTE 全流程引导</div>
-        </button>
-        <button id="btn-stage-2" type="button" class="stage-card" data-stage="2">
+          <div class="stage-desc">单指普攻 · 双指 V/Z/W · 五指护盾 · 空间裂隙 · 协同 QTE</div>
+          <div class="stage-slice-cta">接入校准 ▸</div>
+        </div>
+      </button>
+
+      <button id="btn-stage-2" type="button" class="stage-slice stage-slice-2" data-stage="2">
+        <canvas id="canvas-stage-2" class="stage-live-canvas"></canvas>
+        <div class="zzz-scanlines"></div>
+        <div class="stage-slice-vignette"></div>
+        <div class="stage-slice-body">
           <div class="stage-top">
-            <span class="stage-code gold">STAGE 02</span>
+            <span class="stage-code gold">02 · OVERLORD</span>
             <span id="stage-clear-2" class="stage-clear-badge hidden">✓ 已通关</span>
           </div>
           <div class="stage-name">中枢防线</div>
           <div class="stage-meta">3 波 · 机械领主</div>
-          <div class="stage-desc">4 类构装体递进 · 红蓝博弈 + 锻造 · OVERLORD 领主（2 步破盾）</div>
-        </button>
-        <button id="btn-stage-3" type="button" class="stage-card" data-stage="3">
+          <div class="stage-desc">4 类构装体递进 · 红蓝双 AI 博弈 + 锻造 · 2 步破盾</div>
+          <div class="stage-slice-cta">突破中枢 ▸</div>
+        </div>
+      </button>
+
+      <button id="btn-stage-3" type="button" class="stage-slice stage-slice-3" data-stage="3">
+        <canvas id="canvas-stage-3" class="stage-live-canvas"></canvas>
+        <div class="zzz-scanlines"></div>
+        <div class="stage-slice-vignette"></div>
+        <div class="stage-slice-body">
           <div class="stage-top">
-            <span class="stage-code crimson">STAGE 03</span>
+            <span class="stage-code crimson">03 · YOUKAI</span>
             <span id="stage-clear-3" class="stage-clear-badge hidden">✓ 已通关</span>
           </div>
           <div class="stage-name">终局裂隙</div>
-          <div class="stage-meta">4 波 · YOUKAI 终战</div>
-          <div class="stage-desc">全 6 类高压混编 · 终极对峙与 3 步加密盾 · 三结局分支</div>
-        </button>
-      </div>
+          <div class="stage-meta">4 波 · 终极对峙</div>
+          <div class="stage-desc">全 6 类高压混编 · 3 步 90% 加密盾 · 三结局分支</div>
+          <div class="stage-slice-cta">直面裂隙 ▸</div>
+        </div>
+      </button>
+    </div>
+  </div>
 
-      <div class="stage-section-label">② 选择操控方式并启动本关</div>
+  <!-- ③ 第一关新手教程操控方式弹窗（仅含纯手势 / 纯鼠标两个选择） -->
+  <div id="screen-mode-select" class="screen-overlay hidden">
+    <div class="title-card mode-select-card">
+      <div class="eyebrow">STAGE 01 · 新手校准</div>
+      <h2>选择操控方式</h2>
+      <p class="subtitle">进入第 1 关新手教程前，请选择本关操控方式（后续可在设置中随时切换）</p>
       <div class="mode-grid">
-        <button id="btn-start-gesture" class="mode-card mode-gesture">
+        <button id="btn-start-gesture" type="button" class="mode-card mode-gesture">
           <div class="m-badge cyan">体感沉浸</div>
           <div class="m-title">纯手势模式</div>
           <div class="m-desc">摄像头单手操控：<b>☝单指</b>普攻 · <b>✌双指</b>画 <b>V/Z/W</b> · <b>🖐五指</b>护盾 · <b>🤏捏指</b>裂隙</div>
         </button>
-        <button id="btn-start-mouse" class="mode-card mode-mouse">
+        <button id="btn-start-mouse" type="button" class="mode-card mode-mouse">
           <div class="m-badge gold">键鼠精准</div>
           <div class="m-title">纯鼠标模式</div>
           <div class="m-desc">键鼠精准操控：左键拖拽画符 · 右键拖拽拉裂隙 · 空格瞬发大招</div>
         </button>
       </div>
-
-      <label class="start-voice-opt">
-        <input type="checkbox" id="chk-start-voice" />
-        <span>开启可选 <b>语音指挥 AI 副官</b>（默认关闭，局内可随时开关）</span>
-      </label>
-      <label class="start-voice-opt">
-        <input type="checkbox" id="chk-left-hand" />
-        <span>开启 <b>左手模式</b>（AIR CANVAS 移至左侧 + 左手优先追踪，局内可随时切换）</span>
-      </label>
     </div>
   </div>
 
@@ -444,89 +495,126 @@
     </div>
   </div>
 
-  <!-- 系统设置弹窗（音量、音效、全屏画符、左手模式、实拍、语音等） -->
+  <!-- 系统设置弹窗（双栏分区布局：左栏音频/操控，右栏 BYOK/快捷跳转，底部干净收口） -->
   <div id="screen-settings" class="screen-overlay hidden">
     <div class="title-card settings-card">
-      <div class="eyebrow">SYSTEM SETTINGS</div>
-      <h2>系统设置</h2>
-      <p class="subtitle">调整背景音乐音量、操作习惯与辅助显示（打开时战场时停，关闭后从暂停处继续）</p>
-      <div class="settings-list">
-        <label class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">背景音乐 (BGM)</div>
-            <div class="setting-desc">普通关卡与 YouKai Boss 战双曲独立循环，不混播</div>
-          </div>
-          <input type="checkbox" id="chk-set-bgm" class="setting-chk" checked />
-        </label>
-        <div class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">BGM 默认音量</div>
-            <div class="setting-desc">默认 30%，柔和背景铺垫不抢语音对白</div>
-          </div>
-          <div class="vol-wrap">
-            <input type="range" id="rng-bgm-vol" class="vol-slider" min="0" max="100" value="30" />
-            <span id="bgm-vol-val" class="vol-val">30%</span>
-          </div>
+      <div class="settings-header">
+        <div>
+          <div class="eyebrow">SYSTEM SETTINGS</div>
+          <h2>系统设置</h2>
         </div>
-        <label class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">战斗音效 (SFX)</div>
-            <div class="setting-desc">普攻斩击、结印施法、裂隙撕裂与残骸电火花音效</div>
-          </div>
-          <input type="checkbox" id="chk-set-sfx" class="setting-chk" checked />
-        </label>
-        <label class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">全屏画符叠加</div>
-            <div class="setting-desc">开启后在主战场同步显示发光符文轨迹；关闭仅在 AIR CANVAS 显示</div>
-          </div>
-          <input type="checkbox" id="chk-set-fullscreen-draw" class="setting-chk" checked />
-        </label>
-        <label class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">左手模式</div>
-            <div class="setting-desc">镜像 HUD 布局（AIR CANVAS 移至左侧 + 左手优先追踪）</div>
-          </div>
-          <input type="checkbox" id="chk-set-left-hand" class="setting-chk" />
-        </label>
-        <label class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">实拍摄像头画面</div>
-            <div class="setting-desc">在 AIR CANVAS 中叠加半透明实拍画面校准手部位置</div>
-          </div>
-          <input type="checkbox" id="chk-set-cam-feed" class="setting-chk" />
-        </label>
-        <label class="setting-row">
-          <div class="setting-info">
-            <div class="setting-title">语音指挥 AI 副官</div>
-            <div class="setting-desc">通过浏览器语音识别直接向 Fairy 下达战术指令</div>
-          </div>
-          <input type="checkbox" id="chk-set-voice" class="setting-chk" />
-        </label>
-        <div id="byok-section" class="byok-box">
-          <div class="byok-head">
-            <span class="setting-title">大模型 API 自定义接入（BYOK）</span>
-            <span id="byok-status" class="byok-status">未覆盖（沿用后端默认）</span>
-          </div>
-          <div class="setting-desc">仅保存在当前浏览器本地，绝不写入代码或环境变量文件，方便他人自带 Key 体验</div>
-          <div class="byok-grid">
-            <input id="inp-byok-base" type="text" class="byok-input" placeholder="Base URL（如 https://api.deepseek.com/v1）" autocomplete="off" />
-            <input id="inp-byok-model" type="text" class="byok-input" placeholder="模型名（如 deepseek-chat / deepseek-flash）" autocomplete="off" />
-          </div>
-          <input id="inp-byok-key" type="password" class="byok-input byok-key" placeholder="填入自己的 API Key（仅存本机浏览器）" autocomplete="off" />
-          <div class="byok-actions">
-            <button id="btn-byok-save" type="button" class="mini-btn active">保存配置</button>
-            <button id="btn-byok-test" type="button" class="mini-btn">测试连接</button>
-            <button id="btn-byok-clear" type="button" class="mini-btn">清除本地 Key</button>
-          </div>
+        <div class="settings-pill">打开时自动时停 · 关闭后恢复战斗</div>
+      </div>
+
+      <div class="settings-body">
+        <div class="settings-col">
+          <section class="settings-section">
+            <div class="settings-sec-title">音频设置</div>
+            <label class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">背景音乐 (BGM)</div>
+                <div class="setting-desc">普通歌单循环，Boss 战自动切专属曲</div>
+              </div>
+              <input type="checkbox" id="chk-set-bgm" class="setting-chk" checked />
+            </label>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">BGM 音量</div>
+                <div class="setting-desc">默认 30%，保留语音与音效清晰度</div>
+              </div>
+              <div class="vol-wrap">
+                <input type="range" id="rng-bgm-vol" class="vol-slider" min="0" max="100" value="30" />
+                <span id="bgm-vol-val" class="vol-val">30%</span>
+              </div>
+            </div>
+            <label class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">战斗音效 (SFX)</div>
+                <div class="setting-desc">普攻斩击、结印施法、裂隙与冲击音效</div>
+              </div>
+              <input type="checkbox" id="chk-set-sfx" class="setting-chk" checked />
+            </label>
+          </section>
+
+          <section class="settings-section">
+            <div class="settings-sec-title">操控与显示</div>
+            <label class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">全屏画符叠加</div>
+                <div class="setting-desc">开启后在主战场同步显示符文轨迹</div>
+              </div>
+              <input type="checkbox" id="chk-set-fullscreen-draw" class="setting-chk" checked />
+            </label>
+            <label class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">左手模式</div>
+                <div class="setting-desc">AIR CANVAS 移至左侧并优先追踪左手</div>
+              </div>
+              <input type="checkbox" id="chk-set-left-hand" class="setting-chk" />
+            </label>
+            <label class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">实拍摄像头画面</div>
+                <div class="setting-desc">在画板中叠加半透明镜头辅助手部校准</div>
+              </div>
+              <input type="checkbox" id="chk-set-cam-feed" class="setting-chk" />
+            </label>
+            <label class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">语音指挥 AI 副官</div>
+                <div class="setting-desc">通过浏览器语音识别直接向 Fairy 下达指令</div>
+              </div>
+              <input type="checkbox" id="chk-set-voice" class="setting-chk" />
+            </label>
+          </section>
+        </div>
+
+        <div class="settings-col">
+          <section id="byok-section" class="settings-section byok-box">
+            <div class="byok-head">
+              <span class="settings-sec-title no-mb">大模型 API 接入（BYOK）</span>
+              <span id="byok-status" class="byok-status">未覆盖（沿用后端默认）</span>
+            </div>
+            <div class="setting-desc">仅保存在当前浏览器本地，不写入代码或环境变量文件</div>
+            <div class="byok-grid">
+              <input id="inp-byok-base" type="text" class="byok-input" placeholder="Base URL（如 https://api.deepseek.com/v1）" autocomplete="off" />
+              <input id="inp-byok-model" type="text" class="byok-input" placeholder="模型名（如 deepseek-chat）" autocomplete="off" />
+            </div>
+            <input id="inp-byok-key" type="password" class="byok-input byok-key" placeholder="填入自己的 API Key（仅存本机浏览器）" autocomplete="off" />
+            <div class="byok-actions">
+              <button id="btn-byok-save" type="button" class="mini-btn active">保存配置</button>
+              <button id="btn-byok-test" type="button" class="mini-btn">测试连接</button>
+              <button id="btn-byok-clear" type="button" class="mini-btn">清除本地 Key</button>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <div class="settings-sec-title">快捷体验与跳转</div>
+            <div class="settings-quick-grid">
+              <button id="btn-set-stages" class="settings-quick-btn" type="button">
+                <span class="sq-title">切换关卡</span>
+                <span class="sq-sub">返回三斜栏选关界面</span>
+              </button>
+              <button id="btn-set-prologue" class="settings-quick-btn" type="button">
+                <span class="sq-title">重看开场漫画</span>
+                <span class="sq-sub">回顾第零节点分镜故事</span>
+              </button>
+              <button id="btn-set-tutorial" class="settings-quick-btn" type="button">
+                <span class="sq-title">重玩新手教程</span>
+                <span class="sq-sub">进入第 1 关校准演练</span>
+              </button>
+              <button id="btn-set-youkai" class="settings-quick-btn danger" type="button">
+                <span class="sq-title">直达 YouKai 终战</span>
+                <span class="sq-sub">直接进入第 3 关舌战与 Boss 战</span>
+              </button>
+            </div>
+          </section>
         </div>
       </div>
-      <div class="btn-row settings-actions">
-        <button id="btn-set-stages" class="btn-secondary" type="button">切换关卡</button>
-        <button id="btn-set-prologue" class="btn-secondary" type="button">重看开场漫画</button>
-        <button id="btn-set-tutorial" class="btn-secondary" type="button">重玩新手教程</button>
-        <button id="btn-set-youkai" class="btn-secondary" type="button">直接体验 YouKai Boss 战</button>
-        <button id="btn-settings-close" class="btn-primary" type="button">完成并返回战斗 (Esc)</button>
+
+      <div class="settings-footer">
+        <span class="settings-tip">提示：按 <kbd>Esc</kbd> 可随时打开或关闭设置</span>
+        <button id="btn-settings-close" class="btn-primary settings-close-btn" type="button">完成并返回 (Esc)</button>
       </div>
     </div>
   </div>
@@ -582,6 +670,6 @@
   </div>
   <button id="btn-p2-skip" class="p2-skip-btn hidden" type="button">跳过过场 (Esc)</button>
 
-  <script type="module" src="./game3d.js?v=20261213_p14"></script>
+  <script type="module" src="./game3d.js?v=20261213_p24"></script>
 </body>
 </html>
