@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1600" viewBox="0 0 2048 1600">
+  <defs>
+    <linearGradient id="yk-screen" x2="0" y2="1">
+      <stop stop-color="#450d18" />
+      <stop offset=".27" stop-color="#5d1126" />
+      <stop offset=".54" stop-color="#57122b" />
+      <stop offset=".8" stop-color="#380b20" />
+      <stop offset="1" stop-color="#22091a" />
+    </linearGradient>
+    <radialGradient id="yk-aura" gradientUnits="userSpaceOnUse" cx="512" cy="505" r="500">
+      <stop stop-color="#fd81b2" />
+      <stop offset=".58" stop-color="#ee8db8" />
+      <stop offset=".645" stop-color="#d872a1" stop-opacity=".7" />
+      <stop offset=".71" stop-color="#d97a9e" stop-opacity=".42" />
+      <stop offset=".8" stop-color="#c97593" stop-opacity=".19" />
+      <stop offset=".93" stop-color="#ac517f" stop-opacity=".064" />
+      <stop offset="1" stop-color="#ad5a80" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="yk-bleed">
+      <stop offset=".67" stop-color="#ffffff" stop-opacity=".85" />
+      <stop offset=".72" stop-color="#ffffff" stop-opacity=".67" />
+      <stop offset=".84" stop-color="#ffffff" stop-opacity=".19" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="yk-scan" x="0" y="0" width="8" height="7.2" patternUnits="userSpaceOnUse">
+      <path d="M0 1.6H8" stroke="#ffcde2" stroke-width="2.5" opacity=".45" />
+      <path d="M0 4.8H8" stroke="#310c20" stroke-width="3.2" opacity=".62" />
+    </pattern>
+    <mask id="yk-signal" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <circle cx="512" cy="512" r="463" fill="url(#yk-bleed)" />
+    </mask>
+    <linearGradient id="yk-face" x2="0" y2="1">
+      <stop stop-color="#902348" />
+      <stop offset=".21" stop-color="#8e284c" />
+      <stop offset=".45" stop-color="#88294f" />
+      <stop offset=".7" stop-color="#893865" />
+      <stop offset="1" stop-color="#914574" />
+    </linearGradient>
+    <linearGradient id="yk-shell" x2="0" y2="1">
+      <stop stop-color="#8a344c" />
+      <stop offset=".36" stop-color="#7f3547" />
+      <stop offset=".64" stop-color="#713347" />
+      <stop offset="1" stop-color="#613042" />
+    </linearGradient>
+    <linearGradient id="yk-shell-lip" x2="0" y2="1">
+      <stop stop-color="#d36786" stop-opacity=".57" />
+      <stop offset=".45" stop-color="#a54165" stop-opacity=".48" />
+      <stop offset="1" stop-color="#ac5379" stop-opacity=".45" />
+    </linearGradient>
+    <linearGradient id="yk-edge" x2="0" y2="1">
+      <stop stop-color="#ffb8d0" />
+      <stop offset=".54" stop-color="#ffaad6" />
+      <stop offset="1" stop-color="#ea95b9" />
+    </linearGradient>
+    <radialGradient id="yk-diffusion">
+      <stop offset=".59" stop-color="#ff9faf" stop-opacity=".1" />
+      <stop offset=".73" stop-color="#ffa8bb" stop-opacity=".21" />
+      <stop offset=".82" stop-color="#ffb4bb" stop-opacity=".36" />
+      <stop offset=".858" stop-color="#ffd0d6" stop-opacity=".64" />
+      <stop offset=".865" stop-color="#ffdde0" stop-opacity=".6" />
+      <stop offset=".89" stop-color="#ffaab5" stop-opacity=".22" />
+      <stop offset=".94" stop-color="#ff9cae" stop-opacity=".1" />
+      <stop offset="1" stop-color="#ff8298" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="yk-milk" x2="0" y2="1">
+      <stop stop-color="#feeff1" />
+      <stop offset=".31" stop-color="#f5e8ec" />
+      <stop offset=".65" stop-color="#ede3e5" />
+      <stop offset="1" stop-color="#e8dee2" />
+    </linearGradient>
+    <linearGradient id="yk-pearl" x2="0" y2="1">
+      <stop stop-color="#cca2b5" />
+      <stop offset=".34" stop-color="#d6a2bc" />
+      <stop offset=".6" stop-color="#d094b0" />
+      <stop offset="1" stop-color="#d1b7c5" />
+    </linearGradient>
+    <linearGradient id="yk-rose" x2=".16" y2="1">
+      <stop stop-color="#bf577c" />
+      <stop offset=".5" stop-color="#b3577c" />
+      <stop offset="1" stop-color="#b8698a" />
+    </linearGradient>
+    <radialGradient id="yk-pupil" cx=".39" cy=".3" r=".73">
+      <stop stop-color="#833953" />
+      <stop offset=".59" stop-color="#913c5b" />
+      <stop offset="1" stop-color="#a35c77" />
+    </radialGradient>
+    <radialGradient id="yk-reflect">
+      <stop offset=".12" stop-color="#f2ebed" />
+      <stop offset=".28" stop-color="#f2e7ed" />
+      <stop offset=".32" stop-color="#f5e6f1" stop-opacity=".95" />
+      <stop offset=".39" stop-color="#f8e3f0" stop-opacity=".48" />
+      <stop offset=".5" stop-color="#f5daea" stop-opacity=".3" />
+      <stop offset=".69" stop-color="#ebb9d1" stop-opacity=".1" />
+      <stop offset="1" stop-color="#f5bed9" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="lid" clipPathUnits="userSpaceOnUse">
+      <path id="bind-lid" d="M280 284 Q512 284 744 284 V756 H280Z" />
+    </clipPath>
+  </defs>
+  <g transform="translate(0 0)">
+    <g id="ambient">
+      <path fill="url(#yk-screen)" d="M0 0H1024V1024H0Z" />
+      <path fill="url(#yk-aura)" d="M0 0H1024V1024H0Z" />
+      <path fill="url(#yk-scan)" mask="url(#yk-signal)" d="M0 0H1024V1024H0Z" />
+      <circle cx="512" cy="512" r="322" fill="none" stroke="#ffb5d4" stroke-width="13" opacity=".1" />
+      <circle cx="512" cy="512" r="321" fill="none" stroke="#ffa4c5" stroke-width="7" opacity=".32" />
+    </g>
+    <circle cx="512" cy="512" r="320" fill="url(#yk-face)" />
+  </g>
+  <g transform="translate(1024 0)">
+    <g id="corona">
+      <path fill="url(#yk-shell)" stroke="url(#yk-shell-lip)" stroke-width="3" stroke-linejoin="round" d="M792.5 467.6 Q698.7 556.8 741.8 678.9 Q612.3 675.7 556.4 792.5 Q467.2 698.7 345.1 741.8 Q348.3 612.3 231.5 556.4 Q325.3 467.2 282.2 345.1 Q411.7 348.3 467.6 231.5 Q556.8 325.3 678.9 282.2 Q675.7 411.7 792.5 467.6Z" />
+    </g>
+  </g>
+  <g transform="translate(0 0)">
+    <g id="rim" fill="none">
+      <circle cx="512" cy="512" r="316.5" stroke="#ffc5e1" stroke-width="6" opacity=".12" />
+      <circle cx="512" cy="512" r="320" stroke="url(#yk-edge)" stroke-width="4.2" />
+    </g>
+  </g>
+  <g transform="translate(-224 800)">
+    <g id="gaze">
+      <g id="iris-light">
+        <circle cx="512" cy="508" r="222" fill="url(#yk-diffusion)" />
+        <circle cx="512" cy="508" r="190" fill="url(#yk-milk)" stroke="#ffdde2" stroke-opacity=".48" stroke-width="3.5" />
+      </g>
+      <g id="core">
+        <circle cx="512" cy="506" r="118" fill="url(#yk-pearl)" stroke="#eddae1" stroke-opacity=".56" stroke-width="3.6" />
+        <circle cx="512" cy="506" r="82" fill="url(#yk-rose)" stroke="#d77498" stroke-opacity=".42" stroke-width="4" />
+        <circle cx="512" cy="506" r="57" fill="url(#yk-pupil)" stroke="#a94b70" stroke-width="3" />
+        <circle cx="563" cy="575" r="98" fill="url(#yk-reflect)" />
+      </g>
+    </g>
+  </g>
+  <g transform="translate(1024 800)">
+    <g id="expr-breakup" fill="#f4a5c7">
+      <path d="M194 357h591v9H194zM229 458h561v10H229zM211 612h511v5H211zM252 664h581v8H252z" opacity=".45" />
+      <path d="M205 471h406v6H205zM361 479h432v4H361zM205 481h261v5H205zM214 685h518v3H214z" fill="#f8edff" opacity=".57" />
+    </g>
+  </g>
+</svg>

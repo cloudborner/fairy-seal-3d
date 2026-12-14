@@ -1,0 +1,517 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>Fairy · 独立眼型与信号</title>
+<style>
+:root{--accent:#a9bcff;--muted:#a9adc3;--ink:#eef0fb;--surface:#10121b;--line:#2c2e40}
+*{box-sizing:border-box}body{margin:0;background:#090b12;color:var(--ink);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}button,input{font:inherit}button{cursor:pointer}
+main{max-width:1110px;margin:auto;padding:clamp(16px,4vw,48px)}header{display:flex;align-items:end;justify-content:space-between;padding:0 0 15px;border-bottom:1px solid var(--line);gap:12px}h1,h2,p{margin:0}h1{font-size:clamp(32px,5vw,58px);letter-spacing:-.07em;line-height:1.06}h2{font-size:18px}.kicker,.clock,.index,.section{font-family:ui-monospace,Consolas,monospace;letter-spacing:.12em}.kicker,.clock,.index{color:var(--accent)}.kicker,.section{font-size:11px}.section{color:var(--muted)}
+.layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;margin-top:18px}.stage{position:relative;aspect-ratio:1;background:#090b12;border:1px solid var(--line);overflow:hidden}.stage svg{display:block;width:100%;height:100%}.flg{position:absolute;left:12px;top:10px;color:#c4c7d7;font:11px/1.4 ui-monospace,monospace;background:#0b0d17df;border:1px solid #35394d;padding:5px 8px;border-radius:4px;pointer-events:none}.side{min-width:0}.bar,.caption,.legend{background:var(--surface);border:1px solid var(--line);padding:12px}.bar{display:grid;gap:11px}.tracks,.buttons{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.clock{margin-left:auto;white-space:nowrap;font-size:12px}input[type=range]{width:100%;margin:0;accent-color:var(--accent);cursor:pointer}
+button{border:1px solid #3a3d52;border-radius:4px;padding:6px 9px;color:var(--ink);background:#1a1d2b}button:hover,button:focus-visible{color:var(--accent);border-color:var(--accent)}[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:#202437}button:disabled{cursor:default;opacity:.48}.caption{min-height:96px;margin-top:10px}.caption h2{margin-bottom:4px}.caption p,.legend,.foot{font-size:12px;color:var(--muted)}.cards{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:330px;overflow:auto;padding:2px;margin:10px -2px}.card{text-align:left;min-height:51px;width:100%;line-height:1.15}.card small{display:block;font-size:10px;color:var(--muted);padding-top:4px}.card .index{font-size:10px;margin-right:6px}.legend{margin-top:10px}.legend summary{cursor:pointer}.legend p{padding-top:7px}.foot{padding:18px 0 0;line-height:1.6}
+@media(max-width:745px){.layout{grid-template-columns:minmax(0,1fr)}.stage{max-width:min(100%,64svh);width:100%;margin:auto}.cards{max-height:none}}
+.preview-head{padding-top:12px}.cards{grid-template-columns:1fr}.cue-help{font-size:12px;color:var(--muted);margin:0 0 10px}.card{min-height:43px}.card small{padding-top:3px}.buttons{margin-top:8px}.preview-head{padding-top:11px}.cards{margin-top:5px;max-height:none}.cue-help{font-size:12px;color:var(--muted);margin:3px 0 10px}.card{min-height:47px}.buttons{margin-top:8px}</style></head><body><main>
+<header><div><p class="kicker">OPTICAL PORTRAIT / 表情重绘</p><h1>Fairy</h1></div><p class="section">01 / 原片时间轴<br>离线纯 SVG · 不包含原片画面</p></header>
+<div class="layout">
+<div><div class="stage" id="stage" aria-label="Fairy 的 SVG 表情画布"><svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="fa-night" x2="0" y2="1">
+      <stop stop-color="#11274c"/>
+      <stop offset=".30" stop-color="#091d49"/>
+      <stop offset=".56" stop-color="#06205c"/>
+      <stop offset=".81" stop-color="#0d1e4b"/>
+      <stop offset="1" stop-color="#142148"/>
+    </linearGradient>
+    <radialGradient id="fa-diffusion">
+      <stop offset="0" stop-color="#416cff"/>
+      <stop offset=".55" stop-color="#4266fd"/>
+      <stop offset=".622" stop-color="#799ffc"/>
+      <stop offset=".646" stop-color="#5e89f4"/>
+      <stop offset=".675" stop-color="#4c81f6"/>
+      <stop offset=".746" stop-color="#305ec2"/>
+      <stop offset=".813" stop-color="#204d9f" stop-opacity=".97"/>
+      <stop offset=".885" stop-color="#164388" stop-opacity=".89"/>
+      <stop offset="1" stop-color="#0b3678" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fa-tube">
+      <stop stop-color="#398aff" stop-opacity=".64"/>
+      <stop offset=".38" stop-color="#237cfb" stop-opacity=".48"/>
+      <stop offset=".69" stop-color="#1575fa" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#1060be" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fa-streak">
+      <stop stop-color="#309bff" stop-opacity=".8"/>
+      <stop offset=".44" stop-color="#1184ff" stop-opacity=".46"/>
+      <stop offset="1" stop-color="#006bdb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fa-bandmask">
+      <stop offset=".53" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".68" stop-color="#fff"/>
+      <stop offset=".795" stop-color="#fff" stop-opacity=".77"/>
+      <stop offset=".935" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="fa-phosphor" width="4" height="5.1" patternUnits="userSpaceOnUse">
+      <path fill="#07173e" fill-opacity=".21" d="M0 0H4V1.9H0Z"/>
+      <path fill="#d4f8ff" fill-opacity=".14" d="M0 2.7H4V4H0Z"/>
+    </pattern>
+    <mask id="fa-band" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <circle cx="512" cy="512" r="454" fill="url(#fa-bandmask)"/>
+    </mask>
+    <linearGradient id="fa-cobalt" x1=".45" y1="0" x2=".53" y2="1">
+      <stop stop-color="#2e49fb"/>
+      <stop offset=".32" stop-color="#2848ef"/>
+      <stop offset=".59" stop-color="#2c49ed"/>
+      <stop offset=".81" stop-color="#2a49d3"/>
+      <stop offset="1" stop-color="#2849b6"/>
+    </linearGradient>
+    <radialGradient id="fa-rimhalo">
+      <stop offset=".851" stop-color="#749fff" stop-opacity="0"/>
+      <stop offset=".882" stop-color="#8d8fff" stop-opacity=".07"/>
+      <stop offset=".897" stop-color="#8a94ff" stop-opacity=".35"/>
+      <stop offset=".908" stop-color="#b4caff" stop-opacity=".66"/>
+      <stop offset=".92" stop-color="#9fd0ff" stop-opacity=".36"/>
+      <stop offset=".944" stop-color="#799cff" stop-opacity=".11"/>
+      <stop offset="1" stop-color="#5981f6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fa-edge" x1=".47" y1="0" x2=".52" y2="1">
+      <stop stop-color="#d6f7ff"/>
+      <stop offset=".35" stop-color="#e1f8ff"/>
+      <stop offset=".62" stop-color="#d7ecff"/>
+      <stop offset=".94" stop-color="#a1c7ff"/>
+      <stop offset="1" stop-color="#97bbff"/>
+    </linearGradient>
+    <radialGradient id="fa-ink" gradientUnits="userSpaceOnUse" cx="512" cy="512" r="286">
+      <stop offset=".44" stop-color="#242d88"/>
+      <stop offset=".70" stop-color="#293488"/>
+      <stop offset=".836" stop-color="#1e2d87"/>
+      <stop offset=".93" stop-color="#172582"/>
+      <stop offset="1" stop-color="#1d328a"/>
+    </radialGradient>
+    <radialGradient id="fa-afterlight">
+      <stop offset=".52" stop-color="#dadaff" stop-opacity=".17"/>
+      <stop offset=".728" stop-color="#cccfff" stop-opacity=".36"/>
+      <stop offset=".77" stop-color="#cbcaff" stop-opacity=".24"/>
+      <stop offset=".808" stop-color="#aaaaff" stop-opacity=".115"/>
+      <stop offset=".88" stop-color="#8487ef" stop-opacity=".045"/>
+      <stop offset="1" stop-color="#8092ef" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fa-bone" x1=".43" y1="0" x2=".54" y2="1">
+      <stop stop-color="#dbd5dc"/>
+      <stop offset=".48" stop-color="#d3cfdb"/>
+      <stop offset=".78" stop-color="#d0cede"/>
+      <stop offset="1" stop-color="#cdcad4"/>
+    </linearGradient>
+    <radialGradient id="fa-edgebleed">
+      <stop offset=".87" stop-color="#e2daff" stop-opacity="0"/>
+      <stop offset=".94" stop-color="#d2d1ff" stop-opacity=".06"/>
+      <stop offset=".979" stop-color="#c0caff" stop-opacity=".28"/>
+      <stop offset=".991" stop-color="#c9c8fd" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#bfbfff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fa-periwinkle">
+      <stop offset=".37" stop-color="#738ccc"/>
+      <stop offset=".67" stop-color="#7c93d7"/>
+      <stop offset=".86" stop-color="#848ec7"/>
+      <stop offset=".97" stop-color="#8a90c5"/>
+      <stop offset="1" stop-color="#afaed8"/>
+    </radialGradient>
+    <radialGradient id="fa-blue">
+      <stop offset=".25" stop-color="#253c94"/>
+      <stop offset=".54" stop-color="#304eae"/>
+      <stop offset=".7" stop-color="#3164c5"/>
+      <stop offset=".87" stop-color="#2e63c6"/>
+      <stop offset=".97" stop-color="#3967c0"/>
+      <stop offset="1" stop-color="#537bc6"/>
+    </radialGradient>
+    <linearGradient id="fa-glint" x1=".18" y1=".1" x2=".9" y2="1">
+      <stop stop-color="#c2dfff" stop-opacity=".88"/>
+      <stop offset=".49" stop-color="#bedaff" stop-opacity=".16"/>
+      <stop offset=".89" stop-color="#c1ddff" stop-opacity=".72"/>
+    </linearGradient>
+    <radialGradient id="fa-navy" cx="46%" cy="45%" r="58%">
+      <stop stop-color="#27378d"/>
+      <stop offset=".72" stop-color="#233888"/>
+      <stop offset=".89" stop-color="#233d93"/>
+      <stop offset="1" stop-color="#2a4fa6"/>
+    </radialGradient>
+    <radialGradient id="fa-haze">
+      <stop stop-color="#f0f3ff" stop-opacity=".74"/>
+      <stop offset=".44" stop-color="#e1eaff" stop-opacity=".51"/>
+      <stop offset=".60" stop-color="#dce8ff" stop-opacity=".34"/>
+      <stop offset=".78" stop-color="#b4d4ff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#a4cbff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fa-reflex" x1=".2" y1=".1" x2=".8" y2=".9">
+      <stop stop-color="#d4d9ee"/>
+      <stop offset=".36" stop-color="#d6d8e8"/>
+      <stop offset=".78" stop-color="#d3d1df"/>
+      <stop offset=".848" stop-color="#d1cede" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#d1cddd" stop-opacity="0"/>
+    </linearGradient>
+  <clipPath id="expr-clip" clipPathUnits="userSpaceOnUse"><path id="expr-aperture" d="M188 250 Q512 250 836 250 V775 H188Z"/></clipPath>
+<clipPath id="expr-disk"><circle cx="512" cy="512" r="319"/></clipPath>
+<radialGradient id="expr-activity"><stop stop-color="#a9bcff" stop-opacity=".74"/><stop offset="1" stop-color="#a9bcff" stop-opacity="0"/></radialGradient>
+<clipPath id="fx-tear-0" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="1024" height="290"/></clipPath><clipPath id="fx-tear-1" clipPathUnits="userSpaceOnUse"><rect x="0" y="290" width="1024" height="151"/></clipPath><clipPath id="fx-tear-2" clipPathUnits="userSpaceOnUse"><rect x="0" y="441" width="1024" height="231"/></clipPath><clipPath id="fx-tear-3" clipPathUnits="userSpaceOnUse"><rect x="0" y="672" width="1024" height="352"/></clipPath><clipPath id="fx-tear-4" clipPathUnits="userSpaceOnUse"><rect x="0" y="1024" width="1024" height="0"/></clipPath><clipPath id="fx-tear-5" clipPathUnits="userSpaceOnUse"><rect x="0" y="1024" width="1024" height="0"/></clipPath><clipPath id="fx-tear-6" clipPathUnits="userSpaceOnUse"><rect x="0" y="1024" width="1024" height="0"/></clipPath><clipPath id="fx-noise-0" clipPathUnits="userSpaceOnUse"><rect x="0" y="236" width="1024" height="7"/></clipPath><clipPath id="fx-noise-1" clipPathUnits="userSpaceOnUse"><rect x="0" y="243" width="1024" height="7"/></clipPath><clipPath id="fx-noise-2" clipPathUnits="userSpaceOnUse"><rect x="0" y="250" width="1024" height="7"/></clipPath><clipPath id="fx-noise-3" clipPathUnits="userSpaceOnUse"><rect x="0" y="257" width="1024" height="7"/></clipPath><clipPath id="fx-noise-4" clipPathUnits="userSpaceOnUse"><rect x="0" y="264" width="1024" height="7"/></clipPath><clipPath id="fx-noise-5" clipPathUnits="userSpaceOnUse"><rect x="0" y="271" width="1024" height="7"/></clipPath><clipPath id="fx-noise-6" clipPathUnits="userSpaceOnUse"><rect x="0" y="278" width="1024" height="7"/></clipPath><clipPath id="fx-noise-7" clipPathUnits="userSpaceOnUse"><rect x="0" y="285" width="1024" height="7"/></clipPath><clipPath id="fx-noise-8" clipPathUnits="userSpaceOnUse"><rect x="0" y="292" width="1024" height="7"/></clipPath><clipPath id="fx-noise-9" clipPathUnits="userSpaceOnUse"><rect x="0" y="299" width="1024" height="7"/></clipPath><clipPath id="fx-noise-10" clipPathUnits="userSpaceOnUse"><rect x="0" y="306" width="1024" height="7"/></clipPath><clipPath id="fx-noise-11" clipPathUnits="userSpaceOnUse"><rect x="0" y="313" width="1024" height="7"/></clipPath><clipPath id="fx-noise-12" clipPathUnits="userSpaceOnUse"><rect x="0" y="320" width="1024" height="7"/></clipPath><clipPath id="fx-noise-13" clipPathUnits="userSpaceOnUse"><rect x="0" y="327" width="1024" height="7"/></clipPath><clipPath id="fx-noise-14" clipPathUnits="userSpaceOnUse"><rect x="0" y="334" width="1024" height="7"/></clipPath><clipPath id="fx-noise-15" clipPathUnits="userSpaceOnUse"><rect x="0" y="341" width="1024" height="7"/></clipPath><clipPath id="fx-noise-16" clipPathUnits="userSpaceOnUse"><rect x="0" y="348" width="1024" height="7"/></clipPath><clipPath id="fx-noise-17" clipPathUnits="userSpaceOnUse"><rect x="0" y="355" width="1024" height="7"/></clipPath><clipPath id="fx-noise-18" clipPathUnits="userSpaceOnUse"><rect x="0" y="362" width="1024" height="7"/></clipPath><clipPath id="fx-noise-19" clipPathUnits="userSpaceOnUse"><rect x="0" y="369" width="1024" height="7"/></clipPath><clipPath id="fx-noise-20" clipPathUnits="userSpaceOnUse"><rect x="0" y="376" width="1024" height="7"/></clipPath><clipPath id="fx-noise-21" clipPathUnits="userSpaceOnUse"><rect x="0" y="383" width="1024" height="7"/></clipPath><clipPath id="fx-noise-22" clipPathUnits="userSpaceOnUse"><rect x="0" y="390" width="1024" height="7"/></clipPath><clipPath id="fx-noise-23" clipPathUnits="userSpaceOnUse"><rect x="0" y="397" width="1024" height="7"/></clipPath><clipPath id="fx-noise-24" clipPathUnits="userSpaceOnUse"><rect x="0" y="404" width="1024" height="7"/></clipPath><clipPath id="fx-noise-25" clipPathUnits="userSpaceOnUse"><rect x="0" y="411" width="1024" height="7"/></clipPath><clipPath id="fx-noise-26" clipPathUnits="userSpaceOnUse"><rect x="0" y="418" width="1024" height="7"/></clipPath><clipPath id="fx-noise-27" clipPathUnits="userSpaceOnUse"><rect x="0" y="425" width="1024" height="7"/></clipPath><clipPath id="fx-noise-28" clipPathUnits="userSpaceOnUse"><rect x="0" y="432" width="1024" height="7"/></clipPath><clipPath id="fx-noise-29" clipPathUnits="userSpaceOnUse"><rect x="0" y="439" width="1024" height="7"/></clipPath><clipPath id="fx-noise-30" clipPathUnits="userSpaceOnUse"><rect x="0" y="446" width="1024" height="7"/></clipPath><clipPath id="fx-noise-31" clipPathUnits="userSpaceOnUse"><rect x="0" y="453" width="1024" height="7"/></clipPath><clipPath id="fx-noise-32" clipPathUnits="userSpaceOnUse"><rect x="0" y="460" width="1024" height="7"/></clipPath><clipPath id="fx-noise-33" clipPathUnits="userSpaceOnUse"><rect x="0" y="467" width="1024" height="7"/></clipPath><clipPath id="fx-noise-34" clipPathUnits="userSpaceOnUse"><rect x="0" y="474" width="1024" height="7"/></clipPath><clipPath id="fx-noise-35" clipPathUnits="userSpaceOnUse"><rect x="0" y="481" width="1024" height="7"/></clipPath><clipPath id="fx-noise-36" clipPathUnits="userSpaceOnUse"><rect x="0" y="488" width="1024" height="7"/></clipPath><clipPath id="fx-noise-37" clipPathUnits="userSpaceOnUse"><rect x="0" y="495" width="1024" height="7"/></clipPath><clipPath id="fx-noise-38" clipPathUnits="userSpaceOnUse"><rect x="0" y="502" width="1024" height="7"/></clipPath><clipPath id="fx-noise-39" clipPathUnits="userSpaceOnUse"><rect x="0" y="509" width="1024" height="7"/></clipPath><clipPath id="fx-noise-40" clipPathUnits="userSpaceOnUse"><rect x="0" y="516" width="1024" height="7"/></clipPath><clipPath id="fx-noise-41" clipPathUnits="userSpaceOnUse"><rect x="0" y="523" width="1024" height="7"/></clipPath><clipPath id="fx-noise-42" clipPathUnits="userSpaceOnUse"><rect x="0" y="530" width="1024" height="7"/></clipPath><clipPath id="fx-noise-43" clipPathUnits="userSpaceOnUse"><rect x="0" y="537" width="1024" height="7"/></clipPath><clipPath id="fx-noise-44" clipPathUnits="userSpaceOnUse"><rect x="0" y="544" width="1024" height="7"/></clipPath><clipPath id="fx-noise-45" clipPathUnits="userSpaceOnUse"><rect x="0" y="551" width="1024" height="7"/></clipPath><clipPath id="fx-noise-46" clipPathUnits="userSpaceOnUse"><rect x="0" y="558" width="1024" height="7"/></clipPath><clipPath id="fx-noise-47" clipPathUnits="userSpaceOnUse"><rect x="0" y="565" width="1024" height="7"/></clipPath><clipPath id="fx-noise-48" clipPathUnits="userSpaceOnUse"><rect x="0" y="572" width="1024" height="7"/></clipPath><clipPath id="fx-noise-49" clipPathUnits="userSpaceOnUse"><rect x="0" y="579" width="1024" height="7"/></clipPath><clipPath id="fx-noise-50" clipPathUnits="userSpaceOnUse"><rect x="0" y="586" width="1024" height="7"/></clipPath><clipPath id="fx-noise-51" clipPathUnits="userSpaceOnUse"><rect x="0" y="593" width="1024" height="7"/></clipPath><clipPath id="fx-noise-52" clipPathUnits="userSpaceOnUse"><rect x="0" y="600" width="1024" height="7"/></clipPath><clipPath id="fx-noise-53" clipPathUnits="userSpaceOnUse"><rect x="0" y="607" width="1024" height="7"/></clipPath><clipPath id="fx-noise-54" clipPathUnits="userSpaceOnUse"><rect x="0" y="614" width="1024" height="7"/></clipPath><clipPath id="fx-noise-55" clipPathUnits="userSpaceOnUse"><rect x="0" y="621" width="1024" height="7"/></clipPath><clipPath id="fx-noise-56" clipPathUnits="userSpaceOnUse"><rect x="0" y="628" width="1024" height="7"/></clipPath><clipPath id="fx-noise-57" clipPathUnits="userSpaceOnUse"><rect x="0" y="635" width="1024" height="7"/></clipPath><clipPath id="fx-noise-58" clipPathUnits="userSpaceOnUse"><rect x="0" y="642" width="1024" height="7"/></clipPath><clipPath id="fx-noise-59" clipPathUnits="userSpaceOnUse"><rect x="0" y="649" width="1024" height="7"/></clipPath><clipPath id="fx-noise-60" clipPathUnits="userSpaceOnUse"><rect x="0" y="656" width="1024" height="7"/></clipPath><clipPath id="fx-noise-61" clipPathUnits="userSpaceOnUse"><rect x="0" y="663" width="1024" height="7"/></clipPath><clipPath id="fx-noise-62" clipPathUnits="userSpaceOnUse"><rect x="0" y="670" width="1024" height="7"/></clipPath><clipPath id="fx-noise-63" clipPathUnits="userSpaceOnUse"><rect x="0" y="677" width="1024" height="7"/></clipPath><clipPath id="fx-noise-64" clipPathUnits="userSpaceOnUse"><rect x="0" y="684" width="1024" height="7"/></clipPath><clipPath id="fx-noise-65" clipPathUnits="userSpaceOnUse"><rect x="0" y="691" width="1024" height="7"/></clipPath><clipPath id="fx-noise-66" clipPathUnits="userSpaceOnUse"><rect x="0" y="698" width="1024" height="7"/></clipPath><clipPath id="fx-noise-67" clipPathUnits="userSpaceOnUse"><rect x="0" y="705" width="1024" height="7"/></clipPath><clipPath id="fx-noise-68" clipPathUnits="userSpaceOnUse"><rect x="0" y="712" width="1024" height="7"/></clipPath><clipPath id="fx-noise-69" clipPathUnits="userSpaceOnUse"><rect x="0" y="719" width="1024" height="7"/></clipPath><clipPath id="fx-noise-70" clipPathUnits="userSpaceOnUse"><rect x="0" y="726" width="1024" height="7"/></clipPath><clipPath id="fx-noise-71" clipPathUnits="userSpaceOnUse"><rect x="0" y="733" width="1024" height="7"/></clipPath><clipPath id="fx-noise-72" clipPathUnits="userSpaceOnUse"><rect x="0" y="740" width="1024" height="7"/></clipPath><clipPath id="fx-noise-73" clipPathUnits="userSpaceOnUse"><rect x="0" y="747" width="1024" height="7"/></clipPath><clipPath id="fx-noise-74" clipPathUnits="userSpaceOnUse"><rect x="0" y="754" width="1024" height="7"/></clipPath><clipPath id="fx-noise-75" clipPathUnits="userSpaceOnUse"><rect x="0" y="761" width="1024" height="7"/></clipPath><clipPath id="fx-noise-76" clipPathUnits="userSpaceOnUse"><rect x="0" y="768" width="1024" height="7"/></clipPath><clipPath id="fx-noise-77" clipPathUnits="userSpaceOnUse"><rect x="0" y="775" width="1024" height="7"/></clipPath><clipPath id="fx-noise-78" clipPathUnits="userSpaceOnUse"><rect x="0" y="782" width="1024" height="7"/></clipPath><clipPath id="fx-noise-79" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="1024" height="236"/></clipPath><clipPath id="fx-noise-80" clipPathUnits="userSpaceOnUse"><rect x="0" y="789" width="1024" height="235"/></clipPath><g id="expr-screen"><g id="expr-zoom">
+
+  <g id="ambient">
+    <path d="M0 0H1024V1024H0Z" fill="url(#fa-night)"/>
+    <circle cx="512" cy="512" r="511" fill="url(#fa-diffusion)"/>
+    <ellipse cx="465" cy="157" rx="129" ry="181" fill="url(#fa-tube)"/>
+    <ellipse cx="575" cy="144" rx="105" ry="167" fill="url(#fa-tube)" opacity=".86"/>
+    <ellipse cx="184" cy="160" rx="112" ry="190" fill="url(#fa-tube)" opacity=".35"/>
+    <ellipse cx="860" cy="172" rx="96" ry="196" fill="url(#fa-tube)" opacity=".29"/>
+    <ellipse cx="153" cy="682" rx="294" ry="70" fill="url(#fa-streak)" opacity=".8"/>
+    <ellipse cx="814" cy="683" rx="282" ry="83" fill="url(#fa-streak)" opacity=".49"/>
+    <ellipse cx="491" cy="912" rx="404" ry="91" fill="url(#fa-tube)" opacity=".48"/>
+    <ellipse cx="489" cy="976" rx="279" ry="70" fill="url(#fa-tube)" opacity=".28"/>
+    <path fill="url(#fa-phosphor)" mask="url(#fa-band)" d="M0 0H1024V1024H0Z"/>
+  </g>
+
+  <g id="disk">
+    <circle cx="512" cy="512" r="319.6" fill="url(#fa-cobalt)"/>
+    <circle cx="512" cy="512" r="351" fill="url(#fa-rimhalo)"/>
+    <circle cx="512" cy="512" r="319.4" stroke="url(#fa-edge)" stroke-width="4.2" fill="none"/>
+  </g>
+  <g id="rotor">
+    <g transform="rotate(-8 512 512)">
+      <path fill="url(#fa-ink)" d="M512 227
+        Q524 237 535 255 L548 269
+        C597 276 642 299 678 332 C719 371 745 421 755 474
+        Q765 484 779 492 L797 512 Q780 530 755 550
+        C746 607 718 655 680 691 C643 727 599 747 550 755
+        Q534 779 512 797 L492 780 473 755
+        C422 747 372 719 336 683 C300 647 277 597 269 550
+        Q242 530 227 512 Q244 494 269 474
+        C278 422 304 374 338 339 C374 303 424 277 474 269
+        Q493 243 512 227Z"/>
+      <path fill="#3444a0" opacity=".19" d="M512 227L524 241 548 269Q524 265 498 266Z
+        M797 512L779 492 755 474 757 507Z
+        M512 797L492 780 473 755 516 757Z
+        M227 512L253 536 269 550 267 510Z"/>
+      <path fill="#111c75" opacity=".19" d="M512 227L474 269 486 270 507 253Z
+        M797 512L755 550 753 538 776 515Z
+        M512 797L550 755 534 756 517 774Z
+        M227 512L269 474 268 492 242 509Z"/>
+    </g>
+  </g>
+
+  <g clip-path="url(#expr-clip)"><g id="gaze">
+    <g id="iris-light">
+      <circle cx="512" cy="512" r="261" fill="url(#fa-afterlight)"/>
+      <circle cx="512" cy="512" r="195.8" fill="url(#fa-bone)"/>
+      <circle cx="512" cy="512" r="199" fill="url(#fa-edgebleed)"/>
+    </g>
+    <g id="core">
+      <circle cx="512" cy="512" r="129.4" fill="url(#fa-periwinkle)"/>
+      <path fill="#bfc6ed" opacity=".10" d="M391 468A129 129 0 0 1 535 385L527 425 436 473Z"/>
+      <circle cx="512" cy="512" r="89.1" fill="url(#fa-blue)" stroke="url(#fa-glint)" stroke-width="2.05"/>
+      <path fill="#1764c3" opacity=".26" d="M432 478A86.8 86.8 0 0 1 566 444L533 468 480 479 458 518Z"/>
+      <path fill="#5893da" opacity=".13" d="M474 591A88 88 0 0 1 426 522L461 518 482 555 517 566Z"/>
+      <circle id="expr-pupil" cx="512" cy="512" r="53.6" fill="url(#fa-navy)"/>
+      <g id="reflex">
+        <circle cx="572" cy="594" r="78" fill="url(#fa-haze)"/>
+        <circle cx="572" cy="594" r="43" fill="url(#fa-reflex)"/>
+      </g>
+    </g>
+  </g></g>
+<g id="expr-overlay" display="none" clip-path="url(#expr-disk)">
+    <ellipse id="expr-flare" cx="512" cy="512" rx="310" ry="197" fill="url(#expr-activity)" opacity=".6"/>
+    <text id="expr-text" x="512" y="625" text-anchor="middle" fill="#fff1f8" font-family="Arial, sans-serif" font-weight="900" font-style="italic" font-size="300"></text>
+    <g id="expr-breakup" fill="#a9bcff"><path d="M194 357h591v9H194zM229 458h561v10H229zM211 612h511v5H211zM252 664h581v8H252z" opacity=".45"/><path d="M205 471h406v6H205zM361 479h432v4H361zM205 481h261v5H205zM214 685h518v3H214z" fill="#f8edff" opacity=".57"/></g>
+    </g></g></g></defs><use id="expr-main" href="#expr-screen" xlink:href="#expr-screen"/><g id="expr-slices" display="none"><g clip-path="url(#fx-tear-0)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="tear" data-i="0"/></g><g clip-path="url(#fx-tear-1)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="tear" data-i="1"/></g><g clip-path="url(#fx-tear-2)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="tear" data-i="2"/></g><g clip-path="url(#fx-tear-3)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="tear" data-i="3"/></g><g clip-path="url(#fx-tear-4)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="tear" data-i="4"/></g><g clip-path="url(#fx-tear-5)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="tear" data-i="5"/></g><g clip-path="url(#fx-tear-6)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="tear" data-i="6"/></g><g clip-path="url(#fx-noise-0)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="0"/></g><g clip-path="url(#fx-noise-1)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="1"/></g><g clip-path="url(#fx-noise-2)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="2"/></g><g clip-path="url(#fx-noise-3)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="3"/></g><g clip-path="url(#fx-noise-4)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="4"/></g><g clip-path="url(#fx-noise-5)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="5"/></g><g clip-path="url(#fx-noise-6)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="6"/></g><g clip-path="url(#fx-noise-7)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="7"/></g><g clip-path="url(#fx-noise-8)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="8"/></g><g clip-path="url(#fx-noise-9)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="9"/></g><g clip-path="url(#fx-noise-10)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="10"/></g><g clip-path="url(#fx-noise-11)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="11"/></g><g clip-path="url(#fx-noise-12)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="12"/></g><g clip-path="url(#fx-noise-13)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="13"/></g><g clip-path="url(#fx-noise-14)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="14"/></g><g clip-path="url(#fx-noise-15)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="15"/></g><g clip-path="url(#fx-noise-16)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="16"/></g><g clip-path="url(#fx-noise-17)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="17"/></g><g clip-path="url(#fx-noise-18)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="18"/></g><g clip-path="url(#fx-noise-19)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="19"/></g><g clip-path="url(#fx-noise-20)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="20"/></g><g clip-path="url(#fx-noise-21)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="21"/></g><g clip-path="url(#fx-noise-22)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="22"/></g><g clip-path="url(#fx-noise-23)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="23"/></g><g clip-path="url(#fx-noise-24)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="24"/></g><g clip-path="url(#fx-noise-25)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="25"/></g><g clip-path="url(#fx-noise-26)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="26"/></g><g clip-path="url(#fx-noise-27)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="27"/></g><g clip-path="url(#fx-noise-28)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="28"/></g><g clip-path="url(#fx-noise-29)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="29"/></g><g clip-path="url(#fx-noise-30)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="30"/></g><g clip-path="url(#fx-noise-31)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="31"/></g><g clip-path="url(#fx-noise-32)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="32"/></g><g clip-path="url(#fx-noise-33)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="33"/></g><g clip-path="url(#fx-noise-34)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="34"/></g><g clip-path="url(#fx-noise-35)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="35"/></g><g clip-path="url(#fx-noise-36)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="36"/></g><g clip-path="url(#fx-noise-37)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="37"/></g><g clip-path="url(#fx-noise-38)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="38"/></g><g clip-path="url(#fx-noise-39)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="39"/></g><g clip-path="url(#fx-noise-40)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="40"/></g><g clip-path="url(#fx-noise-41)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="41"/></g><g clip-path="url(#fx-noise-42)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="42"/></g><g clip-path="url(#fx-noise-43)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="43"/></g><g clip-path="url(#fx-noise-44)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="44"/></g><g clip-path="url(#fx-noise-45)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="45"/></g><g clip-path="url(#fx-noise-46)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="46"/></g><g clip-path="url(#fx-noise-47)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="47"/></g><g clip-path="url(#fx-noise-48)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="48"/></g><g clip-path="url(#fx-noise-49)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="49"/></g><g clip-path="url(#fx-noise-50)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="50"/></g><g clip-path="url(#fx-noise-51)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="51"/></g><g clip-path="url(#fx-noise-52)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="52"/></g><g clip-path="url(#fx-noise-53)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="53"/></g><g clip-path="url(#fx-noise-54)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="54"/></g><g clip-path="url(#fx-noise-55)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="55"/></g><g clip-path="url(#fx-noise-56)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="56"/></g><g clip-path="url(#fx-noise-57)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="57"/></g><g clip-path="url(#fx-noise-58)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="58"/></g><g clip-path="url(#fx-noise-59)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="59"/></g><g clip-path="url(#fx-noise-60)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="60"/></g><g clip-path="url(#fx-noise-61)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="61"/></g><g clip-path="url(#fx-noise-62)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="62"/></g><g clip-path="url(#fx-noise-63)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="63"/></g><g clip-path="url(#fx-noise-64)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="64"/></g><g clip-path="url(#fx-noise-65)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="65"/></g><g clip-path="url(#fx-noise-66)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="66"/></g><g clip-path="url(#fx-noise-67)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="67"/></g><g clip-path="url(#fx-noise-68)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="68"/></g><g clip-path="url(#fx-noise-69)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="69"/></g><g clip-path="url(#fx-noise-70)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="70"/></g><g clip-path="url(#fx-noise-71)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="71"/></g><g clip-path="url(#fx-noise-72)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="72"/></g><g clip-path="url(#fx-noise-73)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="73"/></g><g clip-path="url(#fx-noise-74)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="74"/></g><g clip-path="url(#fx-noise-75)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="75"/></g><g clip-path="url(#fx-noise-76)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="76"/></g><g clip-path="url(#fx-noise-77)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="77"/></g><g clip-path="url(#fx-noise-78)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="78"/></g><g clip-path="url(#fx-noise-79)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="79"/></g><g clip-path="url(#fx-noise-80)"><use href="#expr-screen" xlink:href="#expr-screen" data-strip="noise" data-i="80"/></g></g></svg>
+<div class="flg" id="flag">VECTOR / STANDBY</div></div></div>
+<section class="side" aria-label="表情控制">
+<div class="bar"><div class="tracks"><button id="play" type="button">播放</button><button id="timeline" type="button" aria-pressed="false">整片时间轴</button><button id="slow" type="button" aria-pressed="false">0.5×</button><button id="prev" type="button" aria-label="上一帧">◀ 帧</button><button id="next" type="button" aria-label="下一帧">帧 ▶</button><output id="clock" class="clock"></output></div>
+<input id="scrub" type="range" min="0" max="232.1" step=".001" value="0" aria-label="原片时间（秒） / 表情片段"></div>
+<div class="caption"><h2 id="title"></h2><p id="notes"></p></div>
+<div class="preview-head"><p class="section">角色眼型 · 去重</p></div>
+<div id="cards" class="cards" aria-label="独立眼型"></div>
+<div class="preview-head"><p class="section">信号演出 · 去重</p></div>
+<div id="signal-cards" class="cards" aria-label="独立信号演出"></div>
+<p class="cue-help">同一眼型或同类效果只留一个入口。复现、回稳、切镜等原始片段仍可在整片时间轴里找。</p><div class="buttons"><button id="compare" type="button" aria-pressed="false" disabled>对照：同帧无扰动</button><button id="anchor" type="button">回到关键帧</button><button id="export" type="button">导出当前透明 SVG</button><button id="anim" type="button">导出当前片段动态 SVG</button></div>
+<details class="legend"><summary>读图 · 游戏接入</summary><p>表情名是对可见形态的描述，不是官方名称。片头重绘可辨认的角色信号，不重建房间、人物或字幕。时间轴中的空白表示镜头没有给出可辨认的眼型；弹窗遮罩、镜头切走不当作表情。</p><p>静态导出是选中瞬间的透明矢量；动态导出为该片段的独立 SVG，适合网页展示。游戏 Canvas 若把 SVG 当静态纹理读取，可用逐姿势导出的静态 SVG，或在代码内复用这页的参数。未修改游戏原工程。</p></details>
+</section></div>
+<details class="legend"><summary>原片核查记录</summary><p>原片 3:52.10，30 帧/秒，共 6,963 帧。检查片头的屏幕切换、对话段的入离场、画面遮暗和逐帧信号异常。</p><p>没有可确认的独立眨眼、侧视或半闭眼。白环与深瞳以约 0.85 秒为周期呼吸式缩放，深瞳约早 0.10 秒；暗色四尖盘约 8 秒一圈。播放器将缩放、旋转、信号位移分层重画。</p><p>63.000 秒是粗分带错层，65.833 秒是逐行细撕裂。可辨认对话帧中共标记 41 组粗错层、80 组扫描扰动，其中包括错层之后的小幅回声。约 1:41–2:03 Fairy 离开当时的镜头，不补画眼型。</p></details>
+<p class="foot">参照你上传的约 3:52 原片。剪切点、过渡和低清遮挡处是基于可见帧的矢量重建，不是逐像素复制。键盘：空格播放／暂停，滑杆方向键逐步定位。</p>
+</main><script id="scene-data" type="application/json">{"role":"Fairy","duration":232.1,"visible":[[33.4333,34.7,"平板"],[38.4333,39,"电视墙，含切屏闪白"],[39.2,41.5667,"多屏监视器"],[44.3,44.9667,"近景电视"],[45.6,46.6667,"桌面平板"],[47.8,48.5333,"多屏依次被替换"],[49.8333,50.1333,"平板推近，随后断讯"],[62.2667,101.1,"对话，含片头淡入和人物换位"],[122.6,228.9667,"对话，含换位与淡出"]],"scenes":[{"title":"平板初显","type":"signal","start":33.4333,"end":34.7,"anchor":34.1,"notes":"平板先进入镜头，亮蓝白环稳定。下方光斑不是闭眼。","frames":[[0,240,240,240,780,0,0,1,1,0.24,0,0,1,0],[0.0667,240,240,240,780,0,0,1,1,0.63,0,0,1,0],[0.167,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.36,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.62,240,240,240,780,0,0,0.985,1,1,0,0,1,0],[0.9,240,240,240,780,0,0,1.015,1,1,0,0,1,0],[1.2667,240,240,240,780,0,0,1,1,1,0,0,1,0]],"mode":"pulse"},{"title":"蓝瞳接管电视墙","type":"signal","start":38.4333,"end":39,"anchor":38.6233,"notes":"参照 电视墙，含切屏闪白。只重绘圆形信号，不合成周围屏幕或其他角色。","frames":[[0,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.14167,240,240,240,780,0,0,1.025,1,1,0,0,1,0],[0.28335,240,240,240,780,0,0,0.985,1,1,0,0,1,0],[0.42502,240,240,240,780,0,0,1.02,1,1,0,0,1,0],[0.5667,240,240,240,780,0,0,1,1,1,0,0,1,0]]},{"title":"多屏同步睁眼","type":"signal","start":39.2,"end":41.5667,"anchor":39.39,"notes":"参照 多屏监视器。只重绘圆形信号，不合成周围屏幕或其他角色。","frames":[[0,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.59167,240,240,240,780,0,0,1.025,1,1,0,0,1,0],[1.18335,240,240,240,780,0,0,0.985,1,1,0,0,1,0],[1.77502,240,240,240,780,0,0,1.02,1,1,0,0,1,0],[2.3667,240,240,240,780,0,0,1,1,1,0,0,1,0]]},{"title":"监视器换频","type":"signal","start":44.3,"end":45.0,"anchor":44.9667,"notes":"蓝屏上的整环保持张开，44.967 秒换频。白闪是显示器切源，不是表情。","frames":[[0,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.2,240,240,240,780,0,0,1.015,1,1,0,0,1,0],[0.46,240,240,240,780,0,0,0.99,1,1,0,0,1,0],[0.6333,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.667,240,240,240,780,0,0,1,1,0.2,0.52,0,1,0],[0.7,240,240,240,780,0,0,1,1,0,0,0,1,0]],"mode":"off"},{"title":"桌面平板稳定显示","type":"signal","start":45.6,"end":46.6667,"anchor":45.79,"notes":"参照 桌面平板。只重绘圆形信号，不合成周围屏幕或其他角色。","frames":[[0,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.26667,240,240,240,780,0,0,1.025,1,1,0,0,1,0],[0.53335,240,240,240,780,0,0,0.985,1,1,0,0,1,0],[0.80002,240,240,240,780,0,0,1.02,1,1,0,0,1,0],[1.0667,240,240,240,780,0,0,1,1,1,0,0,1,0]]},{"title":"双信号抢屏","type":"signal","start":47.8,"end":48.5333,"anchor":47.99,"notes":"参照 多屏依次被替换。只重绘圆形信号，不合成周围屏幕或其他角色。","frames":[[0,240,240,240,780,0,0,1,1,1,0,0,1,0],[0.18332,240,240,240,780,0,0,1.025,1,1,0,0,1,0],[0.36665,240,240,240,780,0,0,0.985,1,1,0,0,1,0],[0.54997,240,240,240,780,0,0,1.02,1,1,0,0,1,0],[0.7333,240,240,240,780,0,0,1,1,1,0,0,1,0]]},{"title":"平板断讯","type":"signal","start":49.8333,"end":50.4,"anchor":50.1333,"notes":"镜头急速推近平板，50.133 秒整屏跳到噪声，随后系统报错。没有眼睑闭合。","frames":[[0,240,240,240,780,0,0,1,1,1,0,0,0.25,0],[0.0667,240,240,240,780,0,0,1,1,1,0,0,0.32,0],[0.1667,240,240,240,780,0,0,1,1,1,0,0,0.5,0],[0.2333,240,240,240,780,0,0,1,1,1,0,0,0.74,0],[0.2667,240,240,240,780,0,0,1,1,1,0,0,1.04,0],[0.3,240,240,240,780,0,0,1,0.13,0.26,0,1,1.04,0],[0.3333,240,240,240,780,0,0,1,1,0,0,0.9,1,0],[0.5667,240,240,240,780,0,0,1,1,0,0,0,1,0]],"mode":"off"},{"title":"双屏亮起","type":"signal","start":62.2667,"end":62.9333,"anchor":62.7,"notes":"两个终端一起从黑场显现，中心始终开眼。","frames":[[0,240,240,240,780,0,0,1,1,0.12,0,0,1,0],[0.0667,240,240,240,780,0,0,1,1,0.37,0,0,1,0],[0.1333,240,240,240,780,0,0,1,1,0.58,0,0,1,0],[0.2,240,240,240,780,0,0,1,1,0.72,0,0,1,0],[0.3333,240,240,240,780,0,0,0.971,1,0.94,0,0,1,0],[0.4333,240,240,240,780,0,0,0.964,1,1,0,0,1,0],[0.6666,240,240,240,780,0,0,1.04,1,1,0,0,1,0]],"mode":"pulse"},{"title":"粗分带错层","type":"signal","start":62.9667,"end":63.4333,"anchor":63.0,"notes":"原片 01:03.000。整个眼盘被切成数个宽横带向左右错开。已停在位移最明显的一帧。","frames":[[0,240,240,240,780,0,0,1.034,1,1,0,0,1,0],[0.032,240,240,240,780,0,0,1.03,1,1,0,0,1,0],[0.0333,240,240,240,780,0,0,1.03,1,1,0,0.62,1,0],[0.0667,240,240,240,780,0,0,1.028,1,1,0,0.344,1,0],[0.1,240,240,240,780,0,0,1.024,1,1,0,0.18,1,0],[0.1333,240,240,240,780,0,0,1.017,1,1,0,0.089,1,0],[0.2,240,240,240,780,0,0,1.001,1,1,0,0,1,0],[0.232,240,240,240,780,0,0,1.0,1,1,0,0,1,0],[0.2333,240,240,240,780,0,0,0.996,1,1,0,0.68,1,0],[0.2667,240,240,240,780,0,0,0.985,1,1,0,0,1,0],[0.4666,240,240,240,780,0,0,0.962,1,1,0,0,1,0]],"mode":"glitch","card":1,"step":true,"group":"tear"},{"title":"正视 · 白环与瞳孔舒缩","type":"pose","start":63.4333,"end":65.8,"anchor":64.7,"notes":"Fairy 在原片中只有这一种明确眼型。白环和深瞳分别缩放，深瞳略早；用播放键可看完整周期。","frames":[[0.0,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.0333,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.0667,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.1,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.1333,240,240,240,780,0,0,0.9716,1,1,0,0,1,0],[0.1667,240,240,240,780,0,0,0.9716,1,1,0,0,1,0],[0.2,240,240,240,780,0,0,1.0057,1,1,0,0,1,0],[0.2333,240,240,240,780,0,0,1.0057,1,1,0,0,1,0],[0.2667,240,240,240,780,0,0,1.017,1,1,0,0,1,0],[0.3,240,240,240,780,0,0,1.0284,1,1,0,0,1,0],[0.3333,240,240,240,780,0,0,1.0284,1,1,0,0,1,0],[0.3667,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.4,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.4333,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.4667,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.5,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.5333,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.5667,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.6,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[0.6333,240,240,240,780,0,0,0.9943,1,1,0,0,1,0],[0.6667,240,240,240,780,0,0,0.9943,1,1,0,0,1,0],[0.7,240,240,240,780,0,0,0.983,1,1,0,0,1,0],[0.7333,240,240,240,780,0,0,0.9773,1,1,0,0,1,0],[0.7667,240,240,240,780,0,0,0.9659,1,1,0,0,1,0],[0.8,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.8333,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.8667,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.9,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.9333,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[0.9667,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[1.0,240,240,240,780,0,0,0.9716,1,1,0,0,1,0],[1.0333,240,240,240,780,0,0,0.9858,1,1,0,0,1,0],[1.0667,240,240,240,780,0,0,1.0057,1,1,0,0,1,0],[1.1,240,240,240,780,0,0,1.0114,1,1,0,0,1,0],[1.1333,240,240,240,780,0,0,1.017,1,1,0,0,1,0],[1.1667,240,240,240,780,0,0,1.0284,1,1,0,0,1,0],[1.2,240,240,240,780,0,0,1.0341,1,1,0,0,1,0],[1.2333,240,240,240,780,0,0,1.0341,1,1,0,0,1,0],[1.2667,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[1.3,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[1.3333,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[1.3667,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[1.4,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[1.4333,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[1.4667,240,240,240,780,0,0,1.0341,1,1,0,0,1,0],[1.5,240,240,240,780,0,0,1.0057,1,1,0,0,1,0],[1.5333,240,240,240,780,0,0,1.0057,1,1,0,0,1,0],[1.5667,240,240,240,780,0,0,0.983,1,1,0,0,1,0],[1.6,240,240,240,780,0,0,0.9716,1,1,0,0,1,0],[1.6333,240,240,240,780,0,0,0.9716,1,1,0,0,1,0],[1.6667,240,240,240,780,0,0,0.9659,1,1,0,0,1,0],[1.7,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[1.7333,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[1.7667,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[1.8,240,240,240,780,0,0,0.9602,1,1,0,0,1,0],[1.8333,240,240,240,780,0,0,0.9716,1,1,0,0,1,0],[1.8667,240,240,240,780,0,0,0.983,1,1,0,0,1,0],[1.9,240,240,240,780,0,0,0.9943,1,1,0,0,1,0],[1.9333,240,240,240,780,0,0,1.0,1,1,0,0,1,0],[1.9667,240,240,240,780,0,0,1.017,1,1,0,0,1,0],[2.0,240,240,240,780,0,0,1.0284,1,1,0,0,1,0],[2.0333,240,240,240,780,0,0,1.0341,1,1,0,0,1,0],[2.0667,240,240,240,780,0,0,1.0341,1,1,0,0,1,0],[2.1,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[2.1333,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[2.1667,240,240,240,780,0,0,1.0369,1,1,0,0,1,0],[2.2,240,240,240,780,0,0,1.0369,1,1,0,0,1,0],[2.2333,240,240,240,780,0,0,1.0369,1,1,0,0,1,0],[2.2667,240,240,240,780,0,0,1.0398,1,1,0,0,1,0],[2.3,240,240,240,780,0,0,1.017,1,1,0,0,1,0],[2.3333,240,240,240,780,0,0,1.0057,1,1,0,0,1,0],[2.3667,240,240,240,780,0,0,0.9943,1,1,0,0,1,0]],"mode":"pulse","card":0,"autoplay":true,"group":"open"},{"title":"细扫描撕裂","type":"signal","start":65.6,"end":66.1333,"anchor":65.8333,"notes":"原片 01:05.833。不是几个宽块，而是许多细行错位。已停在扫描最强的一帧。","frames":[[0,240,240,240,780,0,0,1.04,1,1,0,0,1,0],[0.1667,240,240,240,780,0,0,1.035,1,1,0,0,1,0],[0.232,240,240,240,780,0,0,1.02,1,1,0,0,1,0],[0.2333,240,240,240,780,0,0,1.02,1,1,0,1,1,0],[0.2667,240,240,240,780,0,0,1.011,1,1,0,0.68,1,0],[0.3,240,240,240,780,0,0,1.004,1,1,0,0.16,1,0],[0.3333,240,240,240,780,0,0,0.984,1,1,0,0.06,1,0],[0.4,240,240,240,780,0,0,0.971,1,1,0,0,1,0],[0.5333,240,240,240,780,0,0,0.96,1,1,0,0,1,0]],"mode":"glitch","card":2,"step":true,"group":"scan"},{"title":"对话淡出","type":"signal","start":228.5333,"end":229.1,"anchor":228.9,"notes":"整幅画面淡出；没有单独熄瞳或闭眼。","frames":[[0,240,240,240,780,0,0,0.964,1,1,0,0,1,0],[0.1,240,240,240,780,0,0,0.99,1,1,0,0,1,0],[0.2,240,240,240,780,0,0,1.03,1,1,0,0,1,0],[0.2667,240,240,240,780,0,0,1.04,1,1,0,0,1,0],[0.3,240,240,240,780,0,0,1.04,1,0.92,0,0,1,0],[0.3333,240,240,240,780,0,0,1.04,1,0.82,0,0,1,0],[0.3667,240,240,240,780,0,0,1.04,1,0.57,0,0,1,0],[0.4,240,240,240,780,0,0,1.04,1,0.3,0,0,1,0],[0.4333,240,240,240,780,0,0,1.04,1,0,0,0,1,0],[0.5667,240,240,240,780,0,0,1.04,1,0,0,0,1,0]],"mode":"off"}],"default":9,"events":[{"t":63.0,"mode":"tear"},{"t":63.2,"mode":"scan"},{"t":65.8333,"mode":"scan"},{"t":66.6,"mode":"tear"},{"t":66.8,"mode":"scan"},{"t":69.4333,"mode":"scan"},{"t":70.2,"mode":"tear"},{"t":70.4,"mode":"scan"},{"t":73.0333,"mode":"scan"},{"t":73.7667,"mode":"tear"},{"t":73.9667,"mode":"scan"},{"t":76.6333,"mode":"scan"},{"t":77.4,"mode":"tear"},{"t":77.6,"mode":"scan"},{"t":80.2333,"mode":"scan"},{"t":81.0,"mode":"tear"},{"t":81.2,"mode":"scan"},{"t":83.8333,"mode":"scan"},{"t":84.6,"mode":"tear"},{"t":84.8,"mode":"scan"},{"t":87.4333,"mode":"scan"},{"t":88.2,"mode":"tear"},{"t":88.4,"mode":"scan"},{"t":91.0333,"mode":"scan"},{"t":91.8,"mode":"tear"},{"t":92.0,"mode":"scan"},{"t":94.6333,"mode":"scan"},{"t":95.3667,"mode":"tear"},{"t":95.6,"mode":"scan"},{"t":98.2333,"mode":"scan"},{"t":98.9667,"mode":"tear"},{"t":99.2,"mode":"scan"},{"t":123.3,"mode":"tear"},{"t":123.5,"mode":"scan"},{"t":126.1333,"mode":"scan"},{"t":126.9,"mode":"tear"},{"t":127.1,"mode":"scan"},{"t":129.7333,"mode":"scan"},{"t":130.5,"mode":"tear"},{"t":130.7,"mode":"scan"},{"t":133.3333,"mode":"scan"},{"t":134.1,"mode":"tear"},{"t":134.3,"mode":"scan"},{"t":136.9333,"mode":"scan"},{"t":137.7,"mode":"tear"},{"t":137.9,"mode":"scan"},{"t":140.5333,"mode":"scan"},{"t":141.3,"mode":"tear"},{"t":141.5,"mode":"scan"},{"t":144.1333,"mode":"scan"},{"t":144.9,"mode":"tear"},{"t":145.1,"mode":"scan"},{"t":147.7333,"mode":"scan"},{"t":148.5,"mode":"tear"},{"t":148.7,"mode":"scan"},{"t":151.3667,"mode":"scan"},{"t":152.1,"mode":"tear"},{"t":152.3,"mode":"scan"},{"t":154.9667,"mode":"scan"},{"t":155.7,"mode":"tear"},{"t":155.9,"mode":"scan"},{"t":158.5667,"mode":"scan"},{"t":159.3,"mode":"tear"},{"t":159.5,"mode":"scan"},{"t":162.1333,"mode":"scan"},{"t":162.9,"mode":"tear"},{"t":163.1,"mode":"scan"},{"t":165.7333,"mode":"scan"},{"t":166.5,"mode":"tear"},{"t":166.7,"mode":"scan"},{"t":169.3667,"mode":"scan"},{"t":170.1,"mode":"tear"},{"t":170.3,"mode":"scan"},{"t":172.9333,"mode":"scan"},{"t":173.6667,"mode":"tear"},{"t":173.8667,"mode":"scan"},{"t":176.5333,"mode":"scan"},{"t":177.2667,"mode":"tear"},{"t":177.4667,"mode":"scan"},{"t":180.1333,"mode":"scan"},{"t":180.8667,"mode":"tear"},{"t":181.0667,"mode":"scan"},{"t":183.7333,"mode":"scan"},{"t":184.4667,"mode":"tear"},{"t":184.6667,"mode":"scan"},{"t":187.3333,"mode":"scan"},{"t":188.0667,"mode":"tear"},{"t":188.2667,"mode":"scan"},{"t":190.9667,"mode":"scan"},{"t":191.7,"mode":"tear"},{"t":191.8667,"mode":"scan"},{"t":194.5333,"mode":"scan"},{"t":195.3,"mode":"tear"},{"t":195.4667,"mode":"scan"},{"t":198.1333,"mode":"scan"},{"t":198.9,"mode":"tear"},{"t":199.0667,"mode":"scan"},{"t":201.7333,"mode":"scan"},{"t":202.5,"mode":"tear"},{"t":202.6667,"mode":"scan"},{"t":205.3333,"mode":"scan"},{"t":206.1,"mode":"tear"},{"t":206.3,"mode":"scan"},{"t":208.9333,"mode":"scan"},{"t":209.7,"mode":"tear"},{"t":209.9,"mode":"scan"},{"t":212.5333,"mode":"scan"},{"t":213.3,"mode":"tear"},{"t":213.5,"mode":"scan"},{"t":216.1333,"mode":"scan"},{"t":216.9,"mode":"tear"},{"t":217.1,"mode":"scan"},{"t":219.7333,"mode":"scan"},{"t":220.5,"mode":"tear"},{"t":220.7,"mode":"scan"},{"t":223.3333,"mode":"scan"},{"t":224.1,"mode":"tear"},{"t":224.3,"mode":"scan"},{"t":226.9333,"mode":"scan"},{"t":227.7,"mode":"tear"},{"t":227.9,"mode":"scan"}],"shades":[[90.1667,90.4,92.10000000000001,92.2667,0.28],[146.13330000000002,146.3666,147.7333,147.9,0.28],[181.9667,182.2,183.16660000000002,183.3333,0.28]],"angle":2,"track":[[62.8,-0.08,-3.48,1.0124],[62.9,-0.36,-3.39,1.0352],[63.3,0.26,-3.63,0.9952],[63.4,0.2,-3.65,0.9723],[63.5,0.14,-3.57,0.9666],[63.6,-0.12,-3.73,0.978],[63.7,0.09,-3.49,1.0238],[63.8,-0.15,-3.55,1.0467],[63.9,-0.01,-3.49,1.0467],[64.0,-0.01,-3.5,1.0467],[64.1,0.16,-3.52,1.0009],[64.2,0.1,-3.59,0.9723],[64.3,-0.14,-3.76,0.9666],[64.4,-0.04,-3.42,0.9666],[64.5,0.06,-3.53,1.0124],[64.6,0.06,-3.49,1.0352],[64.7,0.05,-3.39,1.0467],[64.8,0.05,-3.41,1.0467],[64.9,0.25,-3.45,1.041],[65.0,0.02,-3.45,0.9895],[65.1,0.07,-3.4,0.9723],[65.2,0.06,-3.46,0.9666],[65.3,-0.08,-3.43,0.9895],[65.4,0.08,-3.53,1.0238],[65.5,0.02,-3.41,1.041],[65.6,0.2,-3.55,1.0438],[65.7,0.12,-3.44,1.0467],[65.8,-0.02,-3.6,1.0009],[65.9,-1.83,-3.8,0.9723],[66.0,0.22,-3.48,0.9666],[66.1,-0.16,-3.65,0.978],[66.2,0.04,-3.37,1.0124],[66.3,-0.03,-3.44,1.0352],[66.4,0.02,-3.42,1.0352],[66.5,-0.08,-3.37,1.041],[66.9,0.08,-3.46,0.9666],[67.0,-0.06,-3.43,0.9952],[67.1,0.23,-3.2,1.0295],[67.2,0.18,-3.32,1.041],[67.3,-0.05,-3.45,1.0467],[67.4,-0.02,-3.38,1.0352],[67.5,0.02,-3.4,0.9923],[67.6,0.14,-3.7,0.9666],[67.7,-0.03,-3.65,0.9666],[67.8,-0.07,-3.41,0.9952],[67.9,-0.2,-3.44,1.0295],[68.0,-0.17,-3.53,1.0352],[68.1,-0.2,-3.45,1.0352],[68.2,-0.21,-3.52,1.041],[68.3,0.04,-3.31,1.0124],[68.4,0.06,-3.37,0.9838],[68.5,0.1,-3.49,0.9723],[68.6,0.06,-3.5,0.9723],[68.7,-0.01,-3.33,1.0066],[68.8,0.06,-3.39,1.0352],[68.9,-0.08,-3.33,1.0467],[69.0,-0.01,-3.61,1.0467],[69.1,-0.24,-3.38,1.0295],[69.2,0.04,-3.49,0.9952],[69.3,0.14,-3.72,0.9723],[69.4,0.0,-3.4,0.9666],[69.5,-1.46,-3.52,0.9952],[69.6,-0.02,-3.54,1.0352],[69.7,0.02,-3.49,1.0467],[69.8,0.09,-3.48,1.0467],[69.9,0.03,-3.38,1.0467],[70.0,-0.06,-3.45,1.0124],[70.1,-0.01,-3.67,0.9723],[70.5,-0.08,-3.36,1.041],[70.6,0.1,-3.28,1.0467],[70.7,0.04,-3.4,1.0467],[70.8,0.01,-3.29,1.0124],[70.9,0.03,-3.63,0.978],[71.0,-0.07,-3.36,0.9723],[71.1,0.26,-3.5,0.9666],[71.2,0.02,-3.36,0.9952],[71.3,0.07,-3.35,1.0295],[71.4,-0.02,-3.37,1.041],[71.5,0.09,-3.24,1.041],[71.6,0.15,-3.2,1.041],[71.7,0.06,-3.42,1.0009],[71.8,-0.04,-3.49,0.978],[71.9,0.09,-3.5,0.9666],[72.0,-0.06,-3.47,0.978],[72.1,-0.04,-3.28,1.0124],[72.2,0.18,-3.3,1.0352],[72.3,0.12,-3.44,1.0467],[72.4,-0.08,-3.29,1.0467],[72.5,0.06,-3.44,1.0238],[72.6,-0.24,-3.5,0.978],[72.7,-0.07,-3.7,0.978],[72.8,-0.06,-3.6,0.9666],[72.9,-0.03,-3.45,0.978],[73.0,-0.03,-3.39,1.0238],[73.1,-1.78,-3.53,1.0467],[73.2,-0.1,-3.35,1.0467],[73.3,-0.16,-3.5,1.0467],[73.4,0.21,-3.38,1.0124],[73.5,-0.06,-3.6,0.978],[73.6,0.05,-3.51,0.9666],[73.7,0.09,-3.59,0.9666],[73.9,-1.65,-3.54,1.0295],[74.0,-2.44,-3.47,1.0467],[74.1,0.06,-3.55,1.0467],[74.2,0.08,-3.48,1.0467],[74.3,0.04,-3.76,1.0038],[74.4,-0.01,-3.68,0.978],[74.5,0.0,-3.5,0.9666],[74.6,0.05,-3.49,0.9838],[74.7,0.06,-3.4,1.0066],[74.8,0.02,-3.22,1.0467],[74.9,0.03,-3.45,1.0467],[75.0,-0.05,-3.32,1.0467],[75.1,-0.09,-3.17,1.0352],[75.2,0.04,-3.48,0.978],[75.3,0.24,-3.56,0.9723],[75.4,0.14,-3.55,0.9666],[75.5,-0.04,-3.71,0.978],[75.6,0.14,-3.56,1.0238],[75.7,-0.02,-3.41,1.0467],[75.8,-0.16,-3.22,1.041],[75.9,-0.08,-3.22,1.041],[76.0,0.05,-3.41,1.0352],[76.1,-0.05,-3.47,0.9895],[76.2,-0.16,-3.35,0.9695],[76.3,-0.13,-3.38,0.9695],[76.4,0.0,-3.47,0.978],[76.5,0.11,-3.48,1.0238],[76.6,0.01,-3.46,1.0467],[76.7,-1.45,-3.21,1.0467],[76.8,-0.09,-3.22,1.0438],[76.9,-0.11,-3.53,1.0066],[77.0,0.01,-3.62,0.978],[77.1,-0.08,-3.68,0.9723],[77.2,-0.15,-3.57,0.9723],[77.3,-0.02,-3.35,0.9895],[77.7,-0.27,-3.22,1.0467],[77.8,0.01,-3.41,1.0009],[77.9,0.01,-3.59,0.978],[78.0,0.07,-3.63,0.9666],[78.1,-0.09,-3.68,0.9666],[78.2,-0.08,-3.48,0.9952],[78.3,-0.13,-3.53,1.0352],[78.4,-0.02,-3.67,1.0352],[78.5,-0.27,-3.45,1.041],[78.6,-0.06,-3.47,1.0352],[78.7,0.14,-3.33,1.0066],[78.8,-0.06,-3.66,0.978],[78.9,-0.03,-3.48,0.9666],[79.0,-0.06,-3.55,0.9666],[79.1,-0.02,-3.86,1.0066],[79.2,-0.01,-3.53,1.0352],[79.3,-0.2,-3.38,1.0467],[79.4,-0.09,-3.42,1.0467],[79.5,0.08,-3.55,1.0467],[79.6,-0.18,-3.58,1.0124],[79.7,-0.08,-3.61,0.978],[79.8,-0.12,-3.92,0.9723],[79.9,0.2,-3.51,0.9838],[80.0,-0.21,-3.54,1.0124],[80.1,-0.31,-3.44,1.041],[80.2,0.02,-3.51,1.0467],[80.3,-3.33,-3.16,1.0467],[80.4,0.07,-3.67,1.0238],[80.5,0.03,-3.44,0.9838],[80.6,-0.03,-3.59,0.9666],[80.7,0.18,-3.57,0.9666],[80.8,-0.22,-3.48,0.978],[80.9,0.02,-2.94,1.0238],[81.3,0.07,-3.22,1.0009],[81.4,-0.08,-3.46,0.978],[81.5,0.03,-3.47,0.9666],[81.6,-0.05,-3.7,0.9666],[81.7,0.05,-3.41,1.0124],[81.8,-0.17,-3.42,1.0381],[81.9,-0.21,-3.28,1.0467],[82.0,-0.14,-3.38,1.0467],[82.1,0.12,-3.47,1.0238],[82.2,-0.12,-3.45,0.978],[82.3,0.08,-3.61,0.9666],[82.4,-0.01,-3.59,0.9666],[82.5,0.08,-3.4,1.0009],[82.6,0.1,-3.41,1.0352],[82.7,-0.07,-3.39,1.0352],[82.8,-0.29,-3.28,1.041],[82.9,-0.11,-3.38,1.0352],[83.0,0.07,-3.42,0.9895],[83.1,-0.08,-3.49,0.9666],[83.2,0.0,-3.44,0.9666],[83.3,-0.06,-3.48,0.9895],[83.4,0.0,-3.36,1.0352],[83.5,0.17,-3.61,1.0352],[83.6,-0.01,-3.47,1.0352],[83.7,-0.18,-3.43,1.0352],[83.8,-0.08,-3.5,1.0124],[83.9,-3.69,-3.42,0.978],[84.0,0.09,-3.61,0.9666],[84.1,0.01,-3.37,0.978],[84.2,-0.01,-3.56,1.0124],[84.3,-0.15,-3.33,1.041],[84.4,0.04,-3.47,1.0467],[84.5,-0.02,-3.45,1.0467],[84.9,-0.03,-3.57,0.9666],[85.0,0.17,-3.26,0.9952],[85.1,-0.02,-3.25,1.0352],[85.2,-0.03,-3.41,1.0467],[85.3,-0.07,-3.37,1.0467],[85.4,-0.07,-3.36,1.0467],[85.5,0.11,-3.59,1.0124],[85.6,0.03,-3.37,0.978],[85.7,0.07,-3.5,0.9666],[85.8,0.16,-3.38,0.9838],[85.9,0.18,-3.34,1.0181],[86.0,-0.02,-3.37,1.041],[86.1,-0.13,-3.43,1.0467],[86.2,0.03,-3.38,1.0467],[86.3,0.06,-3.19,1.0124],[86.4,0.12,-3.44,0.9838],[86.5,0.1,-3.38,0.9723],[86.6,0.12,-3.47,0.9723],[86.7,-0.02,-3.38,1.0124],[86.8,0.22,-3.43,1.0352],[86.9,0.08,-3.54,1.0467],[87.0,0.12,-3.5,1.0467],[87.1,-0.11,-3.43,1.0238],[87.2,0.13,-3.69,1.0009],[87.3,0.2,-3.61,0.9666],[87.4,0.06,-3.4,0.9666],[87.5,-3.18,-3.39,0.9952],[87.6,0.01,-3.38,1.0352],[87.7,0.0,-3.4,1.0467],[87.8,0.08,-3.37,1.0467],[87.9,0.18,-3.21,1.0467],[88.0,-0.01,-3.48,0.9895],[88.1,-0.09,-3.42,0.9666],[88.5,-0.34,-3.45,1.041],[88.6,-0.14,-3.65,1.041],[88.7,-0.17,-3.68,1.041],[88.8,-0.09,-3.57,1.0124],[88.9,0.14,-3.52,0.978],[89.0,0.26,-3.69,0.9666],[89.1,-0.01,-3.65,0.9666],[89.2,0.11,-3.53,1.0124],[89.3,-0.09,-3.51,1.0352],[89.4,-0.11,-3.39,1.0467],[89.9,-5.42,-3.29,0.9723],[90.0,-0.93,-3.6,0.9952],[90.1,-0.43,-3.61,1.0267],[92.2,-0.36,-3.79,1.0009],[92.3,-0.38,-3.76,0.978],[92.4,-0.15,-3.93,0.9666],[92.5,-0.14,-3.88,0.9666],[92.6,-0.2,-3.61,1.0124],[92.7,-0.47,-3.76,1.041],[92.8,-0.32,-3.58,1.041],[92.9,-0.26,-3.61,1.041],[93.0,-0.09,-3.48,1.0238],[93.1,-0.43,-3.5,0.9895],[93.2,-0.25,-3.63,0.9666],[93.3,-0.54,-3.68,0.9666],[93.4,-0.49,-3.52,1.0066],[93.5,-0.27,-3.5,1.0352],[93.6,-0.33,-3.53,1.0467],[93.7,-0.34,-3.5,1.0467],[93.8,-0.35,-3.69,1.0467],[93.9,-0.3,-3.43,1.0124],[94.0,-0.32,-3.46,0.978],[94.1,-0.11,-3.66,0.9666],[94.2,-0.34,-3.57,0.978],[94.3,-0.23,-3.53,1.0124],[94.4,-0.36,-3.49,1.041],[94.5,-0.34,-3.51,1.0467],[94.6,-0.27,-3.55,1.0467],[94.7,-3.98,-3.18,1.0238],[94.8,-0.36,-3.46,0.978],[94.9,-0.24,-3.72,0.9666],[95.0,-0.24,-3.59,0.9666],[95.1,-0.15,-3.38,1.0009],[95.2,-0.33,-3.48,1.041],[95.3,-0.15,-3.7,1.0467],[95.7,-0.27,-3.76,0.9666],[95.8,-0.29,-3.64,0.9666],[95.9,-0.33,-3.49,0.978],[96.0,-0.3,-3.69,1.0181],[96.1,-0.32,-3.55,1.0467],[96.2,-0.22,-3.53,1.0467],[96.3,-0.26,-3.38,1.0467],[96.4,-0.34,-3.55,1.0124],[96.5,-0.31,-3.37,0.978],[96.6,-0.21,-3.55,0.9666],[96.7,-0.17,-3.5,0.9666],[96.8,-0.26,-3.45,1.0238],[96.9,-0.27,-3.48,1.041],[97.0,-0.36,-3.42,1.041],[97.1,-0.21,-3.3,1.041],[97.2,-0.02,-3.51,1.0066],[97.3,-0.22,-3.8,0.978],[97.4,-0.22,-3.52,0.9666],[97.5,-0.27,-3.73,0.9666],[97.6,-0.21,-3.54,0.9952],[97.7,-0.37,-3.22,1.0295],[97.8,-0.18,-3.55,1.0467],[97.9,-0.28,-3.47,1.0467],[98.0,-0.31,-3.51,1.0467],[98.1,-0.19,-3.56,0.9952],[98.2,-0.32,-3.35,0.9666],[98.3,-2.81,-3.5,0.9666],[98.4,-0.44,-3.47,0.9838],[98.5,-0.44,-3.62,1.0238],[98.6,-0.36,-3.37,1.0467],[98.7,-0.29,-3.41,1.0467],[98.8,-0.33,-3.34,1.0467],[98.9,-0.21,-3.54,1.0009],[99.3,-0.29,-3.45,1.0009],[99.4,-0.39,-3.25,1.0352],[99.5,-0.46,-3.26,1.041],[99.6,-0.4,-3.36,1.041],[99.7,-0.4,-3.32,1.041],[99.8,-0.3,-3.46,1.0009],[99.9,-0.34,-3.67,0.978],[100.0,-0.29,-3.52,0.9666],[100.1,-0.37,-3.44,0.9723],[100.2,-0.3,-3.29,1.0124],[100.3,-0.3,-3.41,1.0352],[100.4,-0.31,-3.45,1.0467],[100.5,-0.33,-3.44,1.0467],[100.6,-0.19,-3.41,1.0009],[123.1,-0.4,-3.67,0.9895],[123.2,-0.29,-3.28,1.0352],[123.6,-0.37,-3.53,1.0066],[123.7,-0.23,-3.69,0.978],[123.8,-0.49,-3.77,0.9666],[123.9,-0.35,-3.54,0.9723],[124.0,-0.4,-3.44,1.0124],[124.1,-0.41,-3.48,1.041],[124.2,-0.34,-3.53,1.041],[124.3,-0.41,-3.51,1.041],[124.4,-0.56,-3.39,1.0238],[124.5,-0.51,-3.59,0.9838],[124.6,-0.3,-3.72,0.9666],[124.7,-0.48,-3.65,0.9666],[124.8,-0.36,-3.52,0.9981],[124.9,-0.21,-3.48,1.0238],[125.0,-0.22,-3.41,1.0467],[125.1,-0.32,-3.37,1.0467],[125.2,-0.34,-3.44,1.0467],[125.3,-0.23,-3.36,1.0124],[125.4,-0.16,-3.37,0.978],[125.5,-0.31,-3.68,0.9666],[125.6,-0.29,-3.61,0.9666],[125.7,-0.56,-3.38,1.0009],[125.8,-0.31,-3.45,1.0467],[125.9,-0.33,-3.4,1.0467],[126.0,-0.25,-3.62,1.0467],[126.1,-0.29,-3.18,1.0124],[126.2,-3.31,-3.52,0.9809],[126.3,-0.52,-3.61,0.9723],[126.4,-0.43,-3.53,0.9723],[126.5,-0.3,-3.42,0.9952],[126.6,-0.3,-3.47,1.0238],[126.7,-0.46,-3.33,1.041],[126.8,-0.49,-3.31,1.041],[127.2,-1.01,-3.47,0.9666],[127.3,-0.27,-3.52,0.9666],[127.4,-0.34,-3.43,1.0124],[127.5,-0.35,-3.31,1.041],[127.6,-0.26,-3.36,1.0467],[127.7,-0.2,-3.44,1.0467],[127.8,-0.32,-3.38,1.0238],[127.9,-0.43,-3.51,0.9838],[128.0,-0.41,-3.48,0.9723],[128.1,-0.46,-3.46,0.9723],[128.2,-0.33,-3.4,1.0009],[128.3,-0.49,-3.38,1.0295],[128.4,-0.34,-3.28,1.0467],[128.5,-0.44,-3.28,1.0467],[128.6,-0.32,-3.28,1.0467],[128.7,-0.1,-3.32,1.0124],[128.8,-0.12,-3.53,0.978],[128.9,-0.59,-3.25,0.9666],[129.0,-0.34,-3.48,0.978],[129.1,-0.34,-3.41,1.0124],[129.2,-0.47,-3.29,1.0352],[129.3,-0.32,-3.36,1.0467],[129.4,-0.25,-3.17,1.0467],[129.5,-0.37,-3.46,1.0238],[129.6,-0.42,-3.8,0.9895],[129.7,-0.46,-3.78,0.9723],[129.9,-0.38,-3.79,0.9895],[130.0,-0.33,-3.52,1.0238],[130.1,-0.45,-3.45,1.041],[130.2,-0.34,-3.5,1.0467],[130.3,-0.45,-3.59,1.0467],[130.4,-0.42,-3.4,1.0066],[130.8,-1.27,-3.37,1.0066],[130.9,-0.4,-3.45,1.0352],[131.0,-0.38,-3.55,1.0467],[131.1,-0.44,-3.49,1.0467],[131.2,-0.4,-3.38,1.0467],[131.3,-0.21,-3.55,0.9895],[131.4,-0.37,-3.63,0.978],[131.5,-0.18,-3.32,0.9723],[131.6,-0.4,-3.43,1.0009],[131.7,-0.34,-3.54,1.0352],[131.8,-0.3,-3.43,1.0467],[131.9,-0.35,-3.43,1.0467],[132.0,-0.37,-3.52,1.0467],[132.1,-0.36,-3.56,1.0009],[132.2,-0.45,-3.54,0.978],[132.3,-0.43,-3.65,0.9723],[132.4,-0.42,-3.59,0.9723],[132.5,-0.33,-3.47,1.0009],[132.6,-0.47,-3.59,1.0467],[132.7,-0.27,-3.33,1.0467],[132.8,-0.28,-3.45,1.0467],[132.9,-0.38,-3.53,1.0352],[133.0,-0.51,-3.72,0.9952],[133.1,-0.38,-3.63,0.9723],[133.2,-0.29,-3.62,0.9666],[133.3,-0.13,-3.67,0.9895],[133.4,-6.2,-3.66,1.0352],[133.5,-0.35,-3.5,1.0467],[133.6,-0.29,-3.57,1.0467],[133.7,-0.17,-3.44,1.0467],[133.8,-0.53,-3.66,1.0066],[133.9,-0.39,-3.76,0.978],[134.0,-0.31,-3.61,0.9666],[134.4,-0.55,-3.69,1.0467],[134.5,-0.49,-3.61,1.0467],[134.6,-0.26,-3.63,1.0467],[134.7,-0.33,-3.56,0.9895],[134.8,-0.55,-3.67,0.9723],[134.9,-0.52,-3.65,0.9723],[135.0,-0.32,-3.45,0.9838],[135.1,-0.35,-3.57,1.0238],[135.2,-0.38,-3.45,1.041],[135.3,-0.28,-3.57,1.041],[135.4,-0.21,-3.62,1.0467],[135.5,-0.3,-3.33,1.0124],[135.6,-0.38,-3.69,0.978],[135.7,-0.15,-3.61,0.9666],[135.8,-0.41,-3.55,0.9723],[135.9,-0.5,-3.45,1.0066],[136.0,-0.43,-3.52,1.041],[136.1,-0.22,-3.52,1.0467],[136.2,-0.18,-3.47,1.0467],[136.3,-0.32,-3.72,1.041],[136.4,-0.37,-3.7,0.9895],[136.5,-0.33,-3.69,0.9666],[136.6,-0.34,-3.41,0.9723],[136.7,-0.41,-3.59,0.978],[136.8,-0.36,-3.57,1.0295],[136.9,-0.14,-3.5,1.0467],[137.0,-4.19,-3.47,1.0467],[137.1,-0.28,-3.38,1.0467],[137.2,-0.43,-3.48,1.0066],[137.3,-0.35,-3.63,0.978],[137.4,-0.32,-3.55,0.9666],[137.5,-0.36,-3.45,0.9666],[137.6,-0.29,-3.43,1.0124],[138.0,-0.46,-3.53,1.0381],[138.1,-0.15,-3.56,0.9895],[138.2,-0.29,-3.53,0.9723],[138.3,-0.44,-3.61,0.9723],[138.4,-0.39,-3.54,0.9838],[138.5,-0.3,-3.23,1.0238],[138.6,-0.56,-3.29,1.041],[138.7,-0.29,-3.36,1.0438],[138.8,-0.24,-3.37,1.0438],[138.9,-0.34,-3.42,1.0124],[139.0,-0.51,-3.66,0.9723],[139.1,-0.28,-3.63,0.9723],[139.2,-0.25,-3.55,0.978],[139.3,-0.17,-3.61,1.0009],[139.4,-0.2,-3.5,1.0467],[139.5,-0.26,-3.37,1.0467],[139.6,-0.18,-3.43,1.0467],[139.7,-0.2,-3.28,1.0352],[139.8,-0.33,-3.54,0.9895],[139.9,-0.37,-3.34,0.9723],[140.0,-0.21,-3.5,0.9666],[140.1,-0.18,-3.47,0.9895],[140.2,-0.32,-3.56,1.0238],[140.3,-0.26,-3.5,1.041],[140.4,-0.32,-3.49,1.0438],[140.5,-0.35,-3.53,1.0467],[140.6,-4.46,-3.16,1.0095],[140.7,-0.26,-3.47,0.978],[140.8,-0.1,-3.48,0.9666],[140.9,-0.47,-3.42,0.978],[141.0,-0.36,-3.32,1.0124],[141.1,-0.39,-3.44,1.041],[141.2,-0.2,-3.52,1.0467],[141.6,-0.86,-3.34,0.9723],[141.7,-0.35,-3.53,0.9666],[141.8,-0.65,-3.63,0.9838],[141.9,-0.46,-3.61,1.0238],[142.0,-0.42,-3.46,1.0467],[142.1,-0.53,-3.34,1.0467],[142.2,-0.56,-3.25,1.0467],[142.3,-0.2,-3.3,1.0124],[142.4,-0.37,-3.3,0.9723],[142.5,-0.25,-3.42,0.9666],[142.6,-0.48,-3.32,0.9895],[142.7,-0.3,-3.22,1.0066],[142.8,-0.43,-3.17,1.0467],[142.9,-0.29,-3.47,1.0467],[143.0,-0.29,-3.5,1.041],[143.1,-0.23,-3.34,1.0352],[143.2,-0.24,-3.32,0.9952],[143.3,-0.29,-3.57,0.9666],[143.4,-0.28,-3.59,0.9666],[143.5,-0.38,-3.38,0.978],[143.6,-0.32,-3.46,1.0238],[143.7,-0.39,-3.41,1.041],[143.8,-0.46,-3.38,1.041],[143.9,-0.49,-3.32,1.041],[144.0,-0.41,-3.3,1.0124],[144.1,-0.2,-3.54,0.978],[144.3,-0.51,-3.35,0.9723],[144.4,-0.38,-3.35,1.0066],[144.5,-0.18,-3.48,1.0352],[144.6,-0.29,-3.22,1.0467],[144.7,-0.29,-3.17,1.0467],[144.8,-0.39,-3.25,1.0352],[145.2,-0.34,-3.49,0.978],[145.3,-0.33,-3.39,1.0238],[145.4,-0.49,-3.36,1.041],[145.5,-0.37,-3.49,1.041],[145.6,-0.37,-3.51,1.041],[145.7,-0.36,-3.51,1.0066],[145.8,-0.52,-3.51,0.9723],[145.9,-0.47,-3.51,0.9666],[146.0,-0.58,-3.58,0.9723],[146.1,-0.29,-3.55,1.0066],[147.9,-0.15,-3.55,1.0352],[148.0,-0.14,-3.45,1.041],[148.1,-0.23,-3.57,1.041],[148.2,-0.24,-3.52,1.0238],[148.3,-0.1,-3.58,0.978],[148.4,-0.43,-3.83,0.9666],[148.8,-0.34,-3.39,1.0467],[148.9,-0.41,-3.55,1.0467],[149.0,-0.34,-3.58,1.0467],[149.1,-0.23,-3.67,1.0124],[149.2,-0.42,-3.77,0.978],[149.3,-0.28,-3.64,0.9666],[149.4,-0.37,-3.41,0.9666],[149.5,-0.34,-3.57,1.0009],[149.6,-0.3,-3.52,1.041],[149.7,-0.35,-3.59,1.0467],[149.8,-0.21,-3.55,1.0467],[149.9,-0.22,-3.53,1.0238],[150.0,-0.4,-3.66,0.978],[150.1,-0.39,-3.44,0.9723],[150.2,-0.5,-3.46,0.9723],[150.3,-0.47,-3.64,0.978],[150.4,-0.48,-3.53,1.0238],[150.5,-0.61,-3.62,1.041],[150.6,-0.47,-3.68,1.0467],[150.7,-0.52,-3.55,1.041],[150.8,-0.56,-3.69,1.0124],[150.9,-0.29,-3.69,0.978],[151.0,-0.47,-3.67,0.9666],[151.1,-0.36,-3.66,0.9666],[151.2,-0.53,-3.37,1.0038],[151.3,-0.43,-3.44,1.041],[151.5,-0.52,-3.63,1.0467],[151.6,-0.29,-3.48,1.0238],[151.7,-0.14,-3.68,0.9895],[151.8,-0.35,-3.56,0.9666],[151.9,-0.39,-3.65,0.9666],[152.0,-0.42,-3.46,0.978],[152.4,-0.57,-3.38,1.0467],[152.5,-0.25,-3.55,1.0124],[152.6,-0.46,-3.59,0.9723],[152.7,-0.45,-3.58,0.9666],[152.8,-0.29,-3.46,0.9666],[152.9,-0.38,-3.64,1.0009],[153.0,-0.29,-3.43,1.0352],[153.1,-0.23,-3.49,1.0467],[153.2,-0.27,-3.46,1.0467],[153.3,-0.25,-3.42,1.0352],[153.4,-0.18,-3.45,0.978],[153.5,-0.15,-3.52,0.9666],[153.6,-0.12,-3.4,0.9666],[153.7,-0.43,-3.35,0.9895],[153.8,-0.4,-3.26,1.0352],[153.9,-0.31,-3.39,1.0467],[154.0,-0.42,-3.48,1.0467],[154.1,-0.4,-3.27,1.041],[154.2,-0.26,-3.53,1.0009],[154.3,-0.46,-3.43,0.978],[154.4,-0.4,-3.48,0.9666],[154.5,-0.3,-3.32,0.978],[154.6,-0.32,-3.62,1.0124],[154.7,-0.35,-3.63,1.0352],[154.8,-0.39,-3.53,1.0467],[154.9,-0.35,-3.55,1.0467],[155.0,-3.9,-3.81,1.0352],[155.1,-0.27,-3.49,0.9895],[155.2,-0.42,-3.65,0.9695],[155.3,-0.44,-3.61,0.9695],[155.4,-0.42,-3.53,0.9952],[155.5,-0.75,-3.72,1.0352],[155.6,-0.2,-3.61,1.0467],[156.0,-0.42,-3.74,0.9838],[156.1,-0.33,-3.54,0.9666],[156.2,-0.33,-3.65,0.9695],[156.3,-0.35,-3.57,1.0009],[156.4,-0.43,-3.49,1.0352],[156.5,-0.47,-3.55,1.0352],[156.6,-0.49,-3.65,1.041],[156.7,-0.21,-3.58,1.041],[156.8,-0.28,-3.54,0.9895],[156.9,-0.35,-3.61,0.9666],[157.0,-0.28,-3.82,0.9666],[157.1,-0.29,-3.58,0.9895],[157.2,-0.29,-3.44,1.0352],[157.3,-0.22,-3.47,1.0467],[157.4,-0.31,-3.46,1.0467],[157.5,-0.3,-3.47,1.0467],[157.6,-0.32,-3.38,1.0124],[157.7,-0.39,-3.78,0.978],[157.8,-0.24,-3.63,0.9666],[157.9,-0.29,-3.69,0.9666],[158.0,-0.39,-3.69,1.0009],[158.1,-0.22,-3.76,1.0352],[158.2,-0.32,-3.34,1.0352],[158.3,-0.45,-3.46,1.0352],[158.4,-0.38,-3.39,1.041],[158.5,-0.3,-3.53,0.9895],[158.7,-0.49,-3.61,0.9666],[158.8,-0.36,-3.57,0.978],[158.9,-0.33,-3.54,1.0352],[159.0,-0.33,-3.47,1.0467],[159.1,-0.39,-3.38,1.0467],[159.2,-0.41,-3.36,1.0467],[159.6,-0.26,-3.44,0.9723],[159.7,-0.43,-3.54,1.0124],[159.8,-0.5,-3.55,1.0467],[159.9,-0.46,-3.5,1.0467],[160.0,-0.37,-3.47,1.0467],[160.1,-0.28,-3.5,1.0352],[160.2,-0.36,-3.71,0.9895],[160.3,-0.28,-3.59,0.978],[160.4,-0.31,-3.52,0.9666],[160.5,-0.17,-3.58,0.978],[160.6,-0.33,-3.57,1.0238],[160.7,-0.26,-3.47,1.0467],[160.8,-0.28,-3.52,1.0467],[160.9,-0.52,-3.45,1.041],[161.0,-0.2,-3.48,1.0009],[161.1,-0.32,-3.53,0.978],[161.2,-0.2,-3.63,0.9666],[161.3,-0.31,-3.63,0.978],[161.4,-0.38,-3.44,1.0124],[161.5,-0.29,-3.46,1.0352],[161.6,-0.39,-3.45,1.0467],[161.7,-0.4,-3.45,1.0467],[161.8,-0.3,-3.39,1.0467],[161.9,-0.42,-3.76,0.9895],[162.0,-0.45,-3.49,0.9723],[162.1,-0.54,-3.51,0.9723],[162.3,-0.28,-3.32,1.0238],[162.4,-0.31,-3.26,1.0467],[162.5,-0.31,-3.51,1.0467],[162.6,-0.44,-3.34,1.0467],[162.7,-0.32,-3.4,1.0095],[162.8,-0.39,-3.61,0.978],[163.2,-0.31,-3.73,1.0352],[163.3,-0.37,-3.66,1.0467],[163.4,-0.35,-3.52,1.0467],[163.5,-0.24,-3.48,1.0352],[163.6,-0.51,-3.57,0.9952],[163.7,-0.21,-3.43,0.9666],[163.8,-0.11,-3.52,0.9666],[163.9,-0.42,-3.46,0.9838],[164.0,-0.27,-3.48,1.0238],[164.1,-0.34,-3.46,1.0467],[164.2,-0.29,-3.49,1.0467],[164.3,-0.46,-3.35,1.041],[164.4,-0.35,-3.54,1.0066],[164.5,-0.47,-3.72,0.978],[164.6,-0.22,-3.59,0.9666],[164.7,-0.45,-3.61,0.978],[164.8,-0.39,-3.5,1.0124],[164.9,-0.44,-3.49,1.041],[165.0,-0.57,-3.46,1.041],[165.1,-0.47,-3.5,1.041],[165.2,-0.58,-3.36,1.041],[165.3,-0.23,-3.55,0.9895],[165.4,-0.38,-3.48,0.9695],[165.5,-0.52,-3.48,0.9666],[165.6,-0.49,-3.46,0.978],[165.7,-0.2,-3.59,1.0238],[165.9,-0.23,-3.48,1.0467],[166.0,-0.35,-3.64,1.0467],[166.1,-0.01,-3.47,1.0009],[166.2,-0.47,-3.93,0.9666],[166.3,-0.12,-3.71,0.9666],[166.4,-0.31,-3.53,0.978],[166.8,-0.13,-3.58,1.0467],[166.9,0.02,-3.43,1.0352],[167.0,-0.25,-3.58,0.9895],[167.1,-0.32,-3.69,0.9666],[167.2,-0.21,-3.68,0.9666],[167.3,-0.17,-3.65,0.978],[167.4,-0.23,-3.58,1.0238],[167.5,-0.29,-3.52,1.0352],[167.6,-0.39,-3.52,1.041],[167.7,-0.41,-3.47,1.041],[167.8,-0.23,-3.59,1.0066],[167.9,-0.23,-3.57,0.978],[168.0,-0.2,-3.75,0.9666],[168.1,-0.17,-3.47,0.978],[168.2,-0.21,-3.46,1.0124],[168.3,-0.28,-3.36,1.041],[168.4,-0.41,-3.5,1.0467],[168.5,-0.29,-3.46,1.0467],[168.6,-0.39,-3.52,1.041],[168.7,-0.34,-3.38,0.9895],[168.8,-0.43,-3.48,0.9723],[168.9,-0.35,-3.49,0.9695],[169.0,-0.32,-3.49,0.978],[169.1,-0.29,-3.3,1.0238],[169.2,-0.39,-3.4,1.0467],[169.3,-0.42,-3.5,1.0467],[169.5,-0.39,-3.34,1.0009],[169.6,-0.39,-3.39,0.978],[169.7,-0.24,-3.65,0.9666],[169.8,-0.47,-3.44,0.9809],[169.9,-0.56,-3.28,1.0124],[170.0,-0.37,-3.44,1.041],[170.4,-0.54,-3.53,0.9952],[170.5,-0.44,-3.63,0.9723],[170.6,-0.38,-3.7,0.9666],[170.7,-0.32,-3.48,0.978],[170.8,-0.29,-3.55,1.0238],[170.9,-0.42,-3.47,1.041],[171.0,-0.52,-3.38,1.041],[171.1,-0.39,-3.41,1.041],[171.2,-0.35,-3.53,1.0066],[171.3,-0.24,-3.67,0.978],[171.4,-0.25,-3.65,0.9723],[171.5,-0.26,-3.65,0.978],[171.6,-0.29,-3.48,1.0066],[171.7,-0.33,-3.53,1.041],[171.8,-0.33,-3.43,1.0467],[171.9,-0.29,-3.42,1.0467],[172.0,-0.22,-3.61,1.0238],[172.1,-0.28,-3.41,0.9895],[172.2,-0.28,-3.69,0.9723],[172.3,-0.33,-3.53,0.9666],[172.4,-0.25,-3.46,0.978],[172.5,-0.24,-3.46,1.0238],[172.6,-0.35,-3.47,1.0467],[172.7,-0.35,-3.47,1.0467],[172.8,-0.39,-3.38,1.0467],[172.9,-0.2,-3.52,1.0009],[173.1,-0.21,-3.34,0.9666],[173.2,-0.29,-3.52,0.9666],[173.3,-0.56,-3.61,1.0066],[173.4,-0.35,-3.49,1.0467],[173.5,-0.35,-3.56,1.0467],[173.6,-0.24,-3.4,1.0467],[173.8,-2.21,-3.34,0.978],[174.0,-0.45,-3.59,0.9666],[174.1,-0.37,-3.42,0.9895],[174.2,-0.27,-3.53,1.0238],[174.3,-0.74,-2.88,1.0524],[174.4,-0.28,-3.51,1.0467],[174.5,-0.42,-3.41,1.0467],[174.6,-0.18,-3.6,1.0009],[174.7,-0.39,-3.56,0.978],[174.8,-0.33,-3.68,0.9666],[174.9,-0.29,-3.44,0.9666],[175.0,-0.28,-3.34,1.0124],[175.1,-0.34,-3.51,1.0352],[175.2,-0.26,-3.52,1.0467],[175.3,-0.15,-3.46,1.0467],[175.4,-0.19,-3.41,1.0238],[175.5,-0.37,-3.68,0.978],[175.6,-0.32,-3.89,0.9723],[175.7,-0.31,-3.55,0.9666],[175.8,-0.17,-3.62,0.9838],[175.9,-0.34,-3.35,1.0238],[176.0,-0.23,-3.41,1.0467],[176.1,-0.3,-3.54,1.0467],[176.2,-0.23,-3.41,1.0467],[176.3,-0.33,-3.37,1.0124],[176.4,-0.27,-3.48,0.978],[176.5,-0.33,-3.43,0.9666],[176.7,-0.36,-3.43,1.0066],[176.8,-0.25,-3.27,1.041],[176.9,-0.48,-3.52,1.041],[177.0,-0.47,-3.47,1.041],[177.1,-0.18,-3.43,1.0238],[177.2,-0.05,-3.42,0.9838],[177.4,-2.16,-3.48,0.9666],[177.5,-2.64,-3.8,0.9895],[177.6,-0.21,-3.54,1.0181],[177.7,-0.39,-3.38,1.041],[177.8,-0.55,-3.35,1.041],[177.9,-0.44,-3.36,1.041],[178.0,-0.46,-3.52,1.0066],[178.1,-0.41,-3.44,0.9723],[178.2,-0.36,-3.46,0.9666],[178.3,-0.44,-3.29,0.9723],[178.4,-0.38,-3.27,1.0066],[178.5,-0.35,-3.43,1.0352],[178.6,-0.36,-3.24,1.0352],[178.7,-0.42,-3.22,1.041],[178.8,-0.28,-3.28,1.0352],[178.9,-0.17,-3.32,0.9895],[179.0,-0.42,-3.37,0.9666],[179.1,-0.31,-3.45,0.9666],[179.2,-0.45,-3.47,0.9952],[179.3,-0.35,-3.42,1.0295],[179.4,-0.4,-3.42,1.041],[179.5,-0.44,-3.55,1.041],[179.6,-0.24,-3.38,1.0467],[179.7,-0.27,-3.42,1.0009],[179.8,-0.31,-3.68,0.978],[179.9,-0.56,-3.62,0.9723],[180.0,-0.49,-3.53,0.9723],[180.1,-0.19,-3.57,1.0124],[180.3,-0.2,-3.49,1.0467],[180.4,-0.22,-3.34,1.0467],[180.5,-0.21,-3.53,1.0238],[180.6,-0.33,-3.61,0.9895],[180.7,-0.17,-3.5,0.9666],[180.8,-0.11,-3.61,0.9666],[181.0,-2.07,-3.47,1.0352],[181.1,-2.49,-3.27,1.041],[181.2,-0.15,-3.47,1.0467],[181.3,-0.21,-3.44,1.041],[181.4,-0.34,-3.57,1.0066],[181.5,-0.32,-3.5,0.978],[181.6,-0.09,-3.55,0.9666],[181.7,-0.1,-3.55,0.978],[181.8,-0.26,-3.25,1.0066],[181.9,-0.17,-3.55,1.0352],[182.0,-0.38,-3.5,1.0352],[183.4,-0.45,-3.54,0.9666],[183.5,-0.13,-3.63,1.0009],[183.6,-0.34,-3.67,1.041],[183.7,-0.28,-3.45,1.041],[183.8,-4.84,-3.48,1.0467],[183.9,-0.42,-3.28,1.0352],[184.0,-0.47,-3.45,0.9895],[184.1,-0.39,-3.59,0.9723],[184.2,-0.33,-3.68,0.9666],[184.3,-0.41,-3.6,0.9838],[184.4,-0.46,-3.4,1.0181],[184.6,-2.09,-3.55,1.041],[184.7,-2.85,-3.35,1.0467],[184.8,-0.34,-3.48,1.0066],[184.9,-0.49,-3.87,0.9723],[185.0,-0.44,-3.7,0.9666],[185.1,-0.2,-3.85,0.9666],[185.2,-0.4,-3.61,1.0124],[185.3,-0.34,-3.61,1.041],[185.4,-0.41,-3.68,1.0467],[185.5,-0.47,-3.53,1.0467],[185.6,-0.43,-3.68,1.0438],[185.7,-0.32,-3.63,0.9895],[185.8,-0.4,-3.82,0.9723],[185.9,-0.38,-3.65,0.9695],[186.0,-0.54,-3.68,0.978],[186.1,-0.28,-3.66,1.0238],[186.2,-0.62,-3.64,1.041],[186.3,-0.48,-3.62,1.0467],[186.4,-0.51,-3.64,1.0467],[186.5,-0.31,-3.47,1.0124],[186.6,-0.33,-3.61,0.9666],[186.7,-0.16,-3.71,0.9666],[186.8,-0.36,-3.7,0.9666],[186.9,-0.06,-3.62,1.0124],[187.0,-0.28,-3.28,1.0467],[187.1,-0.28,-3.45,1.0467],[187.2,-0.28,-3.48,1.0467],[187.3,-0.1,-3.53,1.0352],[187.5,-0.45,-3.74,0.9723],[187.6,-0.29,-3.74,0.9666],[187.7,0.05,-3.55,0.9895],[187.8,-0.3,-3.55,1.0238],[187.9,-0.34,-3.39,1.0381],[188.0,-0.34,-3.39,1.0467],[188.2,-2.24,-3.43,1.0066],[188.4,-0.45,-3.48,0.9723],[188.5,-0.33,-3.42,0.978],[188.6,-0.39,-3.35,1.0124],[188.7,-0.39,-3.4,1.0352],[188.8,-0.31,-3.41,1.0467],[188.9,-0.18,-3.43,1.0467],[189.0,-0.37,-3.45,1.0352],[189.1,-0.33,-3.56,0.9895],[189.2,-0.49,-3.61,0.9723],[189.3,-0.34,-3.54,0.9666],[189.4,-0.36,-3.6,0.978],[189.5,-0.47,-3.36,1.0238],[189.6,-0.53,-3.38,1.041],[189.7,-0.38,-3.42,1.0467],[189.8,-0.42,-3.38,1.0467],[189.9,-0.33,-3.41,1.0095],[190.0,-0.42,-3.51,0.978],[190.1,-0.3,-3.49,0.9666],[190.2,-0.47,-3.58,0.9838],[190.3,-0.26,-3.55,1.0066],[190.4,-0.41,-3.38,1.0467],[190.5,-0.35,-3.41,1.0467],[190.6,-0.4,-3.49,1.0467],[190.7,-0.29,-3.64,1.041],[190.8,-0.33,-3.6,0.9952],[190.9,-0.41,-3.41,0.9723],[191.1,-0.12,-3.44,0.978],[191.2,-0.38,-3.47,1.0181],[191.3,-0.26,-3.31,1.0467],[191.4,-0.35,-3.4,1.041],[191.5,-0.41,-3.45,1.041],[191.6,-0.44,-3.51,1.0124],[191.9,-2.35,-3.94,0.978],[192.0,-0.34,-3.29,1.0124],[192.1,-0.4,-3.44,1.041],[192.2,-0.4,-3.52,1.041],[192.3,-0.47,-3.5,1.041],[192.4,-0.4,-3.4,1.041],[192.5,-0.31,-3.68,0.9895],[192.6,-0.36,-3.5,0.9666],[192.7,-0.33,-3.56,0.9666],[192.8,-0.36,-3.46,0.978],[192.9,-0.42,-3.47,1.0238],[193.0,-0.34,-3.52,1.0438],[193.1,-0.28,-3.6,1.0438],[193.2,-0.38,-3.69,1.0467],[193.3,-0.26,-3.52,1.0066],[193.4,-0.33,-3.66,0.978],[193.5,-0.21,-3.57,0.9666],[193.6,-0.51,-3.54,0.9809],[193.7,-0.35,-3.4,1.0124],[193.8,-0.15,-3.43,1.0467],[193.9,-0.28,-3.4,1.0467],[194.0,-0.41,-3.4,1.0467],[194.1,-0.12,-3.28,1.0352],[194.2,-0.36,-3.45,0.9895],[194.3,-0.37,-3.46,0.9723],[194.4,-0.23,-3.47,0.9666],[194.5,-0.41,-3.45,0.9838],[194.7,-0.27,-3.41,1.0467],[194.8,-0.27,-3.48,1.0467],[194.9,-0.27,-3.24,1.0467],[195.0,-0.45,-3.53,1.0066],[195.1,-0.24,-3.61,0.978],[195.2,-0.38,-3.46,0.9723],[195.4,-2.36,-3.42,1.0066],[195.5,-2.84,-3.29,1.0352],[195.6,-0.51,-3.47,1.0467],[195.7,-0.31,-3.49,1.0467],[195.8,-0.35,-3.4,1.0238],[195.9,-0.13,-3.37,0.9895],[196.0,-0.36,-3.5,0.9723],[196.1,-0.39,-3.56,0.9666],[196.2,-0.33,-3.43,0.978],[196.3,-0.26,-3.26,1.0238],[196.4,-0.35,-3.53,1.0467],[196.5,-0.47,-3.43,1.0467],[196.6,-0.5,-3.42,1.0467],[196.7,-0.43,-3.45,1.0095],[196.8,-0.46,-3.38,0.9723],[196.9,-0.29,-3.62,0.9666],[197.0,-0.37,-3.61,0.978],[197.1,-0.5,-3.53,1.0009],[197.2,-0.29,-3.37,1.0467],[197.3,-0.39,-3.53,1.041],[197.4,-0.48,-3.53,1.041],[197.5,-0.48,-3.61,1.0295],[197.6,-0.41,-3.62,0.9895],[197.7,-0.4,-3.59,0.9723],[197.8,-0.31,-3.54,0.9666],[197.9,-0.5,-3.6,0.9838],[198.0,-0.31,-3.42,1.0238],[198.1,-0.57,-3.36,1.041],[198.3,-0.37,-3.42,1.0467],[198.4,-0.37,-3.56,1.0124],[198.5,-0.44,-3.7,0.978],[198.6,-0.3,-3.57,0.9666],[198.7,-0.38,-3.52,0.9723],[198.8,-0.35,-3.38,1.0066],[199.2,-0.25,-3.54,1.0238],[199.3,-0.27,-3.37,0.978],[199.4,-0.33,-3.53,0.9666],[199.5,-0.24,-3.61,0.9666],[199.6,-0.39,-3.61,0.978],[199.7,-0.33,-3.46,1.0238],[199.8,-0.33,-3.44,1.0467],[199.9,-0.33,-3.51,1.0467],[200.0,-0.4,-3.52,1.0467],[200.1,-0.23,-3.46,1.0124],[200.2,-0.38,-3.38,0.978],[200.3,-0.22,-3.53,0.9723],[200.4,-0.35,-3.57,0.9666],[200.5,-0.21,-3.23,1.0009],[200.6,-0.3,-3.45,1.0467],[200.7,-0.25,-3.38,1.0467],[200.8,-0.35,-3.34,1.0467],[200.9,-0.18,-3.2,1.0238],[201.0,-0.28,-3.38,0.978],[201.1,-0.33,-3.57,0.9666],[201.2,-0.3,-3.65,0.9666],[201.3,-0.42,-3.42,0.9838],[201.4,-0.47,-3.51,1.0238],[201.5,-0.39,-3.37,1.0467],[201.6,-0.42,-3.45,1.0467],[201.7,-0.46,-3.47,1.0467],[201.9,-0.29,-3.61,0.978],[202.0,-0.43,-3.47,0.9666],[202.1,-0.41,-3.59,0.9723],[202.2,-0.54,-3.37,1.0066],[202.3,-0.23,-3.47,1.0352],[202.4,-0.34,-3.45,1.0467],[202.7,-3.14,-3.49,0.9838],[202.8,-0.5,-3.5,0.9666],[202.9,-0.46,-3.54,0.9666],[203.0,-0.45,-3.51,1.0009],[203.1,-0.49,-3.49,1.0352],[203.2,-0.44,-3.44,1.041],[203.3,-0.52,-3.52,1.041],[203.4,-0.43,-3.52,1.041],[203.5,-0.27,-3.55,1.0009],[203.6,-0.57,-3.72,0.9723],[203.7,-0.31,-3.49,0.9666],[203.8,-0.41,-3.39,0.9723],[203.9,-0.33,-3.44,1.0009],[204.0,-0.36,-3.49,1.041],[204.1,-0.32,-3.42,1.0467],[204.2,-0.28,-3.41,1.0467],[204.3,-0.17,-3.61,1.0467],[204.4,-0.5,-3.53,0.9952],[204.5,-0.12,-3.48,0.9666],[204.6,-0.05,-3.67,0.9666],[204.7,-0.4,-3.63,0.9895],[204.8,-0.18,-3.61,1.0352],[204.9,-0.29,-3.45,1.0467],[205.0,-0.34,-3.51,1.0467],[205.1,-0.23,-3.45,1.0467],[205.2,-0.34,-3.44,1.0124],[205.3,-0.29,-3.61,0.978],[205.5,-0.25,-3.64,0.9666],[205.6,-0.3,-3.46,1.0009],[205.7,-0.31,-3.5,1.0352],[205.8,-0.26,-3.65,1.0352],[205.9,-0.18,-3.64,1.0467],[206.0,-0.28,-3.52,1.0352],[206.4,-0.37,-3.5,0.9952],[206.5,-0.45,-3.52,1.0352],[206.6,-0.42,-3.33,1.041],[206.7,-0.29,-3.36,1.0467],[206.8,-0.28,-3.45,1.0467],[206.9,-0.31,-3.52,1.0009],[207.0,-0.45,-3.64,0.9723],[207.1,-0.44,-3.59,0.9666],[207.2,-0.38,-3.46,0.9666],[207.3,-0.46,-3.52,1.0009],[207.4,-0.47,-3.38,1.041],[207.5,-0.53,-3.4,1.0467],[207.6,-0.3,-3.33,1.0467],[207.7,-0.27,-3.37,1.0352],[207.8,-0.62,-3.49,0.9895],[207.9,-0.51,-3.51,0.9723],[208.0,-0.56,-3.46,0.9723],[208.1,-0.09,-3.37,0.9866],[208.2,-0.28,-3.34,1.0352],[208.3,-0.4,-3.35,1.0467],[208.4,-0.46,-3.3,1.0467],[208.5,-0.34,-3.34,1.0467],[208.6,-0.33,-3.41,1.0066],[208.7,-0.52,-3.33,0.978],[208.8,-0.29,-3.49,0.9666],[208.9,-0.35,-3.08,0.9666],[209.1,-0.48,-3.42,1.0352],[209.2,-0.4,-3.52,1.041],[209.3,-0.5,-3.39,1.041],[209.4,-0.45,-3.41,1.041],[209.5,-0.37,-3.52,0.9952],[209.6,-0.51,-3.43,0.9723],[210.0,-0.24,-3.41,1.0467],[210.1,-0.32,-3.45,1.0467],[210.2,-0.33,-3.39,1.0467],[210.3,-0.25,-3.48,1.0124],[210.4,-0.5,-3.7,0.978],[210.5,-0.31,-3.6,0.9666],[210.6,-0.28,-3.41,0.9723],[210.7,-0.35,-3.53,1.0009],[210.8,-0.27,-3.36,1.041],[210.9,-0.43,-3.32,1.041],[211.0,-0.34,-3.28,1.041],[211.1,-0.4,-3.36,1.0352],[211.2,-0.41,-3.44,0.9923],[211.3,-0.43,-3.65,0.9666],[211.4,-0.32,-3.57,0.9666],[211.5,-0.14,-3.66,0.978],[211.6,-0.41,-3.47,1.0238],[211.7,-0.26,-3.55,1.0467],[211.8,-0.13,-3.37,1.0467],[211.9,-0.3,-3.45,1.0467],[212.0,-0.41,-3.51,1.0066],[212.1,-0.33,-3.71,0.978],[212.2,-0.32,-3.49,0.9723],[212.3,-0.46,-3.48,0.9723],[212.4,-0.4,-3.45,1.0066],[212.5,-0.5,-3.49,1.041],[212.7,-0.32,-3.39,1.041],[212.8,-0.13,-3.23,1.041],[212.9,-0.24,-3.38,0.9895],[213.0,-0.43,-3.54,0.9723],[213.1,-0.3,-3.59,0.9723],[213.2,-0.29,-3.32,0.9838],[213.6,-0.38,-3.41,1.0467],[213.7,-0.23,-3.41,1.0009],[213.8,-0.3,-3.42,0.9666],[213.9,-0.23,-3.47,0.9666],[214.0,-0.33,-3.49,0.9838],[214.1,-0.52,-3.33,1.0066],[214.2,-0.37,-3.3,1.0467],[214.3,-0.43,-3.3,1.0467],[214.4,-0.43,-3.29,1.0467],[214.5,-0.23,-3.17,1.0352],[214.6,-0.4,-3.46,1.0009],[214.7,-0.35,-3.76,0.9723],[214.8,-0.37,-3.56,0.9666],[214.9,-0.14,-3.4,0.9895],[215.0,-0.27,-3.44,1.0238],[215.1,-0.29,-3.41,1.0467],[215.2,-0.42,-3.36,1.0467],[215.3,-0.39,-3.39,1.0467],[215.4,-0.21,-3.32,1.0066],[215.5,-0.29,-3.54,0.978],[215.6,-0.31,-3.56,0.9666],[215.7,-0.23,-3.52,0.978],[215.8,-0.35,-3.43,1.0124],[215.9,-0.3,-3.4,1.0352],[216.0,-0.25,-3.43,1.0467],[216.1,-0.3,-3.48,1.0467],[216.3,-0.42,-3.58,0.9952],[216.4,-0.49,-3.65,0.9723],[216.5,-0.34,-3.61,0.9723],[216.6,-0.35,-3.47,0.9838],[216.7,-0.29,-3.34,1.0238],[216.8,-0.34,-3.34,1.0467],[217.2,-0.65,-3.48,0.9723],[217.3,-0.34,-3.47,0.9666],[217.4,-0.32,-3.45,0.978],[217.5,-0.33,-3.43,1.0066],[217.6,-0.44,-3.47,1.041],[217.7,-0.21,-3.4,1.0467],[217.8,-0.26,-3.47,1.0467],[217.9,-0.31,-3.73,1.041],[218.0,-0.38,-3.56,0.9952],[218.1,-0.29,-3.64,0.9666],[218.2,-0.28,-3.59,0.9666],[218.3,-0.37,-3.47,0.9838],[218.4,-0.39,-3.55,1.0238],[218.5,-0.69,-3.17,1.041],[218.6,-0.38,-3.45,1.041],[218.7,-0.23,-3.35,1.0467],[218.8,-0.36,-3.57,1.0066],[218.9,-0.39,-3.53,0.978],[219.0,-0.43,-3.57,0.9723],[219.1,-0.38,-3.55,0.9809],[219.2,-0.29,-3.43,1.0124],[219.3,-0.34,-3.46,1.041],[219.4,-0.25,-3.43,1.0467],[219.5,-0.34,-3.41,1.0467],[219.6,-0.44,-3.62,1.041],[219.7,-0.31,-3.63,0.9952],[219.9,-0.43,-3.4,0.9666],[220.0,-0.46,-3.51,0.978],[220.1,-0.34,-3.2,1.0238],[220.2,-0.4,-3.41,1.0467],[220.3,-0.39,-3.44,1.0467],[220.4,-0.36,-3.38,1.041],[220.8,-0.57,-3.36,0.9723],[220.9,-0.49,-3.44,1.0066],[221.0,-0.54,-3.42,1.041],[221.1,-0.4,-3.56,1.0467],[221.2,-0.44,-3.5,1.0467],[221.3,-0.43,-3.59,1.0238],[221.4,-0.37,-3.56,0.9952],[221.5,-0.43,-3.56,0.9666],[221.6,-0.27,-3.61,0.9666],[221.7,-0.55,-3.53,0.978],[221.8,-0.32,-3.43,1.0238],[221.9,-0.25,-3.47,1.0352],[222.0,-0.33,-3.55,1.0467],[222.1,-0.37,-3.51,1.0467],[222.2,-0.44,-3.69,1.0066],[222.3,-0.42,-3.41,0.978],[222.4,-0.25,-3.68,0.9666],[222.5,-0.37,-3.68,0.978],[222.6,-0.41,-3.6,1.0124],[222.7,-0.39,-3.52,1.0352],[222.8,-0.29,-3.47,1.0467],[222.9,-0.28,-3.52,1.0467],[223.0,-0.24,-3.46,1.0238],[223.1,-0.42,-3.89,0.9838],[223.2,-0.18,-3.61,0.9666],[223.3,-0.39,-3.56,0.9666],[223.4,-3.22,-3.63,0.9838],[223.5,-0.46,-3.62,1.0295],[223.6,-0.54,-3.43,1.041],[223.7,-0.52,-3.45,1.0438],[223.8,-0.5,-3.37,1.041],[223.9,-0.36,-3.41,1.0124],[224.0,-0.41,-3.49,0.978],[224.4,-0.47,-3.34,1.041],[224.5,-0.39,-3.53,1.041],[224.6,-0.31,-3.55,1.041],[224.7,-0.4,-3.66,1.0238],[224.8,-0.16,-3.68,0.978],[224.9,-0.33,-3.61,0.9695],[225.0,-0.01,-3.72,0.9666],[225.1,-0.39,-3.57,0.9838],[225.2,-0.49,-3.35,1.0181],[225.3,-0.38,-3.52,1.0467],[225.4,-0.35,-3.5,1.0467],[225.5,-0.34,-3.44,1.0467],[225.6,-0.35,-3.16,1.0124],[225.7,-0.39,-3.72,0.978],[225.8,-0.35,-3.44,0.9666],[225.9,-0.43,-3.49,0.9723],[226.0,-0.37,-3.6,1.0066],[226.1,0.0,-3.54,1.0352],[226.2,-0.48,-3.58,1.0467],[226.3,-0.45,-3.59,1.0467],[226.4,-0.26,-3.64,1.0238],[226.5,-0.19,-3.44,0.978],[226.6,-0.36,-3.47,0.9666],[226.7,-0.39,-3.48,0.9666],[226.8,-0.3,-3.45,0.9895],[226.9,-0.32,-3.43,1.0238],[227.1,-0.39,-3.35,1.0467],[227.2,-0.37,-3.25,1.0467],[227.3,-0.33,-3.43,1.0009],[227.4,-0.47,-3.42,0.978],[227.5,-0.4,-3.51,0.9666],[227.6,-0.54,-3.53,0.9666],[228.0,-0.62,-3.3,1.0467],[228.1,-0.23,-3.47,1.0352],[228.2,-0.33,-3.45,0.9895],[228.3,-0.35,-3.62,0.9723],[228.4,-0.27,-3.52,0.9666],[228.5,-0.62,-3.31,0.9952],[228.6,-0.27,-3.38,1.0352],[228.7,-0.5,-3.41,1.0467],[228.8,-0.47,-3.43,1.0467]]}</script>
+<script>
+(()=>{
+"use strict";
+const data=JSON.parse(document.getElementById("scene-data").textContent), scenes=data.scenes, duration=data.duration||232.1;
+const $=id=>document.getElementById(id), svg=$("stage").querySelector("svg");
+const scope=[svg.querySelector("#rotor, #corona"),$("gaze"),$("expr-aperture"),$("iris-light"),$("ambient"),$("expr-overlay"),$("expr-flare"),$("expr-text"),$("expr-breakup")];
+const [rotor,gaze,aperture,light,ambient,overlay,flare,label,breakup]=scope;
+const timing=matchMedia("(prefers-reduced-motion: reduce)");
+const ordinary=[0,240,240,240,780,0,0,1,1,1,0,0,1,0,0,0];
+const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
+const quant=x=>Math.round(x*1000)/1000;
+const ts=t=>{const c=Math.max(0,Math.round(t*100)), p=(n,w=2)=>String(n).padStart(w,"0");return p(Math.floor(c/6000))+":"+p(Math.floor(c/100)%60)+"."+p(c%100);};
+const state={scene:0,all:false,play:false,rate:1,time:0,last:0,clean:false};
+let activeRef=-2;
+const backdrop=data.track||[], events=data.events||[];
+function tracked(t){
+ if(!backdrop.length||t<backdrop[0][0]||t>backdrop.at(-1)[0])return null;
+ let lo=0,hi=backdrop.length-1;
+ while(hi-lo>1){const j=(lo+hi)>>1;if(backdrop[j][0]<=t)lo=j;else hi=j;}
+ const a=backdrop[lo],b=backdrop[hi],u=(t-a[0])/(b[0]-a[0]);
+ if(b[0]-a[0]>.22)return null;
+ return [a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u,a[3]+(b[3]-a[3])*u];
+}
+function shotOpacity(t){
+ let a=1;
+ for(const [start,fully,release,end,level] of (data.shades||[])){
+  if(t<start||t>end)continue;
+  a=Math.min(a,t<fully?1+(level-1)*(t-start)/(fully-start):t>release?level+(1-level)*(t-release)/(end-release):level);
+ }
+ return a;
+}
+const renderCache=new WeakMap();
+const buttons=scenes.map((s,i)=>({s,i})).filter(x=>Number.isInteger(x.s.card)).sort((a,b)=>a.s.card-b.s.card).map(({s,i})=>{
+ const b=document.createElement("button"); b.className="card"; b.type="button";
+ const n=document.createElement("span"); n.className="index"; n.textContent=String(s.card+1).padStart(2,"0"); b.append(n,document.createTextNode(s.title));
+ const small=document.createElement("small"); small.textContent=s.virtual?"09–27 / 58–68 / 100":ts(s.anchor??s.start)+(s.type==="signal"?" · 信号":" · 眼型"); b.append(small);
+ b.addEventListener("click",()=>choose(i)); $(s.type==="signal"?"signal-cards":"cards").append(b); return [i,b];
+});
+function ellipsePath(yL,yM,yR,yB){
+ // Left and right measurements are at 280 and 744. Extend without fitting a rigid mask edge to the iris.
+ const curl=(yL+yR)/2-yM, slope=(yR-yL)/2, wide=380/232;
+ const l=yM+curl*wide**2-slope*wide, r=yM+curl*wide**2+slope*wide, c=2*yM-(l+r)/2;
+ return ["M132",quant(l),"Q512",quant(c),"892",quant(r),"L892",quant(yB),"Q512",quant(yB),"132",quant(yB),"Z"].join(" ");
+}
+function lerpFrames(frames,t,step=false){
+ if (!frames||!frames.length) return ordinary.slice();
+ const a=frames[0], b=frames[frames.length-1];
+ if(t<=a[0])return ordinary.map((n,k)=>a[k]??n);
+ if(t>=b[0])return ordinary.map((n,k)=>b[k]??n);
+ let lo=0,hi=frames.length-1;
+ while(hi-lo>1){const j=(lo+hi)>>1;if(frames[j][0]<=t)lo=j;else hi=j;}
+ const p=frames[lo],q=frames[hi],f=step?0:(t-p[0])/(q[0]-p[0]);
+ return ordinary.map((n,k)=>(p[k]??n)+((q[k]??n)-(p[k]??n))*f);
+}
+function sceneAt(t){
+ let idx=-1;
+ // Some early signal sequences and two displayed poses may overlap; the more specific short item wins.
+ for(let i=0;i<scenes.length;i++){
+  const s=scenes[i];
+  if(!s.virtual&&t>=s.start&&t<=s.end&&(idx<0||s.end-s.start<scenes[idx].end-scenes[idx].start))idx=i;
+ }
+ return idx;
+}
+function visibleAt(t){
+ return (data.visible||[]).some(([a,b])=>t>=a&&t<b);
+}
+function derive(s,t,srcT,visible,applyShade=state.all,clean=false){
+ const v=lerpFrames(s?.frames,t+(s?.step?0.00045:0),s?.step), signal=s?.mode||"";
+ if(!s?.frames?.length&&visible&&srcT>62){
+   const track=tracked(srcT);
+   if(track){v[5]=track[0];v[6]=track[1];v[7]=track[2];}
+ }
+ if(applyShade)v[9]*=shotOpacity(srcT);
+
+ // Render timed intervention without broadcasting movement into frames marked out-of-shot.
+ let amount=clamp(v[10],0,1), jit=clamp(v[11],0,1);
+ let text="";
+ if(!s||s.type==="pose"){
+   for(const item of events){
+     const a=Array.isArray(item)?item[0]:item.t,kind=Array.isArray(item)?item[1]:item.mode,delta=srcT-a;
+     if(delta>=-.00001&&delta<.09999){
+       const w=kind==="scan"?[.98,.29,0]:[.54,.32,.15];
+       jit=Math.max(jit,w[clamp(Math.floor(delta*30+.0005),0,2)]);
+       break;
+     }
+   }
+ }
+ if(signal==="count"){
+  const seq=s.values||[];
+  text=String(seq.reduce((last,[a,val])=>t>=a?val:last,seq[0]?.[1]??""));
+  amount=1;
+ }else if(signal==="glitch") {
+  amount=Math.max(amount,.07); if(!s.frames?.length)jit=.72;else amount=clamp(v[10],0,1);
+ }else if(signal==="pulse"&&!s.frames?.length){
+  amount=Math.max(amount,.15+.12*Math.sin(t*16));
+ }
+ if(clean)jit=0;
+ const j=jit*(Math.sin(t*67)+.45*Math.sin(t*113)), k=jit*Math.sin(t*91);
+ const phase=Math.floor(srcT*30+.001);
+ const noisePhase=jit>.63||s?.mode==="scan";
+ const stripes=Array.from({length:88},(_,i)=>{
+   const row=i<7?i:i-7; if(row>=79)return 0;
+   if(i<7){
+    const shift=data.role==="Fairy"?[-35,25,-42,25,0,0,0]:[0,8,-44,66,-24,16,0];
+    return (jit>0&&!noisePhase?1:0)*shift[i]*jit;
+   }
+   const m=Math.sin(row*1.789+phase*12.7)*.31+Math.sin(row*.458+phase*22.796)*.42+Math.sin(row*11.827-phase*4.261)*.27;
+   return noisePhase?Math.round(m*jit*69-(data.role==="Fairy"?jit*32:0)):0;
+ });
+ const wobble=data.role==="Fairy"&&srcT>=62.3&&visible
+   ?quant(53.6*(.991+.041*Math.sin((srcT-(data.pulsePhase||62.57)+.10)*2*Math.PI/.85))/Math.sqrt(v[7]))
+   :53.6;
+ return {pupil:wobble,zoom:clamp(v[12],.22,4.25),px:v[14],py:v[15],invert:clamp(v[13],0,1),band:noisePhase?2:jit>0?1:0,stripes,
+  outer:visible&&(signal!=="off"||s?.frames?.length)?clamp(v[9],0,1):0,
+  rot: "rotate("+quant(((data.angle||0)+srcT*45)%360)+" 512 512)",
+  gaze:"translate("+quant(v[5]+j*20)+" "+quant(v[6]+k*6)+") translate(512 508) scale("+quant(clamp(v[7],.1,2.2))+") translate(-512 -508)",
+  lid:ellipsePath(v[1],v[2],v[3],v[4]),
+  eye:signal==="count"?0:clamp(v[8],0,1),
+  effect:amount, glitch:clamp(jit*(.68+.32*Math.sin(t*78)),0,1),
+  shift:"translate("+quant(j*19)+" "+quant(k*9)+")", text};
+}
+function apply(svgNode,p){
+ const find=id=>svgNode.querySelector("#"+id);
+ const r=svgNode.querySelector("#rotor, #corona");
+ r?.setAttribute("transform",p.rot); find("gaze").setAttribute("transform",p.gaze);
+ find("gaze").setAttribute("opacity",p.eye); find("expr-pupil")?.setAttribute("r",p.pupil); find("expr-aperture").setAttribute("d",p.lid);
+ svgNode.setAttribute("opacity",p.outer);
+ find("expr-zoom").setAttribute("transform","translate(512 512) scale("+quant(p.zoom)+") translate("+quant(p.px-512)+" "+quant(p.py-512)+")");
+ const cuts=find("expr-slices");cuts.setAttribute("display",p.band?"inline":"none");find("expr-main").setAttribute("opacity",p.band?0:1);
+ // The base layer remains underneath the displaced copies; dark fill and CRT glow close the strip seams.
+ const strips=cuts.querySelectorAll("use");
+ const prev=renderCache.get(svgNode)||0;
+ if(p.band||prev!==p.band)strips.forEach((e,i)=>{const active=p.band===(i<7?1:2);if(p.band!==prev)e.setAttribute("opacity",active?1:0);if(active)e.setAttribute("transform","translate("+p.stripes[i]+" 0)");});
+ renderCache.set(svgNode,p.band);
+ find("expr-zoom").style.filter=p.invert>0?"invert("+p.invert+")":"none";
+ const over=find("expr-overlay");over.setAttribute("display",p.effect>0||p.glitch>0||p.text?"inline":"none");
+ find("expr-flare").setAttribute("opacity",p.effect);
+ const br=find("expr-breakup"); br.setAttribute("opacity",p.glitch);br.setAttribute("transform",p.shift);
+ find("expr-text").textContent=p.text;
+}
+function desc(i,t){
+ const s=scenes[i];
+ if(i!==activeRef){
+   activeRef=i;
+   $("title").textContent=s?.title||(visibleAt(t)?"睁眼 · 镜头内":"无可辨认的角色眼型");
+   $("notes").textContent=s?((s.virtual?"原片三段合播，切段时跳过间隔。":"原片 "+ts(s.start)+" – "+ts(s.end)+"。")+(s.notes||"")):visibleAt(t)?"该镜头仅显示常态光瞳，不强加眨眼。":"镜头切开、角色不在画面内，或参考细节不可辨认；此处不补写表情。";
+   buttons.forEach(([j,b])=>b.setAttribute("aria-pressed",String(i===j||Boolean(s?.group&&s.group===scenes[j].group))));
+   $("anim").disabled=!s; 
+ }
+ if(!s&&state.all){$("title").textContent=visibleAt(t)?"睁眼 · 镜头内":"无可辨认的角色眼型";$("notes").textContent=visibleAt(t)?"该镜头仅显示常态光瞳，不强加眨眼。":"镜头切开、角色不在画面内，或参考细节不可辨认；此处不补写表情。";}
+}
+function mapped(s,t){
+ if(!s?.reel)return null;
+ const x=s.reel.reduce((p,r)=>t+.000001>=r.at?r:p,s.reel[0]);
+ return {id:x.id,time:clamp(x.src+t-x.at,x.src,x.end)};
+}
+function get(){
+ let i=state.scene,src,t;
+ if(state.all){src=state.time;i=sceneAt(src);t=i>=0?src-scenes[i].start:0;}
+ else{t=state.time;src=scenes[i].start+t;}
+ const s=scenes[i], clip=mapped(s,t);if(clip)src=clip.time;
+ const visible=!state.all||i>=0||visibleAt(src), original=derive(s,t,src,visible);
+ const p=state.clean ? derive(s,t,src,visible,state.all,true) : original;
+ return {i,s,p,original,src,t};
+}
+function render(){
+ const {i,s,p,original,src,t}=get();
+ apply(svg,p);
+ const reel=mapped(s,t);
+ $("flag").textContent=s?.mode==="count"?"屏幕计数"+(reel?" · "+reel.id+"/"+s.reel.length:""):p.outer<=.06?"未显示 / 无可辨参考":state.clean?"同帧对照 · 无扰动":p.band===1?"宽带错层 / 横向分段":p.band===2?"扫描撕裂 / 逐行抖动":s?.type==="signal"?"镜头或信号演出":s?.type==="pose"?s.title:"正视 · 开眼";
+ $("compare").disabled=!original.band&&!state.clean;
+ $("compare").setAttribute("aria-pressed",String(state.clean));
+ $("compare").textContent=state.clean?"恢复原片扰动":"对照：同帧无扰动";
+ $("anchor").disabled=!s;
+ $("clock").value=ts(src);
+ $("scrub").max=state.all?duration:Math.max(.001,scenes[state.scene].end-scenes[state.scene].start);
+ $("scrub").value=state.time;
+ $("scrub").setAttribute("aria-valuetext",ts(src));
+ $("play").textContent=state.play?"暂停":"播放";$("slow").setAttribute("aria-pressed",String(state.rate!==1));
+ $("timeline").setAttribute("aria-pressed",String(state.all));$("export").disabled=p.outer<=.06;
+ desc(i,src);
+}
+function choose(i,initial=false){
+ const s=scenes[i]; state.all=false;state.scene=i;state.last=0;state.clean=false;
+ const anchor=(s.anchor??s.start)-s.start;
+ state.play=(s.autoplay||s.virtual)&&!timing.matches;
+ state.time=clamp(anchor,0,s.end-s.start);
+ render();
+}
+function advance(ms){
+ if(state.play&&!document.hidden){
+  if(state.last)state.time+=Math.min(.12,(ms-state.last)/1000)*state.rate;
+  state.last=ms;
+  const end=state.all?duration:scenes[state.scene].end-scenes[state.scene].start;
+  if(state.time>end){if(state.all){state.time=end;state.play=false;}else state.time=0;}
+  render();
+ }else state.last=0;
+ requestAnimationFrame(advance);
+}
+function save(str,file){
+ const u=URL.createObjectURL(new Blob([str],{type:"image/svg+xml;charset=utf-8"}));
+ const a=document.createElement("a"); a.href=u;a.download=file;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+}
+function transparent(){
+ const clone=svg.cloneNode(true);clone.querySelector("#ambient")?.remove();return clone;
+}
+const slug=data.role.toLowerCase();
+function makeStill(){
+ const {p,src}=get(), clone=transparent();apply(clone,p);
+ return {name:slug+"_"+Math.round(src*1000)+".svg",contents:new XMLSerializer().serializeToString(clone)};
+}
+function makeMotion(){
+ const {s,i}=get(); if(!s)return null;
+ const clone=transparent(),len=Math.max(.1,s.end-s.start);
+ const moments=[0,...Array.from({length:Math.ceil(len*30)-1},(_,j)=>(j+1)/30).filter(t=>t<len),len];
+ const vals=moments.map(t=>derive(s,t,mapped(s,t)?.time??s.start+t,true,false));
+ apply(clone,vals[0]);
+ const at=target=>clone.querySelector(target);
+ const svgNS="http://www.w3.org/2000/svg";
+ function seq(el,name,f,discrete=false){
+  if(!el)return;
+  const z=moments.length>1?document.createElementNS(svgNS,"animate"):null;
+  z.setAttribute("attributeName",name);z.setAttribute("dur",len+"s");z.setAttribute("repeatCount","indefinite");
+  z.setAttribute("calcMode",discrete?"discrete":"linear");z.setAttribute("keyTimes",moments.map(t=>(t/len).toFixed(6)).join(";"));
+  z.setAttribute("values",vals.map(f).join(";"));el.append(z);
+ }
+ seq(clone,"opacity",v=>quant(v.outer));
+ const r=clone.querySelector("#rotor,#corona"), ar=document.createElementNS(svgNS,"animateTransform");
+ const start=(data.angle||0)+s.start*45;
+ ar.setAttribute("attributeName","transform");ar.setAttribute("type","rotate");ar.setAttribute("from",start+" 512 512");ar.setAttribute("to",(start+len*45)+" 512 512");ar.setAttribute("dur",len+"s");ar.setAttribute("repeatCount","indefinite");
+ r?.append(ar);
+ seq(at("#gaze"),"transform",v=>v.gaze,true);
+ seq(at("#gaze"),"opacity",v=>quant(v.eye)); seq(at("#expr-pupil"),"r",v=>quant(v.pupil));
+ seq(at("#expr-aperture"),"d",v=>v.lid,true);
+ at("#expr-overlay").setAttribute("display","inline");
+ seq(at("#expr-flare"),"opacity",v=>quant(v.effect));
+ seq(at("#expr-breakup"),"opacity",v=>quant(v.glitch));
+ seq(at("#expr-breakup"),"transform",v=>v.shift,true);
+ seq(at("#expr-zoom"),"transform",v=>"translate(512 512) scale("+quant(v.zoom)+") translate("+quant(v.px-512)+" "+quant(v.py-512)+")",true);
+ if(vals.some(v=>v.band)){
+   const cuts=at("#expr-slices");cuts.setAttribute("display","inline");seq(at("#expr-main"),"opacity",v=>Number(!v.band),true);
+   cuts.querySelectorAll("use").forEach((e,j)=>{
+     seq(e,"opacity",v=>Number(v.band===(j<7?1:2)),true);
+     seq(e,"transform",v=>"translate("+v.stripes[j]+" 0)",true);
+   });
+ }
+ const text=at("#expr-text");text.textContent="";
+ for(const word of new Set(vals.map(v=>v.text).filter(Boolean))){
+   const span=document.createElementNS(svgNS,"tspan");span.setAttribute("x","512");span.setAttribute("opacity","0");span.textContent=word; text.append(span);seq(span,"opacity",v=>v.text===word?1:0,true);
+ }
+ return {name:slug+"_cue-"+(i+1)+".svg",contents:new XMLSerializer().serializeToString(clone)};
+}
+$("timeline").onclick=()=>{const src=get().src;state.all=true;state.last=0;state.time=src;state.play=false;state.clean=false;render();};
+$("play").onclick=()=>{
+ if(!state.play&&(state.time>=Number($("scrub").max)-.001||(!state.all&&scenes[state.scene].card>0)))state.time=0;
+ state.clean=false;state.play=!state.play;state.last=0;render();
+};
+$("compare").onclick=()=>{state.clean=!state.clean;state.play=false;state.last=0;render();};
+$("anchor").onclick=()=>{const {s}=get();if(!s)return;state.time=state.all?(s.anchor??s.start):(s.anchor??s.start)-s.start;state.play=false;state.clean=false;state.last=0;render();};
+function frame(delta){
+ const end=Number($("scrub").max);
+ const origin=state.all?0:scenes[state.scene].start;
+ state.time=clamp((Math.round((state.time+origin)*30+1e-7)+delta)/30-origin,0,end);state.play=false;state.clean=false;state.last=0;render();
+}
+$("prev").onclick=()=>frame(-1);$("next").onclick=()=>frame(1);
+$("slow").onclick=()=>{state.rate=state.rate===1?.5:1;render();};
+$("scrub").oninput=e=>{state.play=false;state.last=0;state.time=+e.target.value;state.clean=false;render();};
+window.addEventListener("keydown",e=>{if(e.code==="Space"&&e.target===document.body&&!e.repeat){e.preventDefault();$("play").click();}});
+timing.addEventListener?.("change",e=>{if(e.matches){state.play=false;render();}});
+$("export").onclick=()=>{const f=makeStill();save(f.contents,f.name);};
+$("anim").onclick=()=>{const f=makeMotion();if(f)save(f.contents,f.name);};
+// Programmatic entry point for an offline host or integration tests; no external dependencies.
+window.ExpressionStudy=Object.freeze({
+ duration, presets:Object.freeze(scenes.flatMap((s,i)=>Number.isInteger(s.card)?[i]:[])), cues:scenes.map(({title,start,end,anchor,type})=>Object.freeze({title,start,end,anchor,type})),
+ seek(t){state.all=true;state.time=clamp(Number(t)||0,0,duration);state.play=false;state.clean=false;render();return get().i;},
+ cue(i){if(!scenes[i])return false;choose(i,true);return true;}, still:makeStill, motion:makeMotion,
+});
+choose(data.default||0,true);
+requestAnimationFrame(advance);
+})();
+
+
+</script></body></html>

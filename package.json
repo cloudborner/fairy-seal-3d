@@ -30,6 +30,7 @@
       "recognizer.js",
       "audio.js",
       "ai_eye.js",
+      "eye_tracks.mjs",
       "phase2_cutscene.js",
       "tutorial.js",
       "prologue.js",

@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1600" viewBox="0 0 2048 1600">
+  <defs>
+    <linearGradient id="fa-night" x2="0" y2="1">
+      <stop stop-color="#11274c" />
+      <stop offset=".30" stop-color="#091d49" />
+      <stop offset=".56" stop-color="#06205c" />
+      <stop offset=".81" stop-color="#0d1e4b" />
+      <stop offset="1" stop-color="#142148" />
+    </linearGradient>
+    <radialGradient id="fa-diffusion">
+      <stop offset="0" stop-color="#416cff" />
+      <stop offset=".55" stop-color="#4266fd" />
+      <stop offset=".622" stop-color="#799ffc" />
+      <stop offset=".646" stop-color="#5e89f4" />
+      <stop offset=".675" stop-color="#4c81f6" />
+      <stop offset=".746" stop-color="#305ec2" />
+      <stop offset=".813" stop-color="#204d9f" stop-opacity=".97" />
+      <stop offset=".885" stop-color="#164388" stop-opacity=".89" />
+      <stop offset="1" stop-color="#0b3678" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="fa-tube">
+      <stop stop-color="#398aff" stop-opacity=".64" />
+      <stop offset=".38" stop-color="#237cfb" stop-opacity=".48" />
+      <stop offset=".69" stop-color="#1575fa" stop-opacity=".2" />
+      <stop offset="1" stop-color="#1060be" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="fa-streak">
+      <stop stop-color="#309bff" stop-opacity=".8" />
+      <stop offset=".44" stop-color="#1184ff" stop-opacity=".46" />
+      <stop offset="1" stop-color="#006bdb" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="fa-bandmask">
+      <stop offset=".53" stop-color="#fff" stop-opacity="0" />
+      <stop offset=".68" stop-color="#fff" />
+      <stop offset=".795" stop-color="#fff" stop-opacity=".77" />
+      <stop offset=".935" stop-color="#fff" stop-opacity=".08" />
+      <stop offset="1" stop-color="#fff" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="fa-phosphor" width="4" height="5.1" patternUnits="userSpaceOnUse">
+      <path fill="#07173e" fill-opacity=".21" d="M0 0H4V1.9H0Z" />
+      <path fill="#d4f8ff" fill-opacity=".14" d="M0 2.7H4V4H0Z" />
+    </pattern>
+    <mask id="fa-band" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <circle cx="512" cy="512" r="454" fill="url(#fa-bandmask)" />
+    </mask>
+    <linearGradient id="fa-cobalt" x1=".45" y1="0" x2=".53" y2="1">
+      <stop stop-color="#2e49fb" />
+      <stop offset=".32" stop-color="#2848ef" />
+      <stop offset=".59" stop-color="#2c49ed" />
+      <stop offset=".81" stop-color="#2a49d3" />
+      <stop offset="1" stop-color="#2849b6" />
+    </linearGradient>
+    <radialGradient id="fa-rimhalo">
+      <stop offset=".851" stop-color="#749fff" stop-opacity="0" />
+      <stop offset=".882" stop-color="#8d8fff" stop-opacity=".07" />
+      <stop offset=".897" stop-color="#8a94ff" stop-opacity=".35" />
+      <stop offset=".908" stop-color="#b4caff" stop-opacity=".66" />
+      <stop offset=".92" stop-color="#9fd0ff" stop-opacity=".36" />
+      <stop offset=".944" stop-color="#799cff" stop-opacity=".11" />
+      <stop offset="1" stop-color="#5981f6" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="fa-edge" x1=".47" y1="0" x2=".52" y2="1">
+      <stop stop-color="#d6f7ff" />
+      <stop offset=".35" stop-color="#e1f8ff" />
+      <stop offset=".62" stop-color="#d7ecff" />
+      <stop offset=".94" stop-color="#a1c7ff" />
+      <stop offset="1" stop-color="#97bbff" />
+    </linearGradient>
+    <radialGradient id="fa-ink" gradientUnits="userSpaceOnUse" cx="512" cy="512" r="286">
+      <stop offset=".44" stop-color="#242d88" />
+      <stop offset=".70" stop-color="#293488" />
+      <stop offset=".836" stop-color="#1e2d87" />
+      <stop offset=".93" stop-color="#172582" />
+      <stop offset="1" stop-color="#1d328a" />
+    </radialGradient>
+    <radialGradient id="fa-afterlight">
+      <stop offset=".52" stop-color="#dadaff" stop-opacity=".17" />
+      <stop offset=".728" stop-color="#cccfff" stop-opacity=".36" />
+      <stop offset=".77" stop-color="#cbcaff" stop-opacity=".24" />
+      <stop offset=".808" stop-color="#aaaaff" stop-opacity=".115" />
+      <stop offset=".88" stop-color="#8487ef" stop-opacity=".045" />
+      <stop offset="1" stop-color="#8092ef" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="fa-bone" x1=".43" y1="0" x2=".54" y2="1">
+      <stop stop-color="#dbd5dc" />
+      <stop offset=".48" stop-color="#d3cfdb" />
+      <stop offset=".78" stop-color="#d0cede" />
+      <stop offset="1" stop-color="#cdcad4" />
+    </linearGradient>
+    <radialGradient id="fa-edgebleed">
+      <stop offset=".87" stop-color="#e2daff" stop-opacity="0" />
+      <stop offset=".94" stop-color="#d2d1ff" stop-opacity=".06" />
+      <stop offset=".979" stop-color="#c0caff" stop-opacity=".28" />
+      <stop offset=".991" stop-color="#c9c8fd" stop-opacity=".17" />
+      <stop offset="1" stop-color="#bfbfff" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="fa-periwinkle">
+      <stop offset=".37" stop-color="#738ccc" />
+      <stop offset=".67" stop-color="#7c93d7" />
+      <stop offset=".86" stop-color="#848ec7" />
+      <stop offset=".97" stop-color="#8a90c5" />
+      <stop offset="1" stop-color="#afaed8" />
+    </radialGradient>
+    <radialGradient id="fa-blue">
+      <stop offset=".25" stop-color="#253c94" />
+      <stop offset=".54" stop-color="#304eae" />
+      <stop offset=".7" stop-color="#3164c5" />
+      <stop offset=".87" stop-color="#2e63c6" />
+      <stop offset=".97" stop-color="#3967c0" />
+      <stop offset="1" stop-color="#537bc6" />
+    </radialGradient>
+    <linearGradient id="fa-glint" x1=".18" y1=".1" x2=".9" y2="1">
+      <stop stop-color="#c2dfff" stop-opacity=".88" />
+      <stop offset=".49" stop-color="#bedaff" stop-opacity=".16" />
+      <stop offset=".89" stop-color="#c1ddff" stop-opacity=".72" />
+    </linearGradient>
+    <radialGradient id="fa-navy" cx="46%" cy="45%" r="58%">
+      <stop stop-color="#27378d" />
+      <stop offset=".72" stop-color="#233888" />
+      <stop offset=".89" stop-color="#233d93" />
+      <stop offset="1" stop-color="#2a4fa6" />
+    </radialGradient>
+    <radialGradient id="fa-haze">
+      <stop stop-color="#f0f3ff" stop-opacity=".74" />
+      <stop offset=".44" stop-color="#e1eaff" stop-opacity=".51" />
+      <stop offset=".60" stop-color="#dce8ff" stop-opacity=".34" />
+      <stop offset=".78" stop-color="#b4d4ff" stop-opacity=".12" />
+      <stop offset="1" stop-color="#a4cbff" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="fa-reflex" x1=".2" y1=".1" x2=".8" y2=".9">
+      <stop stop-color="#d4d9ee" />
+      <stop offset=".36" stop-color="#d6d8e8" />
+      <stop offset=".78" stop-color="#d3d1df" />
+      <stop offset=".848" stop-color="#d1cede" stop-opacity=".88" />
+      <stop offset="1" stop-color="#d1cddd" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 0)">
+    <g id="ambient">
+      <path d="M0 0H1024V1024H0Z" fill="url(#fa-night)" />
+      <circle cx="512" cy="512" r="511" fill="url(#fa-diffusion)" />
+      <ellipse cx="465" cy="157" rx="129" ry="181" fill="url(#fa-tube)" />
+      <ellipse cx="575" cy="144" rx="105" ry="167" fill="url(#fa-tube)" opacity=".86" />
+      <ellipse cx="184" cy="160" rx="112" ry="190" fill="url(#fa-tube)" opacity=".35" />
+      <ellipse cx="860" cy="172" rx="96" ry="196" fill="url(#fa-tube)" opacity=".29" />
+      <ellipse cx="153" cy="682" rx="294" ry="70" fill="url(#fa-streak)" opacity=".8" />
+      <ellipse cx="814" cy="683" rx="282" ry="83" fill="url(#fa-streak)" opacity=".49" />
+      <ellipse cx="491" cy="912" rx="404" ry="91" fill="url(#fa-tube)" opacity=".48" />
+      <ellipse cx="489" cy="976" rx="279" ry="70" fill="url(#fa-tube)" opacity=".28" />
+      <path fill="url(#fa-phosphor)" mask="url(#fa-band)" d="M0 0H1024V1024H0Z" />
+    </g>
+    <g id="disk">
+      <circle cx="512" cy="512" r="319.6" fill="url(#fa-cobalt)" />
+      <circle cx="512" cy="512" r="351" fill="url(#fa-rimhalo)" />
+      <circle cx="512" cy="512" r="319.4" stroke="url(#fa-edge)" stroke-width="4.2" fill="none" />
+    </g>
+  </g>
+  <g transform="translate(1024 0)">
+    <g id="rotor">
+      <g transform="rotate(-8 512 512)">
+        <path fill="url(#fa-ink)" d="M512 227         Q524 237 535 255 L548 269         C597 276 642 299 678 332 C719 371 745 421 755 474         Q765 484 779 492 L797 512 Q780 530 755 550         C746 607 718 655 680 691 C643 727 599 747 550 755         Q534 779 512 797 L492 780 473 755         C422 747 372 719 336 683 C300 647 277 597 269 550         Q242 530 227 512 Q244 494 269 474         C278 422 304 374 338 339 C374 303 424 277 474 269         Q493 243 512 227Z" />
+        <path fill="#3444a0" opacity=".19" d="M512 227L524 241 548 269Q524 265 498 266Z         M797 512L779 492 755 474 757 507Z         M512 797L492 780 473 755 516 757Z         M227 512L253 536 269 550 267 510Z" />
+        <path fill="#111c75" opacity=".19" d="M512 227L474 269 486 270 507 253Z         M797 512L755 550 753 538 776 515Z         M512 797L550 755 534 756 517 774Z         M227 512L269 474 268 492 242 509Z" />
+      </g>
+    </g>
+  </g>
+  <g transform="translate(160 608)">
+    <circle id="expr-pupil" cx="512" cy="512" r="53.6" fill="url(#fa-navy)" />
+  </g>
+  <g transform="translate(352 704)">
+    <g id="reflex">
+      <circle cx="572" cy="594" r="78" fill="url(#fa-haze)" />
+      <circle cx="572" cy="594" r="43" fill="url(#fa-reflex)" />
+    </g>
+  </g>
+  <g transform="translate(-224 800)">
+    <g id="gaze">
+      <g id="iris-light">
+        <circle cx="512" cy="512" r="261" fill="url(#fa-afterlight)" />
+        <circle cx="512" cy="512" r="195.8" fill="url(#fa-bone)" />
+        <circle cx="512" cy="512" r="199" fill="url(#fa-edgebleed)" />
+      </g>
+      <g id="core">
+        <circle cx="512" cy="512" r="129.4" fill="url(#fa-periwinkle)" />
+        <path fill="#bfc6ed" opacity=".10" d="M391 468A129 129 0 0 1 535 385L527 425 436 473Z" />
+        <circle cx="512" cy="512" r="89.1" fill="url(#fa-blue)" stroke="url(#fa-glint)" stroke-width="2.05" />
+        <path fill="#1764c3" opacity=".26" d="M432 478A86.8 86.8 0 0 1 566 444L533 468 480 479 458 518Z" />
+        <path fill="#5893da" opacity=".13" d="M474 591A88 88 0 0 1 426 522L461 518 482 555 517 566Z" />
+      </g>
+    </g>
+  </g>
+  <g transform="translate(1024 800)">
+    <g id="expr-breakup" fill="#a9bcff">
+      <path d="M194 357h591v9H194zM229 458h561v10H229zM211 612h511v5H211zM252 664h581v8H252z" opacity=".45" />
+      <path d="M205 471h406v6H205zM361 479h432v4H361zM205 481h261v5H205zM214 685h518v3H214z" fill="#f8edff" opacity=".57" />
+    </g>
+  </g>
+</svg>

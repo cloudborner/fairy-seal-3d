@@ -62,16 +62,30 @@ function checkCutscenes(hz, skip, longVoice = false) {
   const basePosition = new T.Vector3(0, 6.7, 17.8);
   const core = new T.Vector3(0, 0.95, 7.6);
   let eco = hz <= 60;
+  let warmed = 0;
+  const composer = {
+    addPass(p) { pass = p; }, readBuffer: { height: 720 }, renderToScreen: true,
+    render(dt) {
+      assert.equal(dt, 0);
+      assert.equal(this.renderToScreen, false);
+      assert(pass.enabled && scene.getObjectByName("ultBeamGroup").visible);
+      warmed++;
+    },
+  };
   const clip = createPhase2Cutscene({
     isEco: () => eco,
-    scene, camera, composer: { addPass(p) { pass = p; }, readBuffer: { height: 720 } },
+    scene, camera, composer,
     bloomPass: bloom, coreLight: new T.PointLight(), horizonLight: new T.PointLight(),
     rimLight: new T.DirectionalLight(), pylonStripMat: new T.MeshBasicMaterial(),
     BASE_CAM_POS: basePosition, BASE_CAM_LOOK: new T.Vector3(0, 1.35, -7.2), CORE_POS: core,
     game, youkaiBossEye: eye, youkaiBossTex: tex, combatTex, audio: callbacks, bgm: callbacks,
     fx: callbacks, hooks: callbacks,
   });
+  clip.warmup({ compile: noop });
+  assert.equal(warmed, 1);
+  assert(composer.renderToScreen && !pass.enabled);
   const beam = scene.getObjectByName('ultBeamGroup');
+  assert(!beam.visible && !clip.isActive());
   const particles = scene.children.find(o => o.isPoints);
   const axis = new T.Vector3().subVectors(core, new T.Vector3(0, 5.2, -16.5)).normalize();
   const beamQ = beam.quaternion.clone();
@@ -241,3 +255,50 @@ look.reset();
 assert.equal(look.update(fight, 2, 0.05, arch, halo), false);
 assert.equal(look.deck.uniforms.uCast.value, 0);
 console.log("PASS: deck response, shield ripple and restart cleanup");
+
+
+// Reference sheets are data only. The running game loads two shared atlases.
+const eyeSheets = [];
+globalThis.Image = class {
+  async decode() {
+    const svg = readFileSync(fileURLToPath(this.src), "utf8");
+    assert(svg.includes('viewBox="0 0 2048 1600"'));
+    assert(!/<script|<foreignObject|<text|onload=/i.test(svg));
+    eyeSheets.push(this.src);
+  }
+};
+function eyeCanvas() {
+  const canvas = {width: 512, height: 512, draws: 0};
+  const ctx = new Proxy({canvas, drawImage() { canvas.draws++; }}, {
+    get: (target, k) => target[k] ?? noop,
+  });
+  canvas.getContext = () => ctx;
+  return canvas;
+}
+document.createElement = eyeCanvas;
+const { DynamicAiEye } = await import(source("ai_eye.js"));
+const tracks = await import(source("eye_tracks.mjs"));
+for (const role of ["fairy", "youkai"]) {
+  const html = readFileSync(fileURLToPath(source("tools/expressions/" +
+    (role === "fairy" ? "Fairy" : "YouKai") + "-Expressions-Dedup.html")), "utf8");
+  const data = JSON.parse(html.match(/<script id="scene-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const clips = data.scenes.filter(c => Number.isInteger(c.card) && c.frames?.length).sort((a,b) => a.card-b.card);
+  assert.deepEqual(tracks[role], clips.map(c => ({step: !!c.step, frames: c.frames})));
+  const canvas = eyeCanvas(), eye = new DynamicAiEye(canvas, role);
+  eye.render(1, 0.016);
+  const initial = canvas.draws;
+  eye.render(1.01, 0.01);
+  assert(initial > 0 && canvas.draws === initial);
+  eye.render(1.02, 0.01, true);
+  assert.equal(canvas.draws, initial*2, "already scheduled texture draws must not be throttled again");
+  let now = 2;
+  for (const mood of ["smirk", "shaken", "dying", "intrigued", "furious"]) {
+    eye.setState({ mood, speaking: true });
+    for (let i=0; i<90; i++) {
+      eye.render(now += 1/30, 1/30);
+      assert(eye.frame.every(Number.isFinite));
+    }
+  }
+}
+assert.equal(eyeSheets.length, 2);
+console.log("PASS: supplied eye keyframes, shared SVG layers, expression playback and offscreen warmup");

@@ -163,6 +163,7 @@ function checkPackagingAndSecrets() {
     ok("C4 Electron Glob", `${buildFiles.length} clean build.files entries`);
   }
 
+  if (!buildFiles.includes("eye_tracks.mjs")) fail("C4 Eye Tracks", "Missing eye_tracks.mjs in package");
   if (!buildFiles.includes("battle_look.js")) fail("C4 Battle Look", "Missing battle_look.js in package");
   if (!buildFiles.includes("render_quality.mjs")) fail("C4 Render Quality", "Missing render_quality.mjs in package");
   if (!buildFiles.includes("battle_runtime.js")) fail("C4 Runtime Module", "Missing battle_runtime.js in build.files");
@@ -180,7 +181,7 @@ function checkPackagingAndSecrets() {
       ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 100 MB pure-game bound)`);
     }
     const freshnessFiles = ["index.html", "style.css", "game3d.js", "battle_look.js", "render_quality.mjs", "battle_runtime.js", "recognizer.js",
-      "audio.js", "ai_eye.js", "prologue.js", "tutorial.js", "stage_art.js", "phase2_cutscene.js",
+      "audio.js", "ai_eye.js", "eye_tracks.mjs", "assets/svg/fairy_eye.svg", "assets/svg/youkai_eye.svg", "prologue.js", "tutorial.js", "stage_art.js", "phase2_cutscene.js",
       "perf_probe.js", "electron/main.js", "electron/local_server.js", "debate_config.json", "package.json"];
     const latestSourceMtime = Math.max(...freshnessFiles.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs));
     const asarMtime = fs.statSync(asarPath).mtimeMs;
@@ -719,6 +720,7 @@ function checkSyntaxAndInvariants() {
     "recognizer.js",
     "audio.js",
     "ai_eye.js",
+    "eye_tracks.mjs",
     "phase2_cutscene.js",
     "tutorial.js",
     "prologue.js",

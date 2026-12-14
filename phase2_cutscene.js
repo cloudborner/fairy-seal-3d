@@ -1176,6 +1176,7 @@ export function createPhase2Cutscene(ctx) {
     }
     // 输入与 2D 残留
     g.drawStroke = [];
+    g.trail = [];
     g.isDrawing = false;
     g.liveGlyph = null;
     g.pinchActive = false;
@@ -1277,7 +1278,7 @@ export function createPhase2Cutscene(ctx) {
     if (!changed && eyePhase + 1e-6 < EYE_INTERVAL) return;
 
     youkaiBossEye.setState({ speaking, mood, hitFlash: 0, frozen: false });
-    youkaiBossEye.render(now, eyeElapsed);
+    youkaiBossEye.render(now, eyeElapsed, true);
     youkaiBossTex.needsUpdate = true;
     lastEyeMood = mood;
     lastEyeSpeaking = speaking;
@@ -1786,17 +1787,29 @@ export function createPhase2Cutscene(ctx) {
   function warmup(renderer) {
     if (!renderer || typeof renderer.compile !== "function") return;
     const prevParent = rig.parent;
+    const toScreen = composer.renderToScreen;
+    const beamVisible = ultBeamGroup.visible;
+    const gradeEnabled = gradePass.enabled;
     try {
       scene.add(rig);
       rig.visible = true;
       dome.visible = true;
       points.visible = true;
-      rig.position.set(0, -50, -60);
+      // compile() alone leaves texture upload, framebuffer allocation and the
+      // first bloom / grade draws on the first impact. Prime them behind the title.
+      rig.position.copy(ULT_BOSS_POS);
+      ultBeamGroup.visible = true;
       renderer.compile(scene, camera);
-      if (gradePass.fsQuad && gradePass.fsQuad._mesh) renderer.compile(gradePass.fsQuad._mesh, camera);
+      composer.renderToScreen = false;
+      gradePass.enabled = true;
+      gU.uEco.value = isEco() ? 1 : 0;
+      composer.render(0);
     } catch (err) {
       console.warn("[p2 cutscene warmup]", err);
     } finally {
+      composer.renderToScreen = toScreen;
+      gradePass.enabled = gradeEnabled;
+      ultBeamGroup.visible = beamVisible;
       rig.position.set(0, 0, 0);
       rig.visible = false;
       dome.visible = false;

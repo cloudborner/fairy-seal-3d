@@ -40,6 +40,7 @@ function stream() {
 const game = { state: "playing", controlMode: "mouse", mouseLeftDown: false, mouseRightDown: false, camActive: false, cursor: { x: 0, y: 0 }, sp: 0, maxSp: 100 };
 const context = {
   game,
+  quality: { eco: true },
   ui: { webcam, handCanvas: { getContext: () => ({}) }, btnMode: stubElement(), camLabel: stubElement(), settingsScreen: stubElement() },
   window: {
     addEventListener: (key, fn) => listeners.set(key, fn), innerWidth: 1000, innerHeight: 600,
@@ -112,9 +113,9 @@ await settle();
 assert.equal(game.controlMode, "mouse");
 assert.equal(labels.length, 1);
 
-let onResults;
+let onResults, options;
 handFactory = () => ({
-  setOptions: noOp,
+  setOptions(value) { options = value; },
   onResults(fn) { onResults = fn; },
   send() { const next = deferred(); inferences.push(next); return next.promise; },
   close() { closeCount++; },
@@ -125,6 +126,7 @@ pendingPermission.resolve(sending);
 await settle();
 assert.equal(game.camActive, true);
 assert.equal(inferences.length, 1);
+assert.equal(options.modelComplexity, 1);
 setMode("mouse");
 assert.equal(sending.track.ended, true);
 assert.equal(webcam.srcObject, null);
@@ -136,12 +138,42 @@ assert.equal(closeCount, 1);
 assert.equal(calls.length, 3);
 assert.equal(webcamFrame, undefined);
 
+game.liteHands = true;
 setMode("gesture");
 pendingPermission.resolve(stream());
 await settle();
+assert.equal(options.modelComplexity, 0);
+assert.equal(options.minDetectionConfidence, 0.65);
+assert.equal(options.minTrackingConfidence, 0.55);
 inferences[1].resolve();
 await settle();
 assert.equal(typeof webcamFrame, "function");
+// A 30 Hz stream drops to alternate frames only while no hand is present.
+webcamFrame(1000, {mediaTime: 1});
+assert.equal(inferences.length, 3);
+onResults({});
+inferences[2].resolve();
+await settle();
+context.performance.now = () => 2200;
+webcamFrame(2200, {mediaTime: 1 + 1/30});
+assert.equal(inferences.length, 3);
+webcamFrame(2233, {mediaTime: 1 + 2/30});
+assert.equal(inferences.length, 4);
+const hand = {multiHandLandmarks: [Array.from({length:21}, () => ({x:0.5,y:0.5}))]};
+onResults(hand);
+inferences[3].resolve();
+await settle();
+webcamFrame(2266, {mediaTime: 1 + 3/30});
+assert.equal(inferences.length, 5, "first valid hand restores full-rate inference");
+const accepted = calls.length;
+game.state = "paused";
+onResults(hand);
+assert.equal(calls.length, accepted, "ignore in-flight results after pause");
+inferences[4].resolve();
+await settle();
+webcamFrame(2300, {mediaTime: 1 + 4/30});
+assert.equal(inferences.length, 5);
+game.state = "playing";
 setMode("mouse");
 await settle();
 assert.equal(cancelCount, 1);

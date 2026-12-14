@@ -7,8 +7,8 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { HAND_STATE, classifyHand21, isValidHand21, recognizeGlyph } from "./recognizer.js?v=20261214_full1";
 import { ArcaneAudio } from "./audio.js?v=20261209_v11";
-import { DynamicAiEye } from "./ai_eye.js?v=20261214_c1";
-import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_c1";
+import { DynamicAiEye } from "./ai_eye.js?v=20261214_eye1";
+import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_eye1";
 import { createTutorial } from "./tutorial.js?v=20261214_full1";
 import { createPrologue } from "./prologue.js?v=20261214_full1";
 import { createStageArtRenderer } from "./stage_art.js?v=20261214_auto2";
@@ -389,6 +389,7 @@ const ui = {
   chkSetFullscreenDraw: $("chk-set-fullscreen-draw"),
   chkSetLeftHand: $("chk-set-left-hand"),
   chkSetCamFeed: $("chk-set-cam-feed"),
+  chkLiteHands: $("chk-set-lite-hands"),
   chkSetVoice: $("chk-set-voice"),
   cinematicFade: $("cinematic-fade"),
   cinematicCaption: $("cinematic-caption"),
@@ -613,6 +614,8 @@ const youkaiBossEye = new DynamicAiEye(youkaiBossCanvas, "youkai");
 youkaiBossEye.render(0, 0.016);
 const youkaiBossTex = new THREE.CanvasTexture(youkaiBossCanvas);
 youkaiBossTex.colorSpace = THREE.SRGBColorSpace;
+youkaiBossTex.generateMipmaps = false;
+youkaiBossTex.minFilter = THREE.LinearFilter;
 const BOSS_EYE_INTERVAL = 1 / 30;
 let bossEyeLastAt = 0;
 // 镜头特写默认使用 1024 光瞳，性能模式只减少过场纹理上传量。
@@ -623,6 +626,8 @@ const youkaiBossEyeHi = new DynamicAiEye(youkaiBossCanvasHi, "youkai");
 youkaiBossEyeHi.render(0, 0.016);
 const youkaiBossTexHi = new THREE.CanvasTexture(youkaiBossCanvasHi);
 youkaiBossTexHi.colorSpace = THREE.SRGBColorSpace;
+youkaiBossTexHi.generateMipmaps = false;
+youkaiBossTexHi.minFilter = THREE.LinearFilter;
 
 // 1. 精致 3D 全息纵深战线地面（暗黑黑曜石底板 + 赛博底纹 + 青金透视光轨 + 滚动脉冲横线 + 两侧光柱阵 + 远端地平线裂口穹门）
 const arenaDeckGroup = new THREE.Group();
@@ -1097,6 +1102,7 @@ const game = {
   mouseRightDown: false,
   camActive: false,
   handState: HAND_STATE.NONE,
+  liteHands: localStorage.getItem("fairy3d_lite_hands") === "1",
   leftHandMode: localStorage.getItem("fairy3d_left_hand") === "1",
   fullscreenDraw: true,  // 默认开启全屏画符叠加（可随时切换回仅右上 AIR CANVAS 模式）
   showCamFeed: false,    // 默认关闭实拍摄像头底图，仅显示 21 点赛博手骨
@@ -3473,11 +3479,11 @@ async function startWebcamHands() {
     return;
   }
   const session = { stream: null, hands: null, cancelFrame: null, sending: false, lastVideoTime: -1,
-    markAt: 0, frames: 0, totalMs: 0, maxMs: 0 };
+    markAt: 0, frames: 0, totalMs: 0, maxMs: 0, idleSince: null };
   perfMark("camera_session", { state: "request" });
   webcamSession = session;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, facingMode: "user" }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, frameRate: { ideal: 30 }, facingMode: "user" }, audio: false });
     if (webcamSession !== session) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -3493,15 +3499,17 @@ async function startWebcamHands() {
     session.hands = hands;
     hands.setOptions({
       maxNumHands: 1,
-      modelComplexity: 1,
+      modelComplexity: game.liteHands ? 0 : 1,
       minDetectionConfidence: 0.65,
       minTrackingConfidence: 0.55,
     });
     hands.onResults((results) => {
-      if (webcamSession !== session || document.hidden) return;
+      if (webcamSession !== session || document.hidden || game.state !== "playing") return;
       const detected = results?.multiHandLandmarks?.[0];
       const lms = isValidHand21(detected) ? detected : null;
       game.lastHandLms = lms;
+      // A valid hand immediately restores full-rate tracking. Keep it through brief dropouts.
+      session.idleSince = lms ? null : session.idleSince ?? performance.now();
       if (!lms) {
         setText(ui.camLabel, "等待手势");
         handleGestureUpdate(HAND_STATE.NONE, game.cursor.x, game.cursor.y, performance.now() * 0.001);
@@ -3585,9 +3593,9 @@ function setControlMode(mode, notify = true) {
 
 function scheduleWebcamFrame(session) {
   if (webcamSession !== session) return;
-  const next = () => {
+  const next = (_, metadata) => {
     session.cancelFrame = null;
-    void pumpWebcam(session);
+    void pumpWebcam(session, metadata?.mediaTime);
   };
   if (typeof ui.webcam.requestVideoFrameCallback === "function") {
     const id = ui.webcam.requestVideoFrameCallback(next);
@@ -3598,13 +3606,17 @@ function scheduleWebcamFrame(session) {
   }
 }
 
-async function pumpWebcam(session) {
+async function pumpWebcam(session, mediaTime) {
   if (webcamSession !== session || !session.hands) return;
   // 摄像头结果串行处理；切换模式后旧会话不能重启循环或回写输入。
-  const usesVideoFrames = typeof ui.webcam.requestVideoFrameCallback === "function";
-  const videoTime = ui.webcam.currentTime;
+  const videoTime = mediaTime ?? ui.webcam.currentTime;
+  const dt = videoTime - session.lastVideoTime;
+  // Use the media clock rather than callback jitter. Skip alternate 30 Hz frames
+  // only after a second without a hand, never during a stroke or pinch.
+  const idle = session.idleSince != null && performance.now() - session.idleSince >= 1000 &&
+    quality.eco && !game.isDrawing && !game.pinchActive;
   if (!document.hidden && game.state === "playing" && ui.webcam.readyState >= 2 &&
-      (usesVideoFrames || videoTime !== session.lastVideoTime)) {
+      dt !== 0 && (!idle || dt < 0 || dt >= 0.055)) {
     session.lastVideoTime = videoTime;
     session.sending = true;
     const t0 = performance.now();
@@ -4282,6 +4294,7 @@ function syncAudioAndSettingsUI() {
     ui.btnFullscreenDraw.classList.toggle("active", game.fullscreenDraw);
   }
   if (ui.airModeHint) ui.airModeHint.textContent = game.fullscreenDraw ? "全屏画符" : "区画模式";
+  ui.chkLiteHands.checked = game.liteHands;
   if (ui.chkSetLeftHand) ui.chkSetLeftHand.checked = game.leftHandMode;
   if (ui.btnLeftHand) {
     ui.btnLeftHand.textContent = game.leftHandMode ? "左手:开" : "左手:关";
@@ -4487,6 +4500,11 @@ if (ui.rngBgmVol) {
     syncAudioAndSettingsUI();
   });
 }
+ui.chkLiteHands.addEventListener("change", () => {
+  // A model change must not interrupt an in-flight stroke or restart the camera.
+  game.liteHands = ui.chkLiteHands.checked;
+  try { localStorage.setItem("fairy3d_lite_hands", game.liteHands ? "1" : "0"); } catch (_) {}
+});
 if (ui.chkSetSfx) ui.chkSetSfx.addEventListener("change", () => setSfxEnabled(ui.chkSetSfx.checked));
 if (ui.chkSetFullscreenDraw) ui.chkSetFullscreenDraw.addEventListener("change", () => setFullscreenDraw(ui.chkSetFullscreenDraw.checked, true));
 if (ui.chkSetLeftHand) ui.chkSetLeftHand.addEventListener("change", () => setLeftHandMode(ui.chkSetLeftHand.checked, true));
@@ -5522,14 +5540,14 @@ function setZzzVisuals(role, mood = "smug", syncPhase = false) {
     ui.colYoukai.classList.add("dimmed");
   }
 
-  // 驱动 60FPS 同源动态双瞳状态（完全动态，告别静态眯眼图！）
+  // 双瞳共享参考图层，表情按各自的关键帧播放
   youkaiDlgEye.setState({
     speaking: role === "youkai" || role === "both",
     mood: mood || "smug",
   });
   fairyDlgEye.setState({
     speaking: role === "fairy" || role === "both",
-    mood: mood === "shaken" ? "intrigued" : "smug",
+    mood: mood === "shaken" ? "shaken" : "smug",
     syncPhase,
   });
   youkaiDlgEye.setState({ syncPhase });
@@ -6554,6 +6572,7 @@ const menuClock = createFrameClock();
 let lastTs = performance.now();
 let lastRenderedW = 0;
 let lastRenderedH = 0;
+let overlayClearedForShot = false;
 function animate(ts) {
   requestAnimationFrame(animate);
   const frameDt = Math.max(0.001, (ts - lastTs) / 1000); // 真实帧间隔（性能监测用，不截断）
@@ -6817,7 +6836,7 @@ function animate(ts) {
     phase2Cutscene.onBossDying(boss, dimProg, now, rawDt);
     youkaiBossEye.setState({ speaking: false, mood: "dying", hitFlash: 0, frozen: false });
     if (now - bossEyeLastAt >= BOSS_EYE_INTERVAL) {
-      youkaiBossEye.render(now, Math.min(0.1, now - bossEyeLastAt));
+      youkaiBossEye.render(now, Math.min(0.1, now - bossEyeLastAt), true);
       youkaiBossTex.needsUpdate = true;
       bossEyeLastAt = now;
     }
@@ -7210,7 +7229,7 @@ function animate(ts) {
             frozen: isFrozen,
           });
           if (now - bossEyeLastAt >= BOSS_EYE_INTERVAL) {
-            youkaiBossEye.render(now, Math.min(0.1, now - bossEyeLastAt));
+            youkaiBossEye.render(now, Math.min(0.1, now - bossEyeLastAt), true);
             youkaiBossTex.needsUpdate = true;
             bossEyeLastAt = now;
           }
@@ -7414,9 +7433,17 @@ function animate(ts) {
   lastRenderedW = renderer.domElement.width;
   lastRenderedH = renderer.domElement.height;
 
-  if (game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") renderAirCanvas(now, visualDt);
-  drawOverlay2D(visualDt, now);
-  if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
+  // Cutscenes freeze the battlefield and use their own subtitle layer.
+  // Clear stale trails once instead of invalidating a fullscreen canvas every frame.
+  if (activeShot()) {
+    if (!overlayClearedForShot) oCtx.clearRect(0, 0, ui.overlay.width, ui.overlay.height);
+    overlayClearedForShot = true;
+  } else {
+    overlayClearedForShot = false;
+    renderAirCanvas(now, visualDt);
+    drawOverlay2D(visualDt, now);
+    if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
+  }
   profile?.end();
   if (perfProbe) perfProbe.frame(paintDt);
 }
