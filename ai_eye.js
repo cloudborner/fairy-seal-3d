@@ -218,17 +218,18 @@ export class DynamicAiEye {
       ctx.strokeStyle = p.irisWhite;
       ctx.globalAlpha = 0.25 + this.speakEnergy * 0.55;
       const bars = 36;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
       for (let i = 0; i < bars; i++) {
         const a = (i / bars) * Math.PI * 2 + now * 0.7;
         const amp = (0.3 + 0.7 * Math.abs(Math.sin(now * 24 + i * 2.3))) * this.speakEnergy;
         const r0 = R * 0.70;
         const r1 = r0 + R * 0.22 * amp;
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
-        ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
-        ctx.stroke();
+        const dx = Math.cos(a), dy = Math.sin(a);
+        ctx.moveTo(dx * r0, dy * r0);
+        ctx.lineTo(dx * r1, dy * r1);
       }
+      ctx.stroke();
       ctx.restore();
     }
 

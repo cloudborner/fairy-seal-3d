@@ -22,13 +22,24 @@ for (const hz of [30, 60, 90, 120, 144, 165]) {
   assert.ok(tick(10000,"boss",60)>0);
   assert.ok(tick(20000,"boss",60)<0.02);
 }
+const constrained = {...fast, constrained:true};
+const reduced = qualityPlan("auto", constrained, 1920, 1080, 1);
+assert.equal(reduced.scale, 2/3);
+assert.ok(reduced.bloom < qualityPlan("eco", constrained, 1920, 1080, 1).bloom);
+assert.equal(qualityPlan("high", constrained, 1920, 1080, 1).scale, 1);
+const occasional = createPacingCheck();
+let time = 0;
+for (let i=0; i<600; i++) {
+  time += i % 10 === 0 ? 33 : 17;
+  assert(!occasional(time, true));
+}
 const check = createPacingCheck();
 for (let i=0; i<400; i++) assert.ok(!check(i*17, true));
 for (let i=0; i<100; i++) assert.ok(!check(6800+i*33, true));
 assert.ok(!check(10100,false));
 assert.ok(!check(15100,true));
 let slow = false;
-for (let i=1; i<=140; i++) slow ||= check(15100+i*33, true);
+for (let i=1; i<=160; i++) slow ||= check(15100+i*33, true);
 assert.ok(slow);
 assert.ok(qualityPlan("auto", {...fast, overloaded:true},1920,1080,1).eco);
 console.log("PASS: automatic/manual quality, Retina pixel budget and 30–165 Hz presentation");

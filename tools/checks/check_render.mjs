@@ -61,7 +61,9 @@ function checkCutscenes(hz, skip, longVoice = false) {
   } });
   const basePosition = new T.Vector3(0, 6.7, 17.8);
   const core = new T.Vector3(0, 0.95, 7.6);
+  let eco = hz <= 60;
   const clip = createPhase2Cutscene({
+    isEco: () => eco,
     scene, camera, composer: { addPass(p) { pass = p; }, readBuffer: { height: 720 } },
     bloomPass: bloom, coreLight: new T.PointLight(), horizonLight: new T.PointLight(),
     rimLight: new T.DirectionalLight(), pylonStripMat: new T.MeshBasicMaterial(),
@@ -78,6 +80,8 @@ function checkCutscenes(hz, skip, longVoice = false) {
   for (const mode of ['start', 'startUltimate', 'startUltimate']) {
     const first = frame, before = draws, beforeTime = elapsed;
     assert(clip[mode](boss, { onImpact() { impact++; } }));
+    assert.equal(pass.uniforms.uEco.value, Number(eco));
+    eco = !eco;
     assert(!clip[mode](boss));
     while (clip.isActive()) {
       frame++;
@@ -95,6 +99,7 @@ function checkCutscenes(hz, skip, longVoice = false) {
       assert(!particles.visible || (particles.geometry.drawRange.count > 0 && particles.geometry.drawRange.count <= 260));
       if (beam.visible) {
         beamFrames++;
+        assert(Math.abs(beam.children[2].material.uniforms.uTravel.value - (ct - 2.12)) <= 0.00501); // debugInfo rounds ct to 0.01s.
         assert.equal(shot === 'U3' || shot === 'U4', true);
         assert(ct >= 2.11 && ct <= 3.46);
         assert(beam.quaternion.equals(beamQ));

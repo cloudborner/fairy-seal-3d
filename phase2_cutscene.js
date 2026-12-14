@@ -91,6 +91,17 @@ const P2_EYE_FRAG = `
     vec3 rimCol = mix(vec3(0.95, 0.20, 0.48), vec3(0.96, 0.80, 0.24), uOverclock);
     vec3 col = tex * (0.86 + uRage * 0.04) + rimCol * rim * (0.48 + uRage * 0.16 + uOverclock * 0.15);
     col = mix(col, col * vec3(1.04, 0.84, 0.90), uRage * 0.25);
+    // Two rotating sets of etched marks sit between the iris and the outer rim.
+    float aa = max(fwidth(r), 0.001);
+    if (r > 0.31 && r < 0.41) {
+      float a = atan(c.y, c.x) / 6.283185 + uTime * 0.045;
+      float arc = smoothstep(0.08, 0.19, abs(fract(a * 4.0) - 0.5));
+      float line = 1.0 - smoothstep(0.001, 0.003 + aa, abs(r - 0.373));
+      float tick = (1.0 - smoothstep(0.038, 0.060 + aa * 14.0, abs(fract(a * 48.0) - 0.5)))
+                 * (1.0 - smoothstep(0.004, 0.009 + aa, abs(r - 0.358)));
+      col += mix(rimCol, vec3(1.0, 0.88, 0.65), 0.48)
+           * (line * 0.38 + tick * 0.25) * arc * (0.62 + 0.38 * uOverclock);
+    }
     if (uFrozen > 0.5) col = mix(col, vec3(0.35, 0.88, 1.0), 0.48);
     col = mix(col, vec3(1.0, 0.96, 0.90), uHitFlash * 0.88);
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
@@ -120,6 +131,8 @@ const P2_HALO_FRAG = `
   float fbm(vec2 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
   void main() {
     float r = length(vLocal);
+    float rimAA = fwidth(r);
+    if (r <= 2.6 || r >= 5.8 || uOpacity <= 0.0) discard;
     float th = atan(vLocal.y, vLocal.x);
     float sector = floor((th + 3.14159) / 6.28318 * 24.0);
     th += uCollapse * (hash(vec2(sector, floor(uTime * 12.0))) - 0.5) * 0.55;
@@ -138,7 +151,7 @@ const P2_HALO_FRAG = `
     vec3 col = mix(uColorA, uColorB, n);
     col = mix(col, uGold, uGoldMix);
     // A finely etched rim on the halo plane, always outside the pupil.
-    float rim = 1.0 - smoothstep(0.018, 0.048 + fwidth(r), abs(r - 3.35));
+    float rim = 1.0 - smoothstep(0.018, 0.048 + rimAA, abs(r - 3.35));
     float glint = rim * (0.55 + 0.45 * sin(3.0 * th - uTime * 1.8));
     col = mix(col, uGold, glint * 0.65);
     float a = clamp((glow + glint * 0.55) * inner * outer, 0.0, 1.0) * uOpacity * (1.0 - uDeadDim * 0.9);
@@ -217,6 +230,7 @@ const P2_GRADE_SHADER = {
     uVignette: { value: 0 },
     uFlash: { value: 0 },
     uRadial: { value: 0 },
+    uEco: { value: 0 },
     uGlitch: { value: 0 },
     uTime: { value: 0 },
     uCenter: { value: new THREE.Vector2(0.5, 0.5) },
@@ -231,6 +245,7 @@ const P2_GRADE_SHADER = {
     uniform float uVignette;
     uniform float uFlash;
     uniform float uRadial;
+    uniform float uEco;
     uniform float uGlitch;
     uniform float uTime;
     uniform vec2 uCenter;
@@ -244,21 +259,30 @@ const P2_GRADE_SHADER = {
         if (n < uGlitch * 0.32) uv.x += (n - 0.16) * 0.11 * uGlitch;
       }
       vec2 dir = uv - uCenter;
-      vec2 off = dir * uChroma * 2.0;
+      // Keep the focal region crisp even during a heavy impact.
+      float peripheral = smoothstep(0.012, 0.24, dot(dir, dir));
+      vec2 off = dir * uChroma * (0.35 + peripheral);
+      vec2 smear = dir * uRadial * (0.05 + 0.15 * peripheral);
       vec3 col;
       // Outside radial impulses, all ten taps have identical coordinates.
       if (uRadial == 0.0) {
         col = texture2D(tDiffuse, uv).rgb;
-        if (uChroma != 0.0) {
+        if (uChroma > (uEco > 0.5 ? 0.004 : 0.0)) {
           col.r = texture2D(tDiffuse, uv + off).r;
           col.b = texture2D(tDiffuse, uv - off).b;
         }
+      } else if (uEco > 0.5) {
+        // Four weighted RGB taps, no separate channel fetches on the impulse frame.
+        col = texture2D(tDiffuse, uv).rgb * 0.40
+            + texture2D(tDiffuse, uv - smear * 0.16).rgb * 0.30
+            + texture2D(tDiffuse, uv - smear * 0.32).rgb * 0.20
+            + texture2D(tDiffuse, uv - smear * 0.48).rgb * 0.10;
       } else {
         vec3 acc = vec3(0.0);
         float wsum = 0.0;
         for (int i = 0; i < 10; i++) {
           float k = float(i) / 9.0;
-          vec2 suv = uv - dir * uRadial * k * 0.22;
+          vec2 suv = uv - smear * k;
           float w = 1.0 - k * 0.6;
           acc.r += texture2D(tDiffuse, suv + off).r * w;
           acc.g += texture2D(tDiffuse, suv).g * w;
@@ -335,6 +359,7 @@ export function createPhase2Cutscene(ctx) {
   const {
     scene, camera, composer, bloomPass, coreLight, horizonLight, rimLight, pylonStripMat,
     BASE_CAM_POS, BASE_CAM_LOOK, CORE_POS, game, youkaiBossEye, youkaiBossTex, enemiesGroup,
+    isEco = () => false,
     combatTex = youkaiBossTex, // 战斗用低分辨率光瞳贴图；youkaiBossEye / youkaiBossTex 是过场专用高清版
     gravityWellGroup, youkaiSiphonGroup, riftUniforms, audio, bgm, fx, hooks,
   } = ctx;
@@ -500,22 +525,29 @@ export function createPhase2Cutscene(ctx) {
   );
   // 两片固定轴向羽光：只有边线能量和横截面变化，不做 UV 弯曲或绕轴旋转。
   const beamStrike = { value: 0 };
+  const beamTravel = { value: 0 };
   function beamRibbon(width, color, gain) {
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uTint: { value: new THREE.Color(color) }, uGain: { value: gain }, uStrike: beamStrike },
+      uniforms: { uTint: { value: new THREE.Color(color) }, uGain: { value: gain }, uStrike: beamStrike, uTravel: beamTravel },
       vertexShader: P2_SPRITE_VERT,
       fragmentShader: `
         varying vec2 vUv;
         uniform vec3 uTint;
         uniform float uGain;
         uniform float uStrike;
+        uniform float uTravel;
         void main() {
           float d = abs(vUv.x * 2.0 - 1.0);
           float edge = 1.0 - smoothstep(0.02, 0.98, d);
           float rail = 1.0 - smoothstep(0.012, 0.035 + fwidth(d), abs(d - 0.68));
           float cap = smoothstep(0.0, 0.04, min(vUv.y, 1.0 - vUv.y));
-          float energy = 0.66 * edge + (0.22 + 0.38 * uStrike) * rail;
-          gl_FragColor = vec4(uTint, uGain * cap * energy);
+          // vUv.y runs from the emitter to the core on both planes.
+          float phase = fract(3.0 * vUv.y - uTravel * 2.5 + step(0.5, vUv.x) * 0.5);
+          float tracer = smoothstep(0.35, 0.92, phase) * (1.0 - smoothstep(0.92, 1.0, phase));
+          float spine = 1.0 - smoothstep(0.012, 0.115 + fwidth(d), d);
+          vec3 light = uTint * (0.56 * edge + (0.17 + 0.30 * uStrike) * rail);
+          light += vec3(1.0, 0.84, 0.55) * (spine * (1.14 + uStrike) + rail * tracer * 1.45);
+          gl_FragColor = vec4(light, uGain * cap);
         }
       `,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -1301,6 +1333,7 @@ export function createPhase2Cutscene(ctx) {
     hooks.stopBattleVoice();
     hooks.stopAllDialogueAudio();
     bgm.setDucked(true, 400);
+    gU.uEco.value = isEco() ? 1 : 0;
     gradePass.enabled = true;
     setCinematicChrome(true);
     buildEvents();
@@ -1422,6 +1455,7 @@ export function createPhase2Cutscene(ctx) {
     freezeBattlefield(boss, now);
     hooks.stopBattleVoice();
     bgm.setDucked(true, 260);
+    gU.uEco.value = isEco() ? 1 : 0;
     gradePass.enabled = true;
     setCinematicChrome(true);
     audio.playUltCharge?.();
@@ -1533,14 +1567,15 @@ export function createPhase2Cutscene(ctx) {
     }
     if (S.ct >= 2.12 && S.ct < 3.45) {
       ultBeamGroup.visible = true;
-      beamStrike.value = 1 - clamp01((S.ct - 2.12) / 0.65);
+      beamTravel.value = S.ct - 2.12;
+      beamStrike.value = 1 - clamp01(beamTravel.value / 0.65);
       const attack = EASE.outCubic(clamp01((S.ct - 2.12) / 0.16));
       const release = 1 - EASE.inCubic(clamp01((S.ct - 3.15) / 0.30));
       const width = 1.05 + Math.sin(now * 42) * 0.14;
       const bw = (0.3 + (width - 0.3) * attack) * release;
       ultBeamGroup.scale.set(Math.max(0.02, bw), 1, Math.max(0.02, bw));
-      ultBeamCore.material.opacity = 0.78 + Math.sin(now * 36) * 0.1;
-      ultBeamOuter.material.opacity = 0.34 + Math.sin(now * 24) * 0.06;
+      ultBeamCore.material.opacity = 0.48 + Math.sin(now * 36) * 0.055;
+      ultBeamOuter.material.opacity = 0.21 + Math.sin(now * 24) * 0.04;
     } else {
       ultBeamGroup.visible = false;
     }

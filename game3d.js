@@ -1,4 +1,4 @@
-import { initialQuality, detectGraphics, qualityPlan, createPacingCheck, createFrameClock, createRenderProfile } from "./render_quality.mjs?v=20261214_auto2";
+import { initialQuality, detectGraphics, qualityPlan, createPacingCheck, createFrameClock, createRenderProfile } from "./render_quality.mjs?v=20261214_auto3";
 import { createBattleLook } from "./battle_look.js?v=20261214_b1";
 import * as THREE from "three";
 import { createRunScope, createPool, disposeOwnedTree } from "./battle_runtime.js?v=20261214_full1";
@@ -7,8 +7,8 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { HAND_STATE, classifyHand21, isValidHand21, recognizeGlyph } from "./recognizer.js?v=20261214_full1";
 import { ArcaneAudio } from "./audio.js?v=20261209_v11";
-import { DynamicAiEye } from "./ai_eye.js?v=20261213_p17";
-import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_full1";
+import { DynamicAiEye } from "./ai_eye.js?v=20261214_c1";
+import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_c1";
 import { createTutorial } from "./tutorial.js?v=20261214_full1";
 import { createPrologue } from "./prologue.js?v=20261214_full1";
 import { createStageArtRenderer } from "./stage_art.js?v=20261214_auto2";
@@ -185,15 +185,11 @@ const RIFT_FRAG = `
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
   }
+  uniform sampler2D uNoise;
   float noise(vec2 p) {
-    vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-      u.y
-    );
+    vec2 uv = (floor(p) + f*f*(3.0-2.0*f) + 0.5) / 256.0;
+    return texture2D(uNoise, uv).r;
   }
   float fbm(vec2 p) {
     float v = 0.0;
@@ -797,7 +793,23 @@ cursorRing.visible = false;
 scene.add(cursorRing);
 
 // 5. 全屏 3D 动态空间裂隙平面（紧贴相机前方，自定义 GLSL 撕裂特效）
+// A single 64 KiB repeatable noise tile. Hardware interpolation replaces four
+// procedural hashes per octave, without consuming the simulation's random stream.
+function createRiftNoise() {
+  const data = new Uint8Array(256 * 256);
+  let seed = 0x5ea1;
+  for (let i = 0; i < data.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    data[i] = seed >>> 24;
+  }
+  const tex = new THREE.DataTexture(data, 256, 256, THREE.RedFormat);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
 const riftUniforms = {
+  uNoise: { value: createRiftNoise() },
   uBladeA: { value: new THREE.Vector4(0, 0, 0, 0) },
   uBladeB: { value: new THREE.Vector4(0, 0, 0, 0) },
   uImpact: { value: 0 },
@@ -6405,7 +6417,7 @@ window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnE
 const phase2Cutscene = createPhase2Cutscene({
   scene, camera, composer, bloomPass, coreLight, horizonLight, rimLight, pylonStripMat,
   BASE_CAM_POS, BASE_CAM_LOOK, CORE_POS, game, youkaiBossEye: youkaiBossEyeHi, youkaiBossTex: youkaiBossTexHi,
-  combatTex: youkaiBossTex, enemiesGroup,
+  combatTex: youkaiBossTex, enemiesGroup, isEco: () => quality.eco,
   gravityWellGroup, youkaiSiphonGroup, riftUniforms, audio, bgm,
   fx: { spawnShockRing3D, spawnParticles3D, spawnLightning3D, spawnBeam3D },
   hooks: { playScriptVoice, stopAllDialogueAudio, stopBattleVoice, showBanner, appendAgentLog },
@@ -6421,6 +6433,7 @@ const prologue = createPrologue({
 });
 activeShot = phase2Cutscene.isActive;
 phase2Cutscene.warmup(renderer);
+renderer.initTexture(riftUniforms.uNoise.value);
 
 const PERF_STATE_LABELS = {
   title: "标题界面", prologue: "开场漫画", paused: "设置时停", dialogue: "战前对话", pre_boss_omen: "YouKai 入侵前兆",
@@ -7370,10 +7383,12 @@ function animate(ts) {
   }
 
   // Keep combat/gesture updates above this point independent of display limits.
-  if (qualityChoice === "auto" && !quality.eco && game.state === "playing" && monitorPacing(ts,
+  if (qualityChoice === "auto" && !graphics.constrained && game.state === "playing" && monitorPacing(ts,
       !game.riftAnim.active && !(game.gravityWell.active && game.gravityWell.qteEnabled) && !activeShot())) {
     // One-way, session-local fallback. Manual selection is always authoritative.
+    if (quality.eco) graphics.constrained = true;
     graphics.overloaded = true;
+    monitorPacing(ts, false);
     resizeAll();
   }
   const paintDt = qualityChoice === "high" ? frameDt : presentationClock(ts, game.state, 60);

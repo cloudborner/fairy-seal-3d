@@ -18,14 +18,16 @@ export function detectGraphics(gl) {
 export function qualityPlan(choice, hardware, width, height, dpr) {
   const ratio = Math.min(2, dpr || 1);
   const nativePixels = width * height * ratio * ratio;
-  const limited = hardware.overloaded || !hardware.discrete || hardware.cores <= 4 || hardware.memory <= 4 || nativePixels > 4_200_000;
+  const limited = hardware.overloaded || hardware.constrained || !hardware.discrete || hardware.cores <= 4 || hardware.memory <= 4 || nativePixels > 4_200_000;
   const eco = choice === "eco" || (choice === "auto" && limited);
   // Only scale 3D. HTML, pointer coordinates and the 2D gesture overlay stay in CSS pixels.
-  const scale = eco ? Math.min(ratio, 1, Math.sqrt(1_166_400 / (width * height))) : ratio;
-  return { eco, scale, eye: eco ? 640 : 1024, bloom: eco ? 0.55 : 1 };
+  const reduced = choice === "auto" && hardware.constrained;
+  const pixels = reduced ? 921_600 : 1_166_400;
+  const scale = eco ? Math.min(ratio, 1, Math.sqrt(pixels / (width * height))) : ratio;
+  return { eco, scale, eye: eco ? 640 : 1024, bloom: reduced ? 0.42 : eco ? 0.55 : 1 };
 }
 
-// Two consecutive slow two-second windows, excluding transitions and stalls.
+// Two consecutive slow 2.5-second windows, excluding transitions and stalls.
 // Count elapsed time, not samples, so even severely overloaded GPUs can step down.
 export function createPacingCheck() {
   let last, elapsed = 0, slow = 0, windows = 0;
@@ -37,9 +39,9 @@ export function createPacingCheck() {
       return false;
     }
     elapsed += dt;
-    if (dt > 23) slow += dt;
-    if (elapsed < 2000) return false;
-    windows = slow > elapsed * 0.75 ? windows + 1 : 0;
+    if (dt > 20) slow += dt;
+    if (elapsed < 2500) return false;
+    windows = slow > elapsed * 0.35 ? windows + 1 : 0;
     elapsed = slow = 0;
     return windows >= 2;
   };
