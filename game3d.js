@@ -534,7 +534,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: false,
   powerPreference: qualityChoice === "high" ? "high-performance" : "low-power" });
 const graphics = detectGraphics(renderer.getContext());
 const monitorPacing = createPacingCheck();
-const profile = new URLSearchParams(location.search).get("profile") === "1" ? createRenderProfile(renderer.getContext()) : null;
+let profile = new URLSearchParams(location.search).get("profile") === "1" ? createRenderProfile(renderer.getContext()) : null;
 let quality = qualityPlan(qualityChoice, graphics, window.innerWidth, window.innerHeight, window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(quality.scale);
@@ -959,7 +959,7 @@ function resizeAll() {
   if (ui.overlay.height !== h) ui.overlay.height = h;
   riftUniforms.uAspect.value = w / h;
 }
-window.addEventListener("resize", resizeAll);
+window.addEventListener("resize", () => { if (!graphicsLost) resizeAll(); });
 resizeAll();
 
 // ==================== 游戏核心状态 ====================
@@ -1476,6 +1476,7 @@ function pinchFireRatio() { return game.controlMode === "mouse" ? PINCH_FIRE_MOU
 function pinchReleaseRatio() { return game.controlMode === "mouse" ? PINCH_RELEASE_MOUSE : PINCH_RELEASE_GESTURE; }
 
 function resetGame(startNow = true, opts = {}) {
+  if (!startNow) stopWebcamHands();
   battleRun.reset();
   battleLook.reset();
   detachCaptionInput?.();
@@ -3465,13 +3466,101 @@ function handleGestureUpdate(state, sx, sy, now) {
 
 // ==================== 浏览器端 MediaPipe Hands 摄像头追踪 ====================
 let webcamSession = null;
+let resumeWebcam = false;
+let graphicsLost = false;
+let pageAway = false;
+
+function viewSuspended() {
+  return document.hidden || pageAway || graphicsLost;
+}
+
+function canTrackHands() {
+  return !viewSuspended() && (game.state === "playing" ||
+    (resumeWebcam && game.state === "paused" && ui.settingsScreen.classList.contains("hidden")));
+}
 const handCtx = ui.handCanvas.getContext("2d");
 
 function closeHands(hands) {
   if (hands) Promise.resolve().then(() => hands.close()).catch(() => {});
 }
 
+// The pump awaits send() before requesting another camera frame. Even during
+// model startup there can be at most one outstanding request per session.
+function createHandsPipeline(session, options, onResults) {
+  let worker, local, pending, ready = false, primed = false, closed = false;
+  function stopWorker() {
+    worker?.terminate();
+    worker = null;
+    pending?.(null);
+  }
+  function request(message, transfer, timeout) {
+    return new Promise(resolve => {
+      const timer = setTimeout(stopWorker, timeout);
+      pending = result => {
+        clearTimeout(timer);
+        pending = null;
+        resolve(result);
+      };
+      try { worker.postMessage(message, transfer); }
+      catch { message.frame?.close(); stopWorker(); }
+    });
+  }
+  if (typeof Worker === "function" && typeof OffscreenCanvas === "function" &&
+      typeof createImageBitmap === "function") {
+    try {
+      worker = new Worker("./hand_worker.js?v=1");
+      worker.onerror = worker.onmessageerror = stopWorker;
+      worker.onmessage = ({ data }) => data.error ? stopWorker() : pending?.(data);
+    } catch { stopWorker(); }
+  }
+  return {
+    get backend() { return worker ? "worker" : "main"; },
+    close() {
+      if (closed) return;
+      closed = true;
+      stopWorker();
+      closeHands(local);
+    },
+    async send(input) {
+      if (worker && !ready) {
+        ready = Boolean((await request({ options }, [], 20000))?.ready);
+        if (!ready) stopWorker();
+      }
+      if (closed || webcamSession !== session || !canTrackHands()) return;
+      if (worker) {
+        let frame;
+        session.capturedAt = performance.now();
+        try { frame = await createImageBitmap(input.image); }
+        catch { stopWorker(); }
+        if (frame && worker && !closed) {
+          // The first frame also initializes the WASM graph and GPU kernels.
+          const result = await request({ frame }, [frame], primed ? 3000 : 15000);
+          primed = true;
+          if (result) {
+            onResults({ multiHandLandmarks: result.landmarks ? [result.landmarks] : [] });
+            return;
+          }
+        } else {
+          frame?.close();
+        }
+      }
+      if (closed || webcamSession !== session || !canTrackHands()) return;
+      if (!local) {
+        local = new window.Hands({ locateFile: file => `./vendor/mediapipe/hands/${file}` });
+        local.setOptions(options);
+        local.onResults(onResults);
+      }
+      session.capturedAt = performance.now();
+      await local.send(input);
+    },
+  };
+}
+
 async function startWebcamHands() {
+  if (viewSuspended()) {
+    resumeWebcam = true;
+    return;
+  }
   if (webcamSession) return;
   if (!navigator.mediaDevices?.getUserMedia || typeof window.Hands === "undefined") {
     appendAgentLog("未检测到摄像头，已自动切回纯鼠标模式。", "sys");
@@ -3482,6 +3571,14 @@ async function startWebcamHands() {
     markAt: 0, frames: 0, totalMs: 0, maxMs: 0, idleSince: null };
   perfMark("camera_session", { state: "request" });
   webcamSession = session;
+  setText(ui.camLabel, resumeWebcam ? "正在恢复手势…" : "正在启动识别…");
+  if (resumeWebcam) {
+    session.resumeTimeout = setTimeout(() => {
+      if (webcamSession !== session || !resumeWebcam) return;
+      appendAgentLog("手势恢复超时，已切回鼠标。", "sys");
+      setControlMode("mouse", false);
+    }, 15000);
+  }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, frameRate: { ideal: 30 }, facingMode: "user" }, audio: false });
     if (webcamSession !== session) {
@@ -3489,22 +3586,38 @@ async function startWebcamHands() {
       return;
     }
     session.stream = stream;
+    session.onEnded = () => {
+      if (webcamSession !== session) return;
+      appendAgentLog("摄像头已断开，已切回鼠标。重新连接后可切换至手势模式。", "sys");
+      setControlMode("mouse", false);
+    };
+    for (const track of stream.getTracks()) {
+      track.addEventListener?.("ended", session.onEnded);
+      if (track.readyState === "ended") return session.onEnded();
+    }
     ui.webcam.srcObject = stream;
     await ui.webcam.play();
     if (webcamSession !== session) return;
 
-    const hands = new window.Hands({
-      locateFile: (file) => `./vendor/mediapipe/hands/${file}`,
-    });
-    session.hands = hands;
-    hands.setOptions({
+    session.hands = createHandsPipeline(session, {
       maxNumHands: 1,
       modelComplexity: game.liteHands ? 0 : 1,
       minDetectionConfidence: 0.65,
       minTrackingConfidence: 0.55,
-    });
-    hands.onResults((results) => {
-      if (webcamSession !== session || document.hidden || game.state !== "playing") return;
+    }, (results) => {
+      if (webcamSession !== session || session.discardResult || !canTrackHands()) return;
+      // Cold WASM startup can return a gesture from several seconds ago.
+      if (performance.now() - session.capturedAt > 250) {
+        game.lastHandLms = null;
+        cancelPendingInput();
+        setText(ui.camLabel, "正在同步手势…");
+        return;
+      }
+      if (resumeWebcam) {
+        clearTimeout(session.resumeTimeout);
+        resumeWebcam = false;
+        resumeBattle();
+      }
       const detected = results?.multiHandLandmarks?.[0];
       const lms = isValidHand21(detected) ? detected : null;
       game.lastHandLms = lms;
@@ -3540,22 +3653,30 @@ async function startWebcamHands() {
   }
 }
 
-function stopWebcamHands() {
+function stopWebcamHands(suspend = false) {
   const session = webcamSession;
+  resumeWebcam = suspend && (Boolean(session) || resumeWebcam);
   webcamSession = null;
   game.camActive = false;
   game.lastHandLms = null;
   if (!session) return;
   perfMark("camera_session", { state: "stopped" });
+  if (session.resumeTimeout != null) clearTimeout(session.resumeTimeout);
   session.cancelFrame?.();
   if (session.stream) {
-    session.stream.getTracks().forEach((track) => track.stop());
+    for (const track of session.stream.getTracks()) {
+      track.removeEventListener?.("ended", session.onEnded);
+      track.stop();
+    }
     if (ui.webcam.srcObject === session.stream) ui.webcam.srcObject = null;
   }
-  if (!session.sending) closeHands(session.hands);
+  // A worker can be terminated mid-inference. The in-page WASM engine must
+  // instead finish its in-flight call before its resources can be released.
+  if (!session.sending || session.hands?.backend === "worker") session.hands?.close();
 }
 
 function cancelPendingInput() {
+  if (webcamSession?.sending) webcamSession.discardResult = true;
   Object.assign(game, {
     mouseLeftDown: false, mouseRightDown: false, isDrawing: false,
     drawStroke: [], drawOrigin: null, liveGlyph: null, sealLastSeenAt: 0,
@@ -3575,7 +3696,7 @@ function setControlMode(mode, notify = true) {
     ui.btnMode.textContent = "纯手势";
     ui.btnMode.classList.add("active");
     if (ui.btnCamFeed) ui.btnCamFeed.classList.remove("hidden");
-    ui.camLabel.textContent = "手势待命";
+    if (!webcamSession) ui.camLabel.textContent = "手势待命";
     startWebcamHands();
   } else {
     ui.btnMode.textContent = "纯鼠标";
@@ -3583,7 +3704,9 @@ function setControlMode(mode, notify = true) {
     if (ui.btnCamFeed) ui.btnCamFeed.classList.add("hidden");
     if (ui.camPip) ui.camPip.classList.remove("show-cam");
     ui.camLabel.textContent = "鼠标映射";
+    const wasRestoring = resumeWebcam;
     stopWebcamHands();
+    if (wasRestoring) resumeBattle();
   }
   refreshSkillCostUI();
   if (notify && game.state === "playing") {
@@ -3615,10 +3738,11 @@ async function pumpWebcam(session, mediaTime) {
   // only after a second without a hand, never during a stroke or pinch.
   const idle = session.idleSince != null && performance.now() - session.idleSince >= 1000 &&
     quality.eco && !game.isDrawing && !game.pinchActive;
-  if (!document.hidden && game.state === "playing" && ui.webcam.readyState >= 2 &&
+  if (canTrackHands() && ui.webcam.readyState >= 2 &&
       dt !== 0 && (!idle || dt < 0 || dt >= 0.055)) {
     session.lastVideoTime = videoTime;
     session.sending = true;
+    session.discardResult = false;
     const t0 = performance.now();
     try {
       await session.hands.send({ image: ui.webcam });
@@ -3629,6 +3753,7 @@ async function pumpWebcam(session, mediaTime) {
         session.maxMs = Math.max(session.maxMs, t - t0);
         if (t - session.markAt >= 1000) {
           perfMark("camera_inference_window", {
+            backend: session.hands.backend,
             frames: session.frames,
             meanMs: +(session.totalMs / session.frames).toFixed(1),
             maxMs: +session.maxMs.toFixed(1),
@@ -3644,7 +3769,7 @@ async function pumpWebcam(session, mediaTime) {
       }
     } finally {
       session.sending = false;
-      if (webcamSession !== session) closeHands(session.hands);
+      if (webcamSession !== session) session.hands.close();
     }
   }
   scheduleWebcamFrame(session);
@@ -3969,7 +4094,7 @@ window.addEventListener("contextmenu", (e) => {
 window.addEventListener("blur", cancelPendingInput);
 document.addEventListener("visibilitychange", () => {
   perfMark("view_visibility", { visible: !document.hidden });
-  if (document.hidden) { cancelPendingInput(); monitorPacing(0, false); }
+  syncViewPause();
 });
 
 window.addEventListener("mousedown", (e) => {
@@ -4018,7 +4143,7 @@ window.addEventListener("mouseup", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (viewSuspended() || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (document.activeElement?.closest?.("input, textarea, select, [contenteditable]")) return;
   if ((e.key === " " || e.key === "Enter") && document.activeElement?.closest?.("button, a")) return;
   if (e.key !== "Escape" && ui.settingsScreen && !ui.settingsScreen.classList.contains("hidden")) return;
@@ -4165,6 +4290,7 @@ function handleStageClear(stageId) {
   markStageCleared(s);
   bgm.fadeOutStop(900);
   stopBattleVoice();
+  stopWebcamHands();
   game.state = "gameover";
   if (ui.stageClearScreen) {
     setText(ui.stageClearBadge, `STAGE 0${s} CLEAR`);
@@ -4358,6 +4484,7 @@ function shiftBattleTimers(shift) {
   bump(game.bossShield, "decryptAt");
   bump(game.bossShield, "brokenUntil");
   bump(game.gravityWell, "until");
+  for (const key of ["startAt", "graceUntil", "until"]) bump(game.bossResonanceWindow, key);
   if (game.lockedSkills) for (const k of Object.keys(game.lockedSkills)) bump(game.lockedSkills, k);
   if (game.youkaiSkill) {
     bump(game.youkaiSkill, "nextAt");
@@ -4398,36 +4525,79 @@ function thawMedia() {
   bgm.setDucked(false, 350);
 }
 
-function openSettingsModal() {
-  if (!ui.settingsScreen || !ui.settingsScreen.classList.contains("hidden")) return;
-  syncAudioAndSettingsUI();
-  syncByokInputs();
-  if (game.state === "playing") {
-    game.pausedPrevState = "playing";
-    game.state = "paused";
-    game.pauseStartNow = performance.now() * 0.001;
-    // 进入时停时取消正在进行的输入，而不是将其结算成施法。
-    cancelPendingInput();
-    battleRun.pause();
-    freezeMedia();
-    document.body.classList.add("time-stopped");
-  } else {
-    game.pausedPrevState = null;
-  }
-  ui.settingsScreen.classList.remove("hidden");
+function pauseBattle() {
+  if (game.state !== "playing") return;
+  game.pausedPrevState = game.state;
+  game.state = "paused";
+  game.pauseStartNow = performance.now() * 0.001;
+  cancelPendingInput();
+  battleRun.pause();
+  freezeMedia();
+  document.body.classList.add("time-stopped");
 }
 
-function closeSettingsModal() {
-  if (!ui.settingsScreen) return;
-  ui.settingsScreen.classList.add("hidden");
+function resumeBattle() {
+  if (viewSuspended() || !ui.settingsScreen.classList.contains("hidden")) return;
+  // Do not let enemies advance while the camera and WASM pipeline restart.
+  if (resumeWebcam && game.controlMode === "gesture") {
+    if (game.state === "playing") pauseBattle(); // A cutscene just handed back control.
+    if (game.state === "paused") startWebcamHands();
+    return;
+  }
   if (game.state === "paused" && game.pausedPrevState) {
-    shiftBattleTimers(performance.now() * 0.001 - (game.pauseStartNow || performance.now() * 0.001));
+    shiftBattleTimers(performance.now() * 0.001 - game.pauseStartNow);
     game.pauseStartNow = 0;
     game.state = game.pausedPrevState;
     game.pausedPrevState = null;
     document.body.classList.remove("time-stopped");
     battleRun.resume();
     thawMedia();
+  }
+}
+
+function openSettingsModal() {
+  if (!ui.settingsScreen || !ui.settingsScreen.classList.contains("hidden")) return;
+  syncAudioAndSettingsUI();
+  syncByokInputs();
+  pauseBattle();
+  ui.settingsScreen.classList.remove("hidden");
+}
+
+function closeSettingsModal({ leavingBattle = false } = {}) {
+  if (!ui.settingsScreen) return;
+  if (leavingBattle) resumeWebcam = false;
+  ui.settingsScreen.classList.add("hidden");
+  resumeBattle();
+}
+
+// Visibility, page cache, WebGL loss and a manual pause can overlap. Only the
+// last reason to clear may resume the battle, and deadlines move exactly once.
+let viewPaused = false;
+const viewMedia = [];
+function syncViewPause() {
+  const suspend = viewSuspended();
+  if (viewPaused === suspend) return;
+  viewPaused = suspend;
+  if (suspend) {
+    monitorPacing(0, false);
+    cancelPendingInput();
+    stopWebcamHands(true);
+    pauseBattle();
+    battleRun.pause();
+    for (const a of [bgm.audio, currentVoiceAudio, currentBattleVoiceAudio]) {
+      if (a && !a.paused) {
+        a.pause();
+        viewMedia.push(a);
+      }
+    }
+  } else {
+    lastTs = performance.now();
+    for (const a of viewMedia) {
+      if (a === bgm.audio || a === currentVoiceAudio || a === currentBattleVoiceAudio) a.play().catch(() => {});
+    }
+    viewMedia.length = 0;
+    if (game.state !== "paused") battleRun.resume();
+    resumeBattle();
   }
 }
 
@@ -4453,21 +4623,27 @@ if (ui.settingsScreen) {
 }
 if (ui.btnSetPrologue) {
   ui.btnSetPrologue.addEventListener("click", () => {
-    closeSettingsModal();
+    const fromTitle = game.state === "title";
+    const restoreGesture = Boolean(webcamSession || resumeWebcam);
+    closeSettingsModal({ leavingBattle: true });
     hideAllMenuScreens();
     resetGame(false, { quiet: true });
-    prologue.start({ replay: true, onDone: () => resetGame(true) });
+    prologue.start({ replay: true, onDone: () => {
+      if (fromTitle) return openTitleScreen();
+      resetGame(true);
+      if (restoreGesture && game.controlMode === "gesture") startWebcamHands();
+    } });
   });
 }
 if (ui.btnSetStages) {
   ui.btnSetStages.addEventListener("click", () => {
-    closeSettingsModal();
+    closeSettingsModal({ leavingBattle: true });
     openStageSelect(game.stage);
   });
 }
 if (ui.btnSetTutorial) {
   ui.btnSetTutorial.addEventListener("click", () => {
-    closeSettingsModal();
+    closeSettingsModal({ leavingBattle: true });
     startStage(1, { mode: game.controlMode, skipPrologue: true, replay: true });
   });
 }
@@ -5815,6 +5991,7 @@ function triggerDefeatIfCoreDead() {
     return false;
   }
   if (game.hp > 0 || game.state === "gameover") return false;
+  stopWebcamHands();
   game.state = "gameover";
   bgm.fadeOutStop(1000);
   game.lossStreak += 1;
@@ -6314,6 +6491,7 @@ async function requestPostRunReflection(outcome, targetEl) {
 function showEndingCard(endingKey) {
   stopAllDialogueAudio();
   ui.zzzDialogue.classList.add("hidden");
+  stopWebcamHands();
   game.state = "gameover";
   markStageCleared(3);
   const cfg = {
@@ -6573,14 +6751,36 @@ let lastTs = performance.now();
 let lastRenderedW = 0;
 let lastRenderedH = 0;
 let overlayClearedForShot = false;
+window.addEventListener("pagehide", () => { pageAway = true; syncViewPause(); });
+window.addEventListener("pageshow", () => { pageAway = false; syncViewPause(); });
+renderer.domElement.addEventListener("webglcontextlost", event => {
+  event.preventDefault();
+  graphicsLost = true;
+  syncViewPause();
+  $("graphics-recovery").classList.remove("hidden");
+});
+renderer.domElement.addEventListener("webglcontextrestored", () => {
+  // Three restores its device objects first. Recreate only app-owned queries
+  // and redraw, without detaching a live cutscene rig or resetting gameplay.
+  if (profile) {
+    profile = createRenderProfile(renderer.getContext());
+    window.__FAIRY_3D__.profile = profile.metrics;
+  }
+  lastRenderedW = lastRenderedH = 0;
+  resizeAll();
+  graphicsLost = false;
+  $("graphics-recovery").classList.add("hidden");
+  syncViewPause();
+});
 function animate(ts) {
   requestAnimationFrame(animate);
   const frameDt = Math.max(0.001, (ts - lastTs) / 1000); // 真实帧间隔（性能监测用，不截断）
   const rawDt = Math.min(0.05, frameDt);
   lastTs = ts;
   const now = ts * 0.001;
-  if (document.hidden) return;
+  if (viewSuspended()) return;
   if (game.state !== "playing") monitorPacing(ts, false);
+  else if (resumeWebcam) resumeBattle(); // Returned from a cutscene while the view was suspended.
   if ((deferQuality && !activeShot()) || Math.min(window.devicePixelRatio || 1, 2) !== viewportDpr) {
     deferQuality = false;
     resizeAll();

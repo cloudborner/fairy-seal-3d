@@ -20,6 +20,18 @@ html, body {
   z-index: 1;
 }
 
+#graphics-recovery {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 8, 17, 0.92);
+  color: #bae6fd;
+  font-size: clamp(16px, 2vw, 24px);
+  font-weight: 700;
+}
+
 #overlay-canvas {
   position: fixed;
   inset: 0;

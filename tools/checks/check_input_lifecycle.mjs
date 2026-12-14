@@ -34,12 +34,16 @@ const deferred = () => {
   return { resolve, reject, promise };
 };
 function stream() {
-  const track = { ended: false, stop() { this.ended = true; } };
+  const track = {
+    ended: false, stop() { this.ended = true; },
+    addEventListener(name, cb) { this[name + "Handler"] = cb; },
+    removeEventListener(name, cb) { if (this[name + "Handler"] === cb) this[name + "Handler"] = null; },
+  };
   return { track, getTracks: () => [track] };
 }
 const game = { state: "playing", controlMode: "mouse", mouseLeftDown: false, mouseRightDown: false, camActive: false, cursor: { x: 0, y: 0 }, sp: 0, maxSp: 100 };
 const context = {
-  game,
+  game, setTimeout, clearTimeout,
   quality: { eco: true },
   ui: { webcam, handCanvas: { getContext: () => ({}) }, btnMode: stubElement(), camLabel: stubElement(), settingsScreen: stubElement() },
   window: {
@@ -179,3 +183,143 @@ await settle();
 assert.equal(cancelCount, 1);
 assert.equal(closeCount, 2);
 console.log("PASS: mouse cancellation, shortcut guards, camera permission races, denial, callback/track/inference cleanup (simulated)");
+
+// Exercise the same manual/visibility/device-loss paths that drive the live game.
+let ms = 10000, modalOpen = false, runPaused = false;
+const viewEvents = new Map();
+Object.assign(context, {
+  audio: {}, bgm: { setDucked: noOp }, currentVoiceAudio: null, currentBattleVoiceAudio: null,
+  battleRun: {pause() { runPaused = true; }, resume() { runPaused = false; }},
+  syncAudioAndSettingsUI: noOp, syncByokInputs: noOp, monitorPacing: noOp,
+  tutorial: {}, profile: null, $: stubElement, resizeAll: noOp,
+  renderer: { domElement: { addEventListener(name, cb) { viewEvents.set(name, cb); } } },
+});
+context.document.body = stubElement();
+context.performance.now = () => ms;
+context.ui.settingsScreen.classList = {
+  contains: () => !modalOpen, remove() { modalOpen = true; }, add() { modalOpen = false; },
+};
+Object.assign(game, { enemies: [], trail: [], nextSpawnAt: 12, bossResonanceWindow: { startAt: 9, graceUntil: 11, until: 21 } });
+vm.runInContext(section("function shiftBattleTimers(", "setLeftHandMode(game.leftHandMode, false);") +
+  section("let lastTs = performance.now();", "function animate(ts)"), context);
+const visibility = hidden => { context.document.hidden = hidden; fire("visibilitychange"); };
+const lose = () => viewEvents.get("webglcontextlost")({preventDefault: noOp});
+const restore = () => viewEvents.get("webglcontextrestored")();
+setMode("gesture");
+const camera = stream();
+pendingPermission.resolve(camera);
+await settle();
+const staleEnd = camera.track.endedHandler;
+visibility(true);
+assert(runPaused && camera.track.ended && game.state === "paused");
+assert.equal(webcam.srcObject, null);
+inferences.at(-1).resolve();
+await settle();
+ms += 3000;
+lose();
+visibility(false);
+assert(runPaused && !game.camActive);
+ms += 7000;
+restore();
+assert(runPaused && game.state === "paused");
+const resumed = stream();
+pendingPermission.resolve(resumed);
+await settle();
+const beforeColdStart = calls.length;
+ms += 3000;
+onResults(hand);
+assert.equal(calls.length, beforeColdStart);
+assert(runPaused && !game.lastHandLms);
+inferences.at(-1).resolve();
+await settle();
+webcamFrame(ms, {mediaTime: 3});
+onResults({});
+assert(!runPaused && game.state === "playing");
+assert.equal(game.nextSpawnAt, 25);
+assert.equal(game.bossResonanceWindow.until, 34);
+staleEnd();
+assert.equal(game.camActive, true);
+resumed.track.endedHandler();
+assert.equal(game.controlMode, "mouse");
+assert(resumed.track.ended && !game.camActive && !webcam.srcObject);
+inferences.at(-1).resolve();
+await settle();
+context.openSettingsModal();
+ms += 1000;
+visibility(true);
+ms += 5000;
+visibility(false);
+assert(modalOpen && runPaused && game.state === "paused");
+assert.equal(game.nextSpawnAt, 25);
+ms += 1000;
+context.closeSettingsModal();
+assert.equal(game.nextSpawnAt, 32);
+assert.equal(game.state, "playing");
+assert(!runPaused);
+console.log("PASS: camera disconnection, stale callback, overlapping visibility, settings and WebGL pauses");
+
+// A stalled permission request on return must not keep the battle frozen.
+setMode("gesture");
+const transient = stream();
+pendingPermission.resolve(transient);
+await settle();
+fire("pagehide");
+assert(runPaused && transient.track.ended);
+inferences.at(-1).resolve();
+await settle();
+let expire;
+context.setTimeout = (fn, delay) => { assert.equal(delay, 15000); expire = fn; };
+fire("pageshow");
+context.setTimeout = setTimeout;
+assert.equal(game.state, "paused");
+expire();
+assert.equal(game.controlMode, "mouse");
+assert.equal(game.state, "playing");
+const lateStream = stream();
+pendingPermission.resolve(lateStream);
+await settle();
+assert(lateStream.track.ended && !game.camActive && !runPaused);
+console.log("PASS: cold-start gesture discarded, recovery timeout and late permission release");
+
+// Worker transfer has a single slot. Release a pending request immediately on exit.
+let worker;
+context.OffscreenCanvas = function () {};
+context.Worker = class {
+  constructor() { worker = this; this.messages = []; }
+  postMessage(data) { this.messages.push(data); }
+  terminate() { this.terminated = true; }
+};
+context.createImageBitmap = async () => ({close: noOp});
+setMode("gesture");
+const threaded = stream();
+pendingPermission.resolve(threaded);
+await settle();
+assert.equal(worker.messages[0].options.modelComplexity, 0);
+worker.onmessage({data:{ready:true}});
+await settle();
+assert(worker.messages[1].frame);
+assert.equal(worker.messages.length, 2);
+const before = calls.length;
+worker.onmessage({data:{landmarks:hand.multiHandLandmarks[0]}});
+await settle();
+assert.equal(calls.length, before+1);
+webcamFrame(10000, {mediaTime: 23});
+await settle();
+assert.equal(worker.messages.length, 3);
+setMode("mouse");
+assert(threaded.track.ended && worker.terminated);
+worker.onmessage({data:{landmarks:hand.multiHandLandmarks[0]}});
+await settle();
+assert.equal(calls.length, before+1);
+setMode("gesture");
+pendingPermission.resolve(stream());
+await settle();
+const beforeFallback = inferences.length;
+worker.onerror();
+await settle();
+assert.equal(inferences.length, beforeFallback + 1);
+assert(worker.terminated && game.camActive);
+inferences.at(-1).resolve();
+await settle();
+setMode("mouse");
+console.log("PASS: worker request/response, termination and automatic local fallback");
