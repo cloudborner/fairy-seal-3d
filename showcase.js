@@ -1,4 +1,4 @@
-import { DynamicAiEye } from "./ai_eye.js?v=20261214_eye1";
+import { DynamicAiEye } from "./ai_eye.js?v=20261214_eye5";
 import { recognizeGlyph } from "./recognizer.js?v=20261209_v12";
 
 const stages = Array.from(document.querySelectorAll(".sc-stage"));

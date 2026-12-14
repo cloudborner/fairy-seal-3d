@@ -26,17 +26,25 @@ def extract(role):
     def tile(dx, dy, *nodes):
         ET.SubElement(atlas, SVG+"g", transform=f"translate({dx} {dy})").extend(nodes)
 
-    tile(0, 0, *list(ids["expr-zoom"])[:2])
+    # Keep the circular eye disk and glowing rim, skipping only the full-frame ambient background.
+    if role == "Fairy":
+        tile(0, 0, ids["disk"])
+    else:
+        face = next(n for n in ids["expr-zoom"] if n.tag == SVG + "circle" and n.get("fill") == "url(#yk-face)")
+        tile(0, 0, face, ids["rim"])
     tile(1024, 0, ids["rotor" if role == "Fairy" else "corona"])
     if role == "Fairy":
         for name in ["expr-pupil", "reflex"]:
             ids["core"].remove(ids[name])
         tile(160, 608, ids["expr-pupil"])
         tile(352, 704, ids["reflex"])
-    else:
-        tile(0, 0, ids["rim"])
     tile(-224, 800, ids["gaze"])
     tile(1024, 800, ids["expr-breakup"])
+    # Drop the unused screen gradients, masks and patterns as well.
+    used = set(re.findall(r"url\(#([^)]+)\)", "".join(ET.tostring(n, encoding="unicode") for n in atlas[1:])))
+    for node in list(defs):
+        if node.get("id") not in used:
+            defs.remove(node)
     ET.indent(atlas)
     target = ROOT / "assets/svg" / f"{role.lower()}_eye.svg"
     target.write_bytes(ET.tostring(atlas, encoding="utf-8") + b"\n")

@@ -1,48 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1600" viewBox="0 0 2048 1600">
   <defs>
-    <linearGradient id="fa-night" x2="0" y2="1">
-      <stop stop-color="#11274c" />
-      <stop offset=".30" stop-color="#091d49" />
-      <stop offset=".56" stop-color="#06205c" />
-      <stop offset=".81" stop-color="#0d1e4b" />
-      <stop offset="1" stop-color="#142148" />
-    </linearGradient>
-    <radialGradient id="fa-diffusion">
-      <stop offset="0" stop-color="#416cff" />
-      <stop offset=".55" stop-color="#4266fd" />
-      <stop offset=".622" stop-color="#799ffc" />
-      <stop offset=".646" stop-color="#5e89f4" />
-      <stop offset=".675" stop-color="#4c81f6" />
-      <stop offset=".746" stop-color="#305ec2" />
-      <stop offset=".813" stop-color="#204d9f" stop-opacity=".97" />
-      <stop offset=".885" stop-color="#164388" stop-opacity=".89" />
-      <stop offset="1" stop-color="#0b3678" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="fa-tube">
-      <stop stop-color="#398aff" stop-opacity=".64" />
-      <stop offset=".38" stop-color="#237cfb" stop-opacity=".48" />
-      <stop offset=".69" stop-color="#1575fa" stop-opacity=".2" />
-      <stop offset="1" stop-color="#1060be" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="fa-streak">
-      <stop stop-color="#309bff" stop-opacity=".8" />
-      <stop offset=".44" stop-color="#1184ff" stop-opacity=".46" />
-      <stop offset="1" stop-color="#006bdb" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="fa-bandmask">
-      <stop offset=".53" stop-color="#fff" stop-opacity="0" />
-      <stop offset=".68" stop-color="#fff" />
-      <stop offset=".795" stop-color="#fff" stop-opacity=".77" />
-      <stop offset=".935" stop-color="#fff" stop-opacity=".08" />
-      <stop offset="1" stop-color="#fff" stop-opacity="0" />
-    </radialGradient>
-    <pattern id="fa-phosphor" width="4" height="5.1" patternUnits="userSpaceOnUse">
-      <path fill="#07173e" fill-opacity=".21" d="M0 0H4V1.9H0Z" />
-      <path fill="#d4f8ff" fill-opacity=".14" d="M0 2.7H4V4H0Z" />
-    </pattern>
-    <mask id="fa-band" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
-      <circle cx="512" cy="512" r="454" fill="url(#fa-bandmask)" />
-    </mask>
     <linearGradient id="fa-cobalt" x1=".45" y1="0" x2=".53" y2="1">
       <stop stop-color="#2e49fb" />
       <stop offset=".32" stop-color="#2848ef" />
@@ -136,19 +93,6 @@
     </linearGradient>
   </defs>
   <g transform="translate(0 0)">
-    <g id="ambient">
-      <path d="M0 0H1024V1024H0Z" fill="url(#fa-night)" />
-      <circle cx="512" cy="512" r="511" fill="url(#fa-diffusion)" />
-      <ellipse cx="465" cy="157" rx="129" ry="181" fill="url(#fa-tube)" />
-      <ellipse cx="575" cy="144" rx="105" ry="167" fill="url(#fa-tube)" opacity=".86" />
-      <ellipse cx="184" cy="160" rx="112" ry="190" fill="url(#fa-tube)" opacity=".35" />
-      <ellipse cx="860" cy="172" rx="96" ry="196" fill="url(#fa-tube)" opacity=".29" />
-      <ellipse cx="153" cy="682" rx="294" ry="70" fill="url(#fa-streak)" opacity=".8" />
-      <ellipse cx="814" cy="683" rx="282" ry="83" fill="url(#fa-streak)" opacity=".49" />
-      <ellipse cx="491" cy="912" rx="404" ry="91" fill="url(#fa-tube)" opacity=".48" />
-      <ellipse cx="489" cy="976" rx="279" ry="70" fill="url(#fa-tube)" opacity=".28" />
-      <path fill="url(#fa-phosphor)" mask="url(#fa-band)" d="M0 0H1024V1024H0Z" />
-    </g>
     <g id="disk">
       <circle cx="512" cy="512" r="319.6" fill="url(#fa-cobalt)" />
       <circle cx="512" cy="512" r="351" fill="url(#fa-rimhalo)" />

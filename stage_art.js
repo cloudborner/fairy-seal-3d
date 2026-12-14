@@ -8,13 +8,13 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio
   const [c1, c2, c3] = canvases;
 
   const offFairy = document.createElement("canvas");
-  offFairy.width = 420;
-  offFairy.height = 420;
+  offFairy.width = 560;
+  offFairy.height = 560;
   const fairyEye = DynamicAiEye ? new DynamicAiEye(offFairy, "fairy") : null;
 
   const offYoukai = document.createElement("canvas");
-  offYoukai.width = 420;
-  offYoukai.height = 420;
+  offYoukai.width = 560;
+  offYoukai.height = 560;
   const youkaiEye = DynamicAiEye ? new DynamicAiEye(offYoukai, "youkai") : null;
 
   // 预生成固定微粒池（零每帧 GC）
@@ -180,8 +180,8 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio
     const w = c1.width;
     const h = c1.height;
     const cx = w * 0.48;
-    const cy = h * 0.38;
-    const baseR = Math.min(w * 0.36, h * 0.24);
+    const cy = h * 0.40;
+    const baseR = Math.min(w * 0.39, h * 0.255);
 
     const bg = ctx.createRadialGradient(cx, cy, baseR * 0.1, cx, cy, Math.max(w, h) * 0.85);
     bg.addColorStop(0, blueCore[Math.round(f * 64)]);
@@ -255,10 +255,10 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio
         gazeY: ptr.y * (0.4 + f * 0.6),
       });
       fairyEye.render(now, dt);
-      const eyeSize = baseR * (1.76 + f * 0.08);
+      const eyeSize = baseR * (1.92 + f * 0.08);
       ctx.save();
       ctx.shadowColor = "#38bdf8";
-      ctx.shadowBlur = 24 + f * 20;
+      ctx.shadowBlur = 14 + f * 14;
       ctx.drawImage(offFairy, cx - eyeSize / 2, cy - eyeSize / 2, eyeSize, eyeSize);
       ctx.restore();
     }
@@ -388,8 +388,8 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio
     const w = c3.width;
     const h = c3.height;
     const cx = w * 0.52;
-    const cy = h * 0.38;
-    const baseR = Math.min(w * 0.36, h * 0.24);
+    const cy = h * 0.40;
+    const baseR = Math.min(w * 0.39, h * 0.255);
 
     const bg = ctx.createRadialGradient(cx, cy, baseR * 0.1, cx, cy, Math.max(w, h) * 0.85);
     bg.addColorStop(0, redCore[Math.round(f * 64)]);
@@ -462,16 +462,16 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio
       const breath = 0.20 + f * 0.28 + 0.10 * Math.sin(now * 3.1 + 1.2);
       youkaiEye.setState({
         speaking: f > 0.45,
-        mood: f > 0.35 ? "furious" : "intrigued",
+        mood: "smirk",
         idlePulse: breath,
         gazeX: ptr.x * (0.4 + f * 0.6),
         gazeY: ptr.y * (0.4 + f * 0.6),
       });
       youkaiEye.render(now, dt);
-      const eyeSize = baseR * (1.82 + f * 0.08);
+      const eyeSize = baseR * (1.94 + f * 0.08);
       ctx.save();
       ctx.shadowColor = "#ff2a6d";
-      ctx.shadowBlur = 26 + f * 22;
+      ctx.shadowBlur = 16 + f * 14;
       ctx.drawImage(offYoukai, cx - eyeSize / 2, cy - eyeSize / 2, eyeSize, eyeSize);
       ctx.restore();
     }

@@ -262,6 +262,8 @@ const eyeSheets = [];
 globalThis.Image = class {
   async decode() {
     const svg = readFileSync(fileURLToPath(this.src), "utf8");
+    assert(!/id="ambient"/.test(svg), "eye atlas must exclude full-frame ambient background");
+    assert(/id="(?:disk|rim)"/.test(svg), "eye atlas must preserve the circular eye disk/rim");
     assert(svg.includes('viewBox="0 0 2048 1600"'));
     assert(!/<script|<foreignObject|<text|onload=/i.test(svg));
     eyeSheets.push(this.src);
@@ -269,14 +271,15 @@ globalThis.Image = class {
 };
 function eyeCanvas() {
   const canvas = {width: 512, height: 512, draws: 0};
-  const ctx = new Proxy({canvas, drawImage() { canvas.draws++; }}, {
+  const grad = { addColorStop: noop };
+  const ctx = new Proxy({canvas, drawImage() { canvas.draws++; }, createRadialGradient: () => grad}, {
     get: (target, k) => target[k] ?? noop,
   });
   canvas.getContext = () => ctx;
   return canvas;
 }
 document.createElement = eyeCanvas;
-const { DynamicAiEye } = await import(source("ai_eye.js"));
+const { DynamicAiEye, LegacyBossEye } = await import(source("ai_eye.js"));
 const tracks = await import(source("eye_tracks.mjs"));
 for (const role of ["fairy", "youkai"]) {
   const html = readFileSync(fileURLToPath(source("tools/expressions/" +
@@ -301,4 +304,20 @@ for (const role of ["fairy", "youkai"]) {
   }
 }
 assert.equal(eyeSheets.length, 2);
-console.log("PASS: supplied eye keyframes, shared SVG layers, expression playback and offscreen warmup");
+const transEye = new DynamicAiEye(eyeCanvas(), "youkai");
+transEye.setState({ mood: "smug", speaking: false });
+transEye.render(10, 0.016, true);
+assert(transEye.frame[2] < 270, `smug should map to open round eye, got yM=${transEye.frame[2]}`);
+transEye.setState({ mood: "smirk", speaking: true });
+transEye.render(10.15, 0.15, true);
+assert(transEye.frame[2] > 280 && transEye.frame[2] < 490, `smug->smirk mid-transition should ease smoothly, got yM=${transEye.frame[2]}`);
+transEye.render(10.55, 0.40, true);
+assert(transEye.frame[2] > 500, `smirk should settle to sinister crescent smile, got yM=${transEye.frame[2]}`);
+const legacyBossCanvas = eyeCanvas();
+const legacyBossEye = new LegacyBossEye(legacyBossCanvas, "youkai");
+for (const mood of ["smug", "smirk", "shaken", "furious", "intrigued", "dying"]) {
+  legacyBossEye.setState({ mood, speaking: true, hitFlash: 0.25, frozen: mood === "shaken" });
+  legacyBossEye.render(3.0, 1/30);
+}
+assert.ok(legacyBossCanvas.draws === 0 && legacyBossEye.mood === "dying");
+console.log("PASS: supplied eye keyframes, shared SVG layers, smooth expression transitions, offscreen warmup and LegacyBossEye");
