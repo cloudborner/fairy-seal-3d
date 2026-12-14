@@ -965,6 +965,9 @@ body.menu-mode #overlay-canvas {
 }
 
 .title-split-stage {
+  /* Reserve the middle for the title, and bring the eyes inward on wider screens. */
+  --eye-center: clamp(14.5%, 50% - 508px, 18%);
+  --eye-size: min(24vw, 50vh, 340px);
   position: relative;
   flex: 1;
   width: 100%;
@@ -1008,7 +1011,7 @@ body.menu-mode #overlay-canvas {
 .title-watermark {
   position: absolute;
   top: 7%;
-  font-size: clamp(48px, 8vw, 112px);
+  font-size: min(8vw, 14vh, 112px);
   font-weight: 900;
   letter-spacing: 10px;
   opacity: 0.09;
@@ -1029,15 +1032,37 @@ body.menu-mode #overlay-canvas {
 
 .title-eye-stage {
   position: absolute;
-  top: 53%;
-  left: 17%;
+  top: 50%;
+  left: var(--eye-center);
   transform: translate(-50%, -50%);
-  width: min(24vw, 50vh, 340px);
-  height: min(24vw, 50vh, 340px);
+  width: var(--eye-size);
+  height: var(--eye-size);
   z-index: 3;
+  --eye-light: 92 206 255;
+  --eye-shadow: 1 7 50;
 }
 
-.title-col-youkai .title-eye-stage { left: 83%; }
+.title-col-youkai .title-eye-stage {
+  left: calc(100% - var(--eye-center));
+  --eye-light: 255 109 158;
+  --eye-shadow: 42 0 25;
+}
+
+/* The white rim is at 320 × 1.4 of the 512-unit radius. Keep the lighting
+   static behind the animated canvas so it doesn't blur on every redraw. */
+.title-eye-stage::before {
+  content: "";
+  position: absolute;
+  inset: 6.25%;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow:
+    0 -3px 14px rgb(var(--eye-light) / 0.48),
+    0 5px 10px rgb(var(--eye-shadow) / 0.6),
+    0 20px 32px -5px rgb(var(--eye-shadow) / 0.8),
+    0 0 64px 6px rgb(var(--eye-light) / 0.32);
+}
 
 .title-hero {
   position: absolute;
@@ -1064,9 +1089,9 @@ body.menu-mode #overlay-canvas {
 }
 
 .title-main-h1 {
-  font-size: clamp(38px, 5.2vw, 66px);
+  font-size: min(4.55vw, 66px);
   font-weight: 900;
-  letter-spacing: 3px;
+  letter-spacing: min(0.2vw, 3px);
   color: #f8fafc;
   text-shadow: 0 6px 28px rgba(0, 0, 0, 0.92), 0 0 36px rgba(56, 189, 248, 0.45);
   white-space: nowrap;
@@ -1137,6 +1162,21 @@ body.menu-mode #overlay-canvas {
 .title-mini-btn:hover {
   border-color: #fde047;
   color: #fde047;
+}
+
+/* Stack the title below the eyes when a horizontal row would squeeze the controls. */
+@media (max-width: 760px), (orientation: portrait) {
+  .title-split-stage {
+    --eye-center: 25%;
+    --eye-size: min(39vw, 32vh, 340px);
+  }
+  .title-watermark { font-size: min(7vw, 7vh); letter-spacing: 0.5vw; top: 4%; }
+  .title-eye-stage { top: 29%; }
+  .title-hero { top: 65%; width: 100%; padding: 0; }
+  .title-main-h1 { font-size: min(8.6vw, 8vh, 66px); }
+  .title-pill { font-size: min(2.6vw, 11px); letter-spacing: 0.4vw; margin-bottom: 1.5vh; }
+  .title-cta-btn { margin-top: 2vh; padding: min(2vh, 15px) min(6vw, 46px); font-size: min(4vw, 17px); }
+  .title-foot-bar { left: 3vw; right: 3vw; bottom: 2vh; }
 }
 
 /* ② 独立全屏三斜栏选关界面（0 PNG / 无方框卡片，纯 60FPS 动态三幕） */
