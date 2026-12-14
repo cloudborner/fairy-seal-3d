@@ -24,6 +24,7 @@
       "index.html",
       "style.css",
       "game3d.js",
+      "battle_look.js",
       "battle_runtime.js",
       "render_quality.mjs",
       "recognizer.js",

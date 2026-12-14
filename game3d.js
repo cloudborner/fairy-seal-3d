@@ -1,4 +1,5 @@
 import { initialQuality, detectGraphics, qualityPlan, createPacingCheck, createFrameClock, createRenderProfile } from "./render_quality.mjs?v=20261214_auto2";
+import { createBattleLook } from "./battle_look.js?v=20261214_b1";
 import * as THREE from "three";
 import { createRunScope, createPool, disposeOwnedTree } from "./battle_runtime.js?v=20261214_full1";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -104,7 +105,9 @@ const DARK_SPRITE_FRAG = `
     if (alpha < 0.02) discard;
     vec3 col = tex.rgb * 1.15;
     if (uFrozen > 0.5) {
-      col = mix(col, vec3(0.35, 0.88, 1.0), 0.52);
+      vec2 frost = abs(fract(vec2(vUv.x + vUv.y*0.56, vUv.x - vUv.y*0.56)*7.0) - 0.5);
+      float vein = smoothstep(0.44,0.5,max(frost.x,frost.y));
+      col = mix(col, vec3(0.22, 0.66, 0.92), 0.44) + vec3(0.4,0.75,0.92) * vein * 0.5;
     }
     col = mix(col, vec3(1.0, 0.96, 0.85), uHitFlash * 0.85);
     gl_FragColor = vec4(col, alpha);
@@ -122,7 +125,9 @@ const ALPHA_SPRITE_FRAG = `
     if (tex.a < 0.04) discard;
     vec3 col = tex.rgb * 1.12;
     if (uFrozen > 0.5) {
-      col = mix(col, vec3(0.35, 0.88, 1.0), 0.52);
+      vec2 frost = abs(fract(vec2(vUv.x + vUv.y*0.56, vUv.x - vUv.y*0.56)*7.0) - 0.5);
+      float vein = smoothstep(0.44,0.5,max(frost.x,frost.y));
+      col = mix(col, vec3(0.22, 0.66, 0.92), 0.44) + vec3(0.4,0.75,0.92) * vein * 0.5;
     }
     col = mix(col, vec3(1.0, 0.96, 0.85), uHitFlash * 0.85);
     gl_FragColor = vec4(col, tex.a);
@@ -635,68 +640,11 @@ obsidianFloor.rotation.x = -Math.PI / 2;
 obsidianFloor.position.set(0, -0.09, -12);
 arenaDeckGroup.add(obsidianFloor);
 
-const arenaPlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(38, 48),
-  new THREE.MeshBasicMaterial({
-    map: arenaTex,
-    color: 0x5c9bd6,
-    transparent: true,
-    opacity: 0.34,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  })
-);
+const battleLook = createBattleLook(arenaTex);
+const arenaPlane = new THREE.Mesh(new THREE.PlaneGeometry(38, 48), battleLook.deck);
 arenaPlane.rotation.x = -Math.PI / 2;
 arenaPlane.position.set(0, -0.04, -10);
 arenaDeckGroup.add(arenaPlane);
-
-// 透视纵向青色光轨 + 琥珀金边轨
-const gridLinePts = [];
-const goldLinePts = [];
-for (let i = -9; i <= 9; i++) {
-  const x = i * 2.1;
-  if (Math.abs(i) === 4 || Math.abs(i) === 7) {
-    goldLinePts.push(x, 0.02, -38, x, 0.02, 13);
-  } else {
-    gridLinePts.push(x, 0.015, -38, x, 0.015, 13);
-  }
-}
-// 静态横向刻度参考线
-for (let z = -36; z <= 12; z += 4) {
-  gridLinePts.push(-19, 0.012, z, 19, 0.012, z);
-}
-const cyanGridGeo = new THREE.BufferGeometry();
-cyanGridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridLinePts, 3));
-arenaDeckGroup.add(new THREE.LineSegments(
-  cyanGridGeo,
-  new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.28 })
-));
-const goldGridGeo = new THREE.BufferGeometry();
-goldGridGeo.setAttribute("position", new THREE.Float32BufferAttribute(goldLinePts, 3));
-arenaDeckGroup.add(new THREE.LineSegments(
-  goldGridGeo,
-  new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.34 })
-));
-
-// 动态从远端地平线向前滚动的脉冲光条
-const floorPulseBars = [];
-for (let i = 0; i < 10; i++) {
-  const isGold = i % 3 === 0;
-  const bar = new THREE.Mesh(
-    new THREE.PlaneGeometry(34, isGold ? 0.14 : 0.08),
-    new THREE.MeshBasicMaterial({
-      color: isGold ? 0xfacc15 : 0x38bdf8,
-      transparent: true,
-      opacity: isGold ? 0.34 : 0.22,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  bar.rotation.x = -Math.PI / 2;
-  bar.position.set(0, 0.025, -38 + i * 5.0);
-  arenaDeckGroup.add(bar);
-  floorPulseBars.push({ mesh: bar, phase: i / 10, isGold });
-}
 
 // 两侧赛博全息光柱阵（6 对 = 12 根，构建立体纵深走廊）
 const corridorPylons = [];
@@ -704,6 +652,11 @@ const pylonBodyMat = new THREE.MeshStandardMaterial({ color: 0x0c1933, metalness
 const pylonStripMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82 });
 const pylonGoldMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.72 });
 const pylonBodies = new THREE.InstancedMesh(new THREE.BoxGeometry(0.46, 4.8, 0.46), pylonBodyMat, 12);
+// Additive halos have no depth writes and can share one draw call.
+const pylonHalos = new THREE.InstancedMesh(
+  new THREE.RingGeometry(0.45, 0.82, 20).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.42,
+    blending: THREE.AdditiveBlending, depthWrite: false }), 12);
 const pylonMatrix = new THREE.Matrix4();
 for (const zPos of [-30, -22, -14, -6, 2, 9.5]) {
   for (const side of [-1, 1]) {
@@ -716,20 +669,15 @@ for (const zPos of [-30, -22, -14, -6, 2, 9.5]) {
     const crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.038, 8, 24), pylonGoldMat);
     crownRing.rotation.x = Math.PI / 2;
     crownRing.position.y = 4.95;
-    const baseGlow = new THREE.Mesh(
-      new THREE.RingGeometry(0.45, 0.82, 20),
-      new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending })
-    );
-    baseGlow.rotation.x = -Math.PI / 2;
-    baseGlow.position.y = 0.03;
-    pg.add(strip, crownRing, baseGlow);
+    pylonHalos.setMatrixAt(corridorPylons.length, pylonMatrix.makeTranslation(side * 15.8, 0.03, zPos));
+    pg.add(strip, crownRing);
     arenaDeckGroup.add(pg);
     corridorPylons.push({ group: pg, crownRing, zPos, side });
   }
 }
 
 pylonBodies.instanceMatrix.needsUpdate = true;
-arenaDeckGroup.add(pylonBodies);
+arenaDeckGroup.add(pylonBodies, pylonHalos);
 
 // 远端地平线赛博穹门与柔光星雾光晕（用径向渐变贴图消除矩形硬边）
 const horizonGroup = new THREE.Group();
@@ -823,15 +771,12 @@ fairyCoreGroup.add(innerGear);
 
 const coreOrb = new THREE.Mesh(
   new THREE.IcosahedronGeometry(0.72, 2),
-  new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 2.1, roughness: 0.08 })
+  battleLook.core
 );
 coreOrb.position.y = 0.35;
 fairyCoreGroup.add(coreOrb);
 
-const shieldDome = new THREE.Mesh(
-  new THREE.IcosahedronGeometry(2.55, 1),
-  new THREE.MeshBasicMaterial({ color: 0x34d399, wireframe: true, transparent: true, opacity: 0.0 })
-);
+const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(2.55, 36, 22), battleLook.shield);
 shieldDome.position.y = 0.3;
 fairyCoreGroup.add(shieldDome);
 
@@ -1514,6 +1459,7 @@ function pinchReleaseRatio() { return game.controlMode === "mouse" ? PINCH_RELEA
 
 function resetGame(startNow = true, opts = {}) {
   battleRun.reset();
+  battleLook.reset();
   detachCaptionInput?.();
   cancelPendingInput();
   game.agentBusy = false;
@@ -1884,6 +1830,8 @@ function makeTimedMeshPool(geometry, limit) {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
       transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
     }));
+    // One transparent pass suffices for thin additive rings.
+    if (geometry === ringFxGeo) mesh.material.forceSinglePass = true;
     mesh.userData.releaseFx = pool.release;
     return mesh;
   }, limit, disposeOwnedTree);
@@ -2014,46 +1962,49 @@ function spawnIceLance3D(startPos, targetPos, onImpact = null) {
   });
 }
 
-function spawnIceSpikes3D(centerPos, radius = 5.5) {
-  const grp = new THREE.Group();
-  grp.position.set(centerPos.x, 0.02, centerPos.z);
-  const mats = [];
-  const spikeMat = new THREE.MeshStandardMaterial({
-    color: 0xe0f2fe,
-    emissive: 0x0284c7,
-    emissiveIntensity: 1.35,
-    metalness: 0.25,
-    roughness: 0.12,
-    transparent: true,
-    opacity: 0.9,
-  });
-  mats.push(spikeMat);
-  // 中心主冰柱 + 外圈 7 根斜刺冰晶丛
-  const mainSpike = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.4, 6), spikeMat);
-  mainSpike.position.y = 2.0;
-  grp.add(mainSpike);
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + Math.random() * 0.25;
-    const dist = 1.4 + Math.random() * Math.min(3.6, radius * 0.45);
-    const h = 2.0 + Math.random() * 2.1;
-    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.36 + Math.random() * 0.24, h, 5), spikeMat);
-    sp.position.set(Math.cos(a) * dist, h * 0.44, Math.sin(a) * dist);
-    sp.rotation.z = -Math.cos(a) * 0.34;
-    sp.rotation.x = Math.sin(a) * 0.34;
-    grp.add(sp);
-  }
-  // 地面冰霜六边形法印
-  const hexFrost = new THREE.Mesh(
-    new THREE.RingGeometry(radius * 0.45, radius * 0.56, 6),
-    new THREE.MeshBasicMaterial({ color: 0x67e8f9, side: THREE.DoubleSide, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  hexFrost.rotation.x = -Math.PI / 2;
-  hexFrost.position.y = 0.08;
-  mats.push(hexFrost.material);
-  grp.add(hexFrost);
+// Keep the entire crystal cluster together. Its shard matrices change only on spawn.
+const spikeTransform = new THREE.Object3D();
+const frostPool = createPool(() => {
+  const group = new THREE.Group();
+  const spikes = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 6), new THREE.MeshStandardMaterial({
+    color: 0xc6eeff, emissive: 0x036da0, emissiveIntensity: 0.78, metalness: 0.25,
+    roughness: 0.17, flatShading: true, transparent: true,
+  }), 8);
+  const sigil = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.56, 6),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  sigil.rotation.x = -Math.PI / 2;
+  sigil.position.y = 0.08;
+  group.add(spikes, sigil);
+  group.userData.releaseFx = frostPool.release;
+  return group;
+}, 4, group => {
+  group.children[0].dispose();
+  disposeOwnedTree(group);
+});
 
-  vfxGroup.add(grp);
-  game.vfx3d.push({ kind: "ice_cluster", mesh: grp, mats, life: 1.25, maxLife: 1.25 });
+function spawnIceSpikes3D(centerPos, radius = 5.5) {
+  const group = frostPool.acquire();
+  const [spikes, sigil] = group.children;
+  group.position.set(centerPos.x, 0.02, centerPos.z);
+  group.scale.set(1, 0.15, 1);
+  sigil.scale.setScalar(radius);
+  spikes.material.opacity = sigil.material.opacity = 0.90;
+  const t = spikeTransform;
+  for (let i = 0; i < 8; i++) {
+    const a = i ? ((i - 1) / 7) * Math.PI * 2 + Math.random() * 0.25 : 0;
+    const dist = i ? 1.4 + Math.random() * Math.min(3.6, radius * 0.45) : 0;
+    const height = i ? 2.0 + Math.random() * 2.1 : 4.4;
+    const width = i ? 0.36 + Math.random() * 0.24 : 0.75;
+    t.position.set(Math.cos(a) * dist, height * 0.44, Math.sin(a) * dist);
+    t.scale.set(width, height, width);
+    t.rotation.set(Math.sin(a) * 0.34, 0, i ? -Math.cos(a) * 0.34 : 0);
+    t.updateMatrix();
+    spikes.setMatrixAt(i, t.matrix);
+  }
+  spikes.instanceMatrix.needsUpdate = true;
+  spikes.computeBoundingSphere();
+  vfxGroup.add(group);
+  game.vfx3d.push({ kind: "ice_cluster", mesh: group, mats: [spikes.material, sigil.material], life: 1.25, maxLife: 1.25 });
 }
 
 // Z 技能具象 3D 巨型烈焰火球（高耗高伤单发火球精准陨落 -> 炸出熔岩焦坑与半球火浪冲击波！）
@@ -2079,6 +2030,7 @@ function spawnMeteor3D(targetPos, blastRadius = 4.6, scaleMult = 1.38) {
     new THREE.ConeGeometry(1.35, 6.2, 12, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })
   );
+  tail.material.forceSinglePass = true;
   tail.position.y = 3.2;
   grp.add(rock, magmaCrust, fireShell, tail);
 
@@ -2117,6 +2069,7 @@ function spawnMeteor3D(targetPos, blastRadius = 4.6, scaleMult = 1.38) {
 
       const domeMat = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
       const dome = new THREE.Mesh(new THREE.SphereGeometry(1.0, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
+      domeMat.forceSinglePass = true;
       dome.position.set(groundHit.x, 0.05, groundHit.z);
       vfxGroup.add(dome);
       game.vfx3d.push({ kind: "ring", mesh: dome, life: 0.44, maxLife: 0.44, maxScale: blastRadius * 0.92 });
@@ -2131,22 +2084,27 @@ function spawnMeteor3D(targetPos, blastRadius = 4.6, scaleMult = 1.38) {
 }
 
 // O 五指护盾具象 3D 六棱能量壁垒
-function spawnHexBarrier3D() {
-  const grp = new THREE.Group();
-  grp.position.set(CORE_POS.x, 1.6, CORE_POS.z - 2.3);
-  const mats = [];
+const barrierPool = createPool(() => {
+  const mesh = new THREE.InstancedMesh(new THREE.RingGeometry(0.79, 0.89, 6),
+    new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), 5);
+  const matrix = new THREE.Matrix4();
   for (let i = -2; i <= 2; i++) {
-    const hex = new THREE.Mesh(
-      new THREE.RingGeometry(0.75, 0.92, 6),
-      new THREE.MeshBasicMaterial({ color: 0x34d399, side: THREE.DoubleSide, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    hex.position.set(i * 1.45, Math.abs(i) === 1 ? 0.55 : 0, Math.abs(i) * 0.38);
-    hex.rotation.y = -i * 0.22;
-    mats.push(hex.material);
-    grp.add(hex);
+    matrix.makeRotationY(-i * 0.22).setPosition(i * 1.45, Math.abs(i) === 1 ? 0.55 : 0, Math.abs(i) * 0.38);
+    mesh.setMatrixAt(i + 2, matrix);
   }
-  vfxGroup.add(grp);
-  game.vfx3d.push({ kind: "group_fade", mesh: grp, mats, life: 1.05, maxLife: 1.05 });
+  mesh.position.set(CORE_POS.x, 1.6, CORE_POS.z - 2.3);
+  mesh.userData.releaseFx = barrierPool.release;
+  return mesh;
+}, 3, mesh => {
+  mesh.dispose();
+  disposeOwnedTree(mesh);
+});
+
+function spawnHexBarrier3D() {
+  const mesh = barrierPool.acquire();
+  mesh.material.opacity = 0.88;
+  vfxGroup.add(mesh);
+  game.vfx3d.push({ kind: "group_fade", mesh, mats: [mesh.material], life: 1.05, maxLife: 1.05 });
 }
 
 function addEnemyGroundAnchor(grp, hoverY, ringColor, ringRadius) {
@@ -2154,7 +2112,7 @@ function addEnemyGroundAnchor(grp, hoverY, ringColor, ringRadius) {
     new THREE.RingGeometry(ringRadius * 0.78, ringRadius, 32),
     new THREE.MeshBasicMaterial({
       color: ringColor,
-      side: THREE.DoubleSide,
+      side: THREE.DoubleSide, forceSinglePass: true,
       transparent: true,
       opacity: 0.55,
       blending: THREE.AdditiveBlending,
@@ -2819,6 +2777,7 @@ function castGlyphSpell(glyph, strokePts = []) {
   const hasJammer = game.enemies.some((x) => x.kind === "disruptor" && x.hp > 0);
   game.sp = Math.min(game.maxSp, game.sp + (hasJammer ? 0.5 : 1.0));
   game.lastCastAt = now;
+  battleLook.cast(glyph);
   game.spellsCast += 1;
   game.telemetry.spellCounts[glyph] = (game.telemetry.spellCounts[glyph] || 0) + 1;
   game.runSpellCounts[glyph] = (game.runSpellCounts[glyph] || 0) + 1;
@@ -6681,13 +6640,6 @@ function animate(ts) {
   if (!phase2Cutscene.isActive()) coreLight.color.setHex(game.sp >= game.maxSp ? 0xe879f9 : 0x38bdf8);
   starPoints.rotation.y = now * 0.015;
 
-  // 透视地面滚动脉冲光条
-  for (const b of floorPulseBars) {
-    const u = (b.phase + now * 0.16) % 1;
-    b.mesh.position.z = -38 + u * 50;
-    const edgeFade = Math.sin(u * Math.PI);
-    b.mesh.material.opacity = (b.isGold ? 0.36 : 0.24) * edgeFade;
-  }
   // 两侧光柱顶部金环呼吸脉动
   for (const py of corridorPylons) {
     py.crownRing.position.y = 4.95 + Math.sin(now * 2.2 + py.zPos * 0.2) * 0.14;
@@ -6696,12 +6648,7 @@ function animate(ts) {
   horizonArchOuter.material.opacity = 0.36 + Math.sin(now * 1.6) * 0.08;
   horizonArchInner.material.opacity = 0.26 + Math.cos(now * 2.1) * 0.08;
 
-  // 3D 护盾穹顶可视化
-  const shieldTargetOp = game.shield > 0.5 ? 0.34 : 0.0;
-  shieldDome.material.opacity += (shieldTargetOp - shieldDome.material.opacity) * (1 - Math.pow(0.85, rawDt * 60));
-  shieldDome.visible = shieldTargetOp > 0 || shieldDome.material.opacity > 0.002;
-  shieldDome.rotation.y = now * 0.5;
-  shieldDome.rotation.x = now * 0.3;
+  shieldDome.visible = battleLook.update(game, now, rawDt, horizonArchOuter.material, coreFloorHalo.material);
 
   // 3D 光标跟随与速度（默认关闭全屏画符时不污染主战场，仅全屏画符开启或捏指裂隙时现身）
   game.cursor.speed = Math.hypot(game.cursor.x - game.cursor.prevX, game.cursor.y - game.cursor.prevY) / Math.max(0.005, rawDt);
@@ -6732,6 +6679,7 @@ function animate(ts) {
   // 3D 粒子与特效更新
   {
     let n = 0;
+    const particleDrag = Math.pow(0.94, dt * 60);
     const particles = game.particles3d;
     for (const p of particles) {
       p.life -= dt;
@@ -6747,7 +6695,7 @@ function animate(ts) {
         p.vel.x *= 0.78;
         p.vel.z *= 0.78;
       }
-      p.vel.multiplyScalar(0.94);
+      p.vel.multiplyScalar(particleDrag);
       p.rx += dt * 6;
       p.ry += dt * 5;
       const fade = Math.max(0, p.life / p.maxLife);
@@ -7726,12 +7674,17 @@ function drawOverlay2D(dt, now) {
     oCtx.globalAlpha = a;
     oCtx.strokeStyle = "#67e8f9";
     oCtx.shadowColor = "#38bdf8";
-    oCtx.shadowBlur = 14;
+    oCtx.shadowBlur = quality.eco ? 0 : 10;
     oCtx.lineWidth = 4 * a + 1.2;
     oCtx.lineCap = "round";
     oCtx.beginPath();
     oCtx.moveTo(sf.x - dx, sf.y - dy);
     oCtx.lineTo(sf.x + dx, sf.y + dy);
+    if (quality.eco) glowStroke(oCtx, "#38bdf8", 11 * a, 0.28);
+    oCtx.stroke();
+    oCtx.shadowBlur = 0;
+    oCtx.strokeStyle = "#f0ffff";
+    oCtx.lineWidth = 1.8 * a;
     oCtx.stroke();
     oCtx.restore();
   }
@@ -7765,12 +7718,13 @@ function drawOverlay2D(dt, now) {
     oCtx.lineCap = "round";
     oCtx.lineJoin = "round";
     oCtx.shadowColor = lf.color;
-    oCtx.shadowBlur = 22;
+    oCtx.shadowBlur = quality.eco ? 0 : 16;
     oCtx.strokeStyle = lf.color;
     oCtx.lineWidth = 5.5 * a + 1.5;
     oCtx.beginPath();
     oCtx.moveTo(pts[0].x, pts[0].y);
     for (let k = 1; k < pts.length; k++) oCtx.lineTo(pts[k].x, pts[k].y);
+    if (quality.eco) glowStroke(oCtx, lf.color, 12 * a, 0.32);
     oCtx.stroke();
 
     // 炽白核心电弧

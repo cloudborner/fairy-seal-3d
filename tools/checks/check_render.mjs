@@ -220,3 +220,19 @@ comic.skip();
 assert.equal(done, 1);
 assert.equal(stage.children.length, 0);
 console.log('PASS: ten panels, one-image lookahead, rapid page changes, stale callback, skip/replay.');
+
+// The shield and deck share one set of uniforms and must reset between runs.
+const { createBattleLook } = await import(source('battle_look.js'));
+const look = createBattleLook(null);
+const arch = { color: new T.Color() }, halo = { color: new T.Color() };
+const fight = { shield: 25, enemies: [], isFinalBossFight: false };
+look.cast("V");
+assert.ok(look.update(fight, 1, 0.05, arch, halo));
+assert.ok(look.deck.uniforms.uCast.value > 0);
+fight.shield = 0;
+look.update(fight, 1.05, 0.05, arch, halo);
+assert.equal(look.shield.uniforms.uHit.value, 1);
+look.reset();
+assert.equal(look.update(fight, 2, 0.05, arch, halo), false);
+assert.equal(look.deck.uniforms.uCast.value, 0);
+console.log("PASS: deck response, shield ripple and restart cleanup");
