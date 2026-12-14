@@ -1,3 +1,4 @@
+import { initialQuality, detectGraphics, qualityPlan, createPacingCheck, createFrameClock, createRenderProfile } from "./render_quality.mjs?v=20261214_auto2";
 import * as THREE from "three";
 import { createRunScope, createPool, disposeOwnedTree } from "./battle_runtime.js?v=20261214_full1";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -9,7 +10,7 @@ import { DynamicAiEye } from "./ai_eye.js?v=20261213_p17";
 import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_full1";
 import { createTutorial } from "./tutorial.js?v=20261214_full1";
 import { createPrologue } from "./prologue.js?v=20261214_full1";
-import { createStageArtRenderer } from "./stage_art.js?v=20261214_full1";
+import { createStageArtRenderer } from "./stage_art.js?v=20261214_auto2";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
 const battleRun = createRunScope();
@@ -164,6 +165,11 @@ const RIFT_VERT = `
 
 const RIFT_FRAG = `
   uniform float uTime;
+  // Line normal, signed offset and aperture in height-normalized screen units.
+  uniform vec4 uBladeA;
+  uniform vec4 uBladeB;
+  uniform float uImpact;
+  uniform float uCoop;
   uniform float uOpen;       // 0..1 裂隙撕开宽度与亮度
   uniform float uCharge;     // 0..1 拖拽蓄力预览强度
   uniform vec2 uP0;          // 归一化屏幕起点 (0..1)
@@ -195,7 +201,52 @@ const RIFT_FRAG = `
     return v;
   }
 
+  // Signed distance to a broken rim. Skip noise beyond its largest possible halo.
+  vec2 blade(vec2 p, vec4 line) {
+    float y = dot(p, line.xy) - line.z;
+    if (line.w < 0.0001 || abs(y) > line.w + 0.19) return vec2(1.0);
+    float x = dot(p, vec2(line.y, -line.x));
+    float wave = noise(vec2(x * 8.0, uTime * 2.0));
+    float tooth = noise(vec2(x * 48.0, uTime * 5.0));
+    float span = line.w * (0.69 + 0.43 * wave + 0.17 * tooth);
+    float axis = abs(y + line.w * (tooth - 0.5) * 0.25);
+    return vec2(axis - span, axis);
+  }
+
+  vec4 crossedRift(vec2 p) {
+    vec2 a = blade(p, uBladeA);
+    vec2 b = blade(p, uBladeB);
+    float edge = min(abs(a.x), abs(b.x));
+    float axis = min(a.y, b.y);
+    float inside = min(a.x, b.x);
+    float strength = smoothstep(0.0, 0.013, uBladeA.w);
+    vec3 dark = vec3(0.006, 0.004, 0.026);
+    if (edge > 0.16 && inside > 0.0) return vec4(dark, 0.39 * strength);
+    vec3 gold = vec3(1.0, 0.62, 0.05);
+    vec3 cyan = vec3(0.035, 0.67, 1.0);
+    vec3 tint = mix(vec3(0.74, 0.06, 1.0), gold, uCoop);
+    vec3 nearest = abs(a.x) < abs(b.x) ? tint : cyan;
+    vec3 col = dark;
+    if (inside < 0.0) {
+      // A single starfield covers the union, even at the crossing.
+      float cloud = fbm(p * 7.0 + vec2(0.38, -0.29) * uTime);
+      float star = pow(hash(floor(p * 295.0)), 64.0);
+      col += vec3(0.24, 0.07, 0.52) * cloud * cloud + vec3(0.82, 0.89, 1.0) * star;
+    }
+    float crossing = max(a.y, b.y);
+    col += 0.76 * (tint * exp(-86.0 * abs(a.x)) + cyan * exp(-86.0 * abs(b.x)));
+    col += (nearest * 0.32 + 0.68) * (1.0 - smoothstep(0.0007, 0.0028, edge));
+    col += vec3(1.1, 1.02, 0.91) * (uImpact * exp(-115.0 * axis) + exp(-55.0 * crossing));
+    col /= max(1.0, max(max(col.r, col.g), col.b) * 0.78);
+    float opacity = mix(0.39, 1.0, 1.0 - smoothstep(0.0, 0.07, inside));
+    return vec4(col, opacity * strength);
+  }
+
   void main() {
+    if (uBladeA.w > 0.0) {
+      gl_FragColor = crossedRift(vUv * vec2(uAspect, 1.0));
+      return;
+    }
     float riftActive = max(uOpen, uCharge);
     if (riftActive < 0.01) discard;
 
@@ -218,7 +269,9 @@ const RIFT_FRAG = `
     vec2 closest = aExt + ba * h;
     float signedD = dot(p - closest, nrm);
     // End caps contribute neither glow nor alpha. Do not run noise there.
-    if (h <= 0.0 || h >= 1.0) discard;
+    // Outside this band both the rim and core are below one 8-bit alpha step,
+    // including the maximum 0.039 displacement of the jagged edge.
+    if (h <= 0.0 || h >= 1.0 || abs(signedD) > 0.64) discard;
     float endFade = smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(0.94, 1.0, h));
 
     // 锯齿状撕裂扭曲
@@ -326,7 +379,8 @@ const ui = {
   btnSetTutorial: $("btn-set-tutorial"),
   btnSetPrologue: $("btn-set-prologue"),
   btnSetStages: $("btn-set-stages"),
-  chkSetPerformance: $("chk-set-performance"),
+  qualityChoice: $("quality-choice"),
+  qualityStatus: $("quality-status"),
   chkSetBgm: $("chk-set-bgm"),
   rngBgmVol: $("rng-bgm-vol"),
   bgmVolVal: $("bgm-vol-val"),
@@ -469,9 +523,19 @@ const CORE_POS = new THREE.Vector3(0, 0.95, 7.6);
 camera.position.copy(BASE_CAM_POS);
 camera.lookAt(BASE_CAM_LOOK);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+const PERF_MODE_KEY = "fairy3d_performance_mode";
+const QUALITY_PREF = "fairy3d_quality_v2";
+let qualityChoice = "auto";
+try { qualityChoice = initialQuality(localStorage.getItem(QUALITY_PREF), localStorage.getItem(PERF_MODE_KEY)); } catch (_) {}
+// Composer renders into offscreen targets. MSAA on its final fullscreen quad is redundant.
+const renderer = new THREE.WebGLRenderer({ antialias: false,
+  powerPreference: qualityChoice === "high" ? "high-performance" : "low-power" });
+const graphics = detectGraphics(renderer.getContext());
+const monitorPacing = createPacingCheck();
+const profile = new URLSearchParams(location.search).get("profile") === "1" ? createRenderProfile(renderer.getContext()) : null;
+let quality = qualityPlan(qualityChoice, graphics, window.innerWidth, window.innerHeight, window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(quality.scale);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.14;
 renderer.info.autoReset = false; // 每帧手动 reset，统计整条后处理链的 draw call（供性能监测）
@@ -479,13 +543,9 @@ ui.wrap.appendChild(renderer.domElement);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-// 只缩放泛光内部缓冲。EffectComposer 在初始化、DPR 改变和窗口调整时都会调用 setSize。
-const PERF_MODE_KEY = "fairy3d_performance_mode";
-let performanceMode = false;
-try { performanceMode = localStorage.getItem(PERF_MODE_KEY) === "1"; } catch (_) {}
 class BattleBloomPass extends UnrealBloomPass {
   setSize(width, height) {
-    const scale = performanceMode ? 0.5 : 1;
+    const scale = quality.bloom;
     super.setSize(Math.max(32, Math.round(width * scale)), Math.max(32, Math.round(height * scale)));
   }
 }
@@ -539,6 +599,7 @@ if (titleYoukaiEye) { titleYoukaiEye.setState({ speaking: false, mood: "intrigue
 const stageArt = createStageArtRenderer({
   canvases: [ui.canvasStage1, ui.canvasStage2, ui.canvasStage3],
   DynamicAiEye,
+  pixelRatio: () => quality.eco ? 1 : Math.min(window.devicePixelRatio || 1, 2),
 });
 const menuPointer = { x: 0, y: 0 };
 let hoveredStage = 0;
@@ -554,7 +615,7 @@ youkaiBossTex.colorSpace = THREE.SRGBColorSpace;
 const BOSS_EYE_INTERVAL = 1 / 30;
 let bossEyeLastAt = 0;
 // 镜头特写默认使用 1024 光瞳，性能模式只减少过场纹理上传量。
-const cutsceneEyeSize = () => performanceMode ? 640 : 1024;
+const cutsceneEyeSize = () => quality.eye;
 const youkaiBossCanvasHi = document.createElement("canvas");
 youkaiBossCanvasHi.width = youkaiBossCanvasHi.height = cutsceneEyeSize();
 const youkaiBossEyeHi = new DynamicAiEye(youkaiBossCanvasHi, "youkai");
@@ -792,6 +853,10 @@ scene.add(cursorRing);
 
 // 5. 全屏 3D 动态空间裂隙平面（紧贴相机前方，自定义 GLSL 撕裂特效）
 const riftUniforms = {
+  uBladeA: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uBladeB: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uImpact: { value: 0 },
+  uCoop: { value: 0 },
   uTime: { value: 0 },
   uOpen: { value: 0 },
   uCharge: { value: 0 },
@@ -894,20 +959,40 @@ function worldToScreen(vec3) {
 
 // ==================== 2D 叠加画布（极速无延迟发光符文笔迹与漂浮字） ====================
 const oCtx = ui.overlay.getContext("2d");
-let viewportDpr = renderer.getPixelRatio();
+let viewportDpr;
+let deferQuality = false;
+let activeShot = () => false;
+function reportQuality() {
+  ui.qualityChoice.value = qualityChoice;
+  const label = quality.eco ? "节能流畅" : "高画质";
+  setText(ui.qualityStatus, (qualityChoice === "auto" ? "已选" + label + " · " : "") +
+    "战场 " + renderer.domElement.width + " × " + renderer.domElement.height + " · 界面原生");
+}
 function resizeAll() {
   const w = Math.max(1, window.innerWidth);
   const h = Math.max(1, window.innerHeight);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (dpr !== viewportDpr) {
-    viewportDpr = dpr;
-    renderer.setPixelRatio(dpr);
-    composer.setPixelRatio(dpr);
+  viewportDpr = Math.min(window.devicePixelRatio || 1, 2);
+  const plan = qualityPlan(qualityChoice, graphics, w, h, viewportDpr);
+  // Keep the current look during a shot, including fullscreen changes.
+  if (quality.eco !== plan.eco && activeShot()) {
+    Object.assign(plan, qualityPlan(quality.eco ? "eco" : "high", graphics, w, h, viewportDpr));
+    deferQuality = true;
+  }
+  quality = plan;
+  if (youkaiBossCanvasHi.width !== quality.eye) {
+    youkaiBossTexHi.dispose();
+    youkaiBossCanvasHi.width = youkaiBossCanvasHi.height = quality.eye;
+    youkaiBossTexHi.needsUpdate = true;
+  }
+  if (renderer.getPixelRatio() !== quality.scale) {
+    renderer.setPixelRatio(quality.scale);
+    composer.setPixelRatio(quality.scale);
   }
   renderer.setSize(w, h);
   composer.setSize(w, h);
+  reportQuality();
   if (ui.overlay.width !== w) ui.overlay.width = w;
   if (ui.overlay.height !== h) ui.overlay.height = h;
   riftUniforms.uAspect.value = w / h;
@@ -3197,13 +3282,13 @@ function triggerCoopQte(reason = "line") {
     active: true, t: 0, dur: 1.35,
     p0: { x: p0.x / w, y: 1 - p0.y / h },
     p1: { x: p1.x / w, y: 1 - p1.y / h },
-    tint: "#fde047", widthScale: 0.78,
+    coop: true, tint: "#fde047", widthScale: 0.78,
     ...riftData,
   };
   const cross0 = { x: Math.max(70, gwScr.x - 240), y: Math.max(96, gwScr.y - 105) };
   const cross1 = { x: Math.min(w - 320, gwScr.x + 240), y: Math.min(h - 120, gwScr.y + 105) };
   game.riftSecondary = {
-    active: true, t: 0, dur: 1.25, tint: "#38bdf8", widthScale: 0.68,
+    active: true, coop: true, t: 0, dur: 1.25, tint: "#38bdf8", widthScale: 0.68,
     ...buildSpatialRiftData(cross0, cross1),
   };
 
@@ -3232,7 +3317,7 @@ function triggerCoopQte(reason = "line") {
     }
   }
   game.enemies = survivors;
-  addFloatText(gwScr.x, gwScr.y - 44, `QTE 协同重斩 x${Math.max(1, hits)} (+${spBonus}% SP)`, "#fde047", 21);
+  addFloatText(gwScr.x, gwScr.y + 98, `协同重斩 ×${Math.max(1, hits)}`, "#fde047", 18);
 }
 
 // ==================== 手势状态机（单指画 V/Z/W + 伸出五指开护盾 + 满 SP 捏指平移 + 协同 QTE） ====================
@@ -3901,7 +3986,7 @@ window.addEventListener("contextmenu", (e) => {
 window.addEventListener("blur", cancelPendingInput);
 document.addEventListener("visibilitychange", () => {
   perfMark("view_visibility", { visible: !document.hidden });
-  if (document.hidden) cancelPendingInput();
+  if (document.hidden) { cancelPendingInput(); monitorPacing(0, false); }
 });
 
 window.addEventListener("mousedown", (e) => {
@@ -4206,7 +4291,7 @@ if (ui.btnStageReplay) {
 if (ui.btnStageMenu) ui.btnStageMenu.addEventListener("click", () => openStageSelect(game.stage));
 ui.btnMode.addEventListener("click", () => setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true));
 function syncAudioAndSettingsUI() {
-  ui.chkSetPerformance.checked = performanceMode;
+  reportQuality();
   if (ui.btnBgm) {
     ui.btnBgm.textContent = bgm.enabled ? "BGM:开" : "BGM:关";
     ui.btnBgm.classList.toggle("active", bgm.enabled);
@@ -4411,18 +4496,13 @@ if (ui.btnSetYoukai) {
     startYoukaiCutscene();
   });
 }
-ui.chkSetPerformance.addEventListener("change", () => {
-  if (phase2Cutscene.isActive() || performanceMode === ui.chkSetPerformance.checked) {
-    ui.chkSetPerformance.checked = performanceMode;
-    return;
-  }
-  performanceMode = ui.chkSetPerformance.checked;
-  try { localStorage.setItem(PERF_MODE_KEY, performanceMode ? "1" : "0"); } catch (_) {}
-  bloomPass.setSize(composer.readBuffer.width, composer.readBuffer.height);
-  // CanvasTexture 首次上传后尺寸不可变，先释放旧的 GPU 存储。下次入场首帧会重绘。
-  youkaiBossTexHi.dispose();
-  youkaiBossCanvasHi.width = youkaiBossCanvasHi.height = cutsceneEyeSize();
-  youkaiBossTexHi.needsUpdate = true;
+ui.qualityChoice.addEventListener("change", () => {
+  if (phase2Cutscene.isActive()) return reportQuality();
+  qualityChoice = initialQuality(ui.qualityChoice.value);
+  monitorPacing(0, false);
+  try { localStorage.setItem(QUALITY_PREF, qualityChoice); } catch (_) {}
+  resizeAll();
+  lastRenderedW = 0;
 });
 if (ui.chkSetBgm) {
   ui.chkSetBgm.addEventListener("change", () => {
@@ -4769,7 +4849,6 @@ function executeAgentTool(call) {
     gravityWellGroup.visible = true;
     spawnShockRing3D(pos3D, 0xe879f9, 7.6, 0.5);
     if (allowQte) {
-      addFloatText(scr.x, scr.y - 40, "FAIRY QTE · 精准指向核心或贴金线划过!", "#fde047", 18);
       playBattleVoice("fairy_qte_ready.mp3");
     } else if (!game.tutorial) {
       addFloatText(scr.x, scr.y - 40, "FAIRY 引力聚怪 · 快放群攻技能!", "#e879f9", 17);
@@ -6381,6 +6460,7 @@ const tutorial = createTutorial({
 const prologue = createPrologue({
   game, bgm, audio, playScriptVoice, stopAllDialogueAudio, runBlackFadeTransition,
 });
+activeShot = phase2Cutscene.isActive;
 phase2Cutscene.warmup(renderer);
 
 const PERF_STATE_LABELS = {
@@ -6406,6 +6486,7 @@ function perfStatus() {
     label,
     state: game.state,
     wave: game.wave,
+    quality: quality.eco ? "eco" : "high",
     p2shot: p2.shot,
     tutStep: game.tutorial ? tutorial.debugStep() : null,
     bossHp: boss ? Math.round((boss.hp / boss.maxHp) * 100) : null,
@@ -6423,6 +6504,7 @@ function perfStatus() {
 perfProbe = createPerfProbe({ renderer, getStatus: perfStatus });
 window.__FAIRY_3D__.phase2Cutscene = phase2Cutscene;
 window.__FAIRY_3D__.tutorial = tutorial;
+if (profile) window.__FAIRY_3D__.profile = profile.metrics;
 
 function updateBattleHud(now) {
   setText(ui.hpVal, `${Math.ceil(game.hp)} / ${game.maxHp}` + (game.shield > 0.5 ? ` (+${Math.ceil(game.shield)}盾)` : ""));
@@ -6495,6 +6577,8 @@ function renderMenuArt(now, rawDt) {
 }
 
 // ==================== 主循环（60 FPS Three.js + 2D 笔迹） ====================
+const presentationClock = createFrameClock();
+const menuClock = createFrameClock();
 let lastTs = performance.now();
 let lastRenderedW = 0;
 let lastRenderedH = 0;
@@ -6504,7 +6588,12 @@ function animate(ts) {
   const rawDt = Math.min(0.05, frameDt);
   lastTs = ts;
   const now = ts * 0.001;
-  if (Math.min(window.devicePixelRatio || 1, 2) !== viewportDpr) resizeAll();
+  if (document.hidden) return;
+  if (game.state !== "playing") monitorPacing(ts, false);
+  if ((deferQuality && !activeShot()) || Math.min(window.devicePixelRatio || 1, 2) !== viewportDpr) {
+    deferQuality = false;
+    resizeAll();
+  }
   renderer.info.reset();
 
   // 漫画有不透明全屏背景，且拥有自己的动画和音频时钟。
@@ -6526,9 +6615,11 @@ function animate(ts) {
     return;
   }
 
-  if (game.state === "title" || game.state === "stage_select") {
-    renderMenuArt(now, rawDt);
-    if (perfProbe) perfProbe.frame(frameDt);
+  if (game.state === "title" || game.state === "stage_select" || game.state === "mode_select") {
+    const elapsed = menuClock(ts, game.state, quality.eco ? 30 : 60);
+    if (!elapsed) return;
+    renderMenuArt(now, elapsed);
+    if (perfProbe) perfProbe.frame(elapsed);
     return;
   }
   riftUniforms.uTime.value = now;
@@ -7330,23 +7421,41 @@ function animate(ts) {
     camera.lookAt(BASE_CAM_LOOK);
   }
 
+  // Keep combat/gesture updates above this point independent of display limits.
+  if (qualityChoice === "auto" && !quality.eco && game.state === "playing" && monitorPacing(ts,
+      !game.riftAnim.active && !(game.gravityWell.active && game.gravityWell.qteEnabled) && !activeShot())) {
+    // One-way, session-local fallback. Manual selection is always authoritative.
+    graphics.overloaded = true;
+    resizeAll();
+  }
+  const paintDt = qualityChoice === "high" ? frameDt : presentationClock(ts, game.state, 60);
+  if (!paintDt) return;
+  const visualDt = Math.min(0.05, paintDt);
   updateBattleHud(now);
 
   if (ui.zzzDialogue && !ui.zzzDialogue.classList.contains("hidden")) {
-    youkaiDlgEye.render(now, rawDt);
-    fairyDlgEye.render(now, rawDt);
+    youkaiDlgEye.render(now, visualDt);
+    fairyDlgEye.render(now, visualDt);
   }
 
   // 与着色器的 discard 阈值一致，完全不可见时不提交全屏绘制。
-  riftPlane.visible = Math.max(riftUniforms.uOpen.value, riftUniforms.uCharge.value) >= 0.01;
+  const useBlades = game.riftAnim.active && (game.riftAnim.coop || quality.eco);
+  setBlade(riftUniforms.uBladeA.value, useBlades ? game.riftAnim : null);
+  setBlade(riftUniforms.uBladeB.value, useBlades ? game.riftSecondary : null);
+  riftUniforms.uCoop.value = game.riftAnim.coop ? 1 : 0;
+  riftUniforms.uImpact.value = useBlades ? Math.max(0, 1 - game.riftAnim.t / 0.25) : 0;
+  riftPlane.visible = useBlades || Math.max(riftUniforms.uOpen.value, riftUniforms.uCharge.value) >= 0.01;
+  profile?.begin();
   composer.render();
+  profile?.submitted();
   lastRenderedW = renderer.domElement.width;
   lastRenderedH = renderer.domElement.height;
 
-  if (game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") renderAirCanvas(now, rawDt);
-  drawOverlay2D(rawDt, now);
+  if (game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") renderAirCanvas(now, visualDt);
+  drawOverlay2D(visualDt, now);
   if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
-  if (perfProbe) perfProbe.frame(frameDt);
+  profile?.end();
+  if (perfProbe) perfProbe.frame(paintDt);
 }
 
 // 低成本发光：用一道宽的半透明描边代替 shadowBlur（shadowBlur 每次描边都要做一次模糊，是 Canvas2D 最贵的操作之一）
@@ -7732,10 +7841,10 @@ function drawOverlay2D(dt, now) {
 
   // 3.5 终极大招：高清真·宇宙次元空间裂隙撕裂演出（支持单道 & 人机协同 X 型双子交叉裂隙）
   if (game.riftAnim.active && game.riftAnim.jagsTop && game.riftAnim.jagsTop.length > 0) {
-    drawSpatialRift2D(game.riftAnim, oCtx, w, h, dt, now, true);
+    drawSpatialRift2D(game.riftAnim, oCtx, w, h, dt, now);
   }
   if (game.riftSecondary && game.riftSecondary.active && game.riftSecondary.jagsTop) {
-    drawSpatialRift2D(game.riftSecondary, oCtx, w, h, dt, now, false);
+    drawSpatialRift2D(game.riftSecondary, oCtx, w, h, dt, now);
   }
 
   // 3.8 AI Agent 锁定目标动态红框（2x 易伤标识）
@@ -7789,25 +7898,40 @@ function drawOverlay2D(dt, now) {
   }
 }
 
-function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
-  const u = Math.min(1, ra.t / ra.dur);
-  // 阶段：0..0.12 一闪刀光劈开；0.12..0.62 漆黑宇宙裂隙大张；0.62..1.0 震颤缝合
-  let openRatio = 0;
-  if (u < 0.12) openRatio = (u / 0.12) ** 0.6;
-  else if (u < 0.62) openRatio = 1.0 + Math.sin((u - 0.12) * 28) * 0.04;
-  else openRatio = Math.max(0, 1.0 - (u - 0.62) / 0.38) ** 1.3;
+function riftAperture(u) {
+  if (u < 0.12) return (u / 0.12) ** 0.6;
+  if (u < 0.62) return 1 + Math.sin((u - 0.12) * 28) * 0.04;
+  return Math.max(0, 1 - (u - 0.62) / 0.38) ** 1.3;
+}
 
-  const { s0, s1, nrmX, nrmY, jagsTop, jagsBot, stars, branches, shards } = ra;
-  const tint = ra.tint || "#d946ef";
+function setBlade(out, rift) {
+  if (!rift?.active) { out.w = 0; return; }
+  const { nrmX, nrmY, s0, widthScale } = rift;
+  const h = ui.overlay.height;
+  const offset = (nrmX * s0.x + nrmY * s0.y) / h - nrmY;
+  const width = 0.106 * Math.min(1, ui.overlay.width / h) * widthScale;
+  out.set(nrmX, -nrmY, offset, Math.max(0.00001, width * riftAperture(rift.t / rift.dur)));
+}
+
+function drawSpatialRift2D(ra, ctx, w, h, dt, now) {
+  const u = Math.min(1, ra.t / ra.dur);
+  const openRatio = riftAperture(u);
+  // The shader owns both blade interiors in co-op. Only draw sparks and shards here.
+  const cheapGlow = quality.eco || ra.coop;
+  ctx.save();
+  ctx.lineJoin = "round";
   const maxHalfW = Math.min(w, h) * 0.135 * (ra.widthScale || 1.0) * openRatio;
 
-  ctx.save();
+  if (!cheapGlow) drawDetailedRift(ctx, ra, w, h, now, u, openRatio, maxHalfW);
+  drawRiftDebris(ctx, ra, dt, now, u, openRatio, cheapGlow);
+  ctx.restore();
+}
 
+function drawDetailedRift(ctx, ra, w, h, now, u, openRatio, maxHalfW) {
+  const { s0, s1, nrmX, nrmY, jagsTop, jagsBot, stars, tint } = ra;
   // 1. 压暗周围战场，瞬间突出中央撕开的宇宙裂隙
-  if (dimBg) {
-    ctx.fillStyle = `rgba(4, 2, 14, ${0.46 * openRatio})`;
-    ctx.fillRect(0, 0, w, h);
-  }
+  ctx.fillStyle = `rgba(4, 2, 14, ${0.46 * openRatio})`;
+  ctx.fillRect(0, 0, w, h);
 
   // 2. 构造上下锯齿撕裂多边形路径
   const buildPath = (scaleW) => {
@@ -7867,6 +7991,7 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
     const by = s0.y + (s1.y - s0.y) * st.u;
     const sx = bx + nrmX * st.v * maxHalfW * 0.72;
     const sy = by + nrmY * st.v * maxHalfW * 0.72;
+    if (sx < -4 || sy < -4 || sx > w + 4 || sy > h + 4) continue;
     const alpha = Math.max(0, Math.min(1, (0.45 + 0.55 * Math.sin(now * 10 + st.twinkle)) * openRatio));
     ctx.fillStyle = st.col;
     ctx.globalAlpha = alpha;
@@ -7900,10 +8025,14 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
     ctx.restore();
   }
 
+}
+
+function drawRiftDebris(ctx, ra, dt, now, u, openRatio, cheapGlow) {
+  const { branches, shards, tint } = ra;
   // 7. 裂隙向外崩裂的 12 条空间蜘蛛网裂纹闪电
   ctx.save();
   ctx.shadowColor = "#67e8f9";
-  ctx.shadowBlur = 12;
+  ctx.shadowBlur = cheapGlow ? 0 : 12;
   ctx.lineCap = "round";
   ctx.strokeStyle = `rgba(240, 171, 252, ${0.78 * openRatio})`;
   ctx.lineWidth = 2.0 * openRatio;
@@ -7916,15 +8045,17 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
       if (i === 0) ctx.moveTo(p.x + jx, p.y + jy); else ctx.lineTo(p.x + jx, p.y + jy);
     }
   }
-  ctx.stroke(); // One blur/composite for all disconnected branches.
+  if (cheapGlow) glowStroke(ctx, tint, 6, openRatio * 0.36);
+  ctx.stroke();
   ctx.restore();
 
   // 8. 28 块从空间裂口崩飞旋转的菱形玻璃碎片
+  const drag = Math.pow(0.965, dt * 60);
   for (const sh of shards) {
     sh.x += sh.vx * dt;
     sh.y += sh.vy * dt;
-    sh.vx *= 0.965;
-    sh.vy *= 0.965;
+    sh.vx *= drag;
+    sh.vy *= drag;
     sh.rot += sh.vrot * dt;
     const sAlpha = Math.max(0, 1 - u * 1.12);
     if (sAlpha <= 0.02) continue;
@@ -7946,7 +8077,6 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
     ctx.restore();
   }
 
-  ctx.restore();
 }
 
 requestAnimationFrame(animate);

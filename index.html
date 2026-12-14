@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
   <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=20261214_full1" />
+  <link rel="stylesheet" href="./style.css?v=20261214_auto2" />
   <script type="importmap">
     {
       "imports": {
@@ -540,10 +540,14 @@
             <div class="settings-sec-title">操控与显示</div>
             <label class="setting-row">
               <div class="setting-info">
-                <div class="setting-title">性能模式</div>
-                <div class="setting-desc">降低泛光和过场光瞳分辨率，保持战场、字幕和手势精度</div>
+                <div class="setting-title">画面质量</div>
+                <div class="setting-desc" id="quality-status" aria-live="polite"></div>
               </div>
-              <input type="checkbox" id="chk-set-performance" class="setting-chk" />
+              <select id="quality-choice" aria-label="画面质量" class="quality-choice">
+                <option value="auto">自动推荐</option>
+                <option value="high">高画质</option>
+                <option value="eco">节能流畅</option>
+              </select>
             </label>
             <label class="setting-row">
               <div class="setting-info">
@@ -677,6 +681,6 @@
   </div>
   <button id="btn-p2-skip" class="p2-skip-btn hidden" type="button">跳过过场 (Esc)</button>
 
-  <script type="module" src="./game3d.js?v=20261214_full1"></script>
+  <script type="module" src="./game3d.js?v=20261214_auto2"></script>
 </body>
 </html>

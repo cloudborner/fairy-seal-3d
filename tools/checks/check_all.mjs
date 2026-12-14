@@ -163,6 +163,7 @@ function checkPackagingAndSecrets() {
     ok("C4 Electron Glob", `${buildFiles.length} clean build.files entries`);
   }
 
+  if (!buildFiles.includes("render_quality.mjs")) fail("C4 Render Quality", "Missing render_quality.mjs in package");
   if (!buildFiles.includes("battle_runtime.js")) fail("C4 Runtime Module", "Missing battle_runtime.js in build.files");
   const gitignore = readUtf8(".gitignore");
   for (const reqIgnore of [".env", "node_modules/", "dist_electron/"]) {
@@ -177,7 +178,7 @@ function checkPackagingAndSecrets() {
     } else {
       ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 100 MB pure-game bound)`);
     }
-    const freshnessFiles = ["index.html", "style.css", "game3d.js", "battle_runtime.js", "recognizer.js",
+    const freshnessFiles = ["index.html", "style.css", "game3d.js", "render_quality.mjs", "battle_runtime.js", "recognizer.js",
       "audio.js", "ai_eye.js", "prologue.js", "tutorial.js", "stage_art.js", "phase2_cutscene.js",
       "perf_probe.js", "electron/main.js", "electron/local_server.js", "debate_config.json", "package.json"];
     const latestSourceMtime = Math.max(...freshnessFiles.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs));
@@ -712,6 +713,7 @@ function checkSyntaxAndInvariants() {
   const jsFiles = [
     "game3d.js",
     "battle_runtime.js",
+    "render_quality.mjs",
     "recognizer.js",
     "audio.js",
     "ai_eye.js",

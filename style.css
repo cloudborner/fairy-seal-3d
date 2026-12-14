@@ -2618,6 +2618,19 @@ body.left-hand #agent-inspector {
   line-height: 1.4;
 }
 
+.quality-choice {
+  color-scheme: dark;
+  background: #0a1f31;
+  color: #b9f2ff;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #246d88;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.quality-choice:focus-visible { outline: 2px solid #67e8f9; outline-offset: 2px; }
+
 .setting-chk {
   appearance: none;
   -webkit-appearance: none;

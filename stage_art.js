@@ -4,7 +4,7 @@
  * - 第 2 关（曜金）：OVERLORD 机械领主三重逆向齿环 + 雷达扫描扇面 + 2 枚加密破盾节点
  * - 第 3 关（绯红）：YouKai 动态全视之眼 + 实时次元裂隙撕裂光痕 + 六角加密穹壳 + 3 枚破盾节点
  */
-export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
+export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2) }) {
   const [c1, c2, c3] = canvases;
 
   const offFairy = document.createElement("canvas");
@@ -65,7 +65,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
   }
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = pixelRatio();
     if (!sizeDirty && dpr === lastDpr && window.innerWidth === lastViewportW && window.innerHeight === lastViewportH) return;
     sizeDirty = false;
     lastDpr = dpr;

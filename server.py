@@ -1558,7 +1558,7 @@ def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes,
 
 # ==================== HTTP 服务路由 ====================
 class FairyServerHandler(SimpleHTTPRequestHandler):
-    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm"}
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm", ".mjs": "application/javascript"}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, directory=str(ROOT_DIR), **kwargs)
