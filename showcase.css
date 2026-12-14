@@ -275,9 +275,19 @@ html, body {
 }
 
 /* Stage 01: Hero */
+.sc-stage:first-child::before {
+  content: "";
+  position: absolute;
+  inset: -82px -64px -76px;
+  z-index: -1;
+  background: url("./assets/svg/title_plate.svg") center / cover no-repeat;
+  opacity: .48;
+  pointer-events: none;
+}
+
 .hero-layout {
   display: grid;
-  grid-template-columns: minmax(280px, 340px) 1fr minmax(280px, 340px);
+  grid-template-columns: 24% minmax(0, 1fr) 24%;
   align-items: center;
   gap: 28px;
   max-width: 1460px;
@@ -293,8 +303,8 @@ html, body {
 }
 
 .eye-halo {
-  width: clamp(270px, 24vw, 340px);
-  height: clamp(270px, 24vw, 340px);
+  width: min(100%, 340px);
+  aspect-ratio: 1;
 }
 
 .eye-halo canvas { width: 100%; height: 100%; }
@@ -307,12 +317,13 @@ html, body {
 .eye-caption.fairy { color: #7dd3fc; }
 .eye-caption.youkai { color: #fda4af; }
 
-.hero-core { text-align: center; }
+.hero-core { text-align: center; container-type: inline-size; }
 
 .hero-title {
-  font-size: clamp(52px, 5.2vw, 78px);
+  font-size: min(9.6cqi, 72px);
+  white-space: nowrap;
   font-weight: 900;
-  letter-spacing: 2px;
+  letter-spacing: .025em;
   margin-bottom: 16px;
 }
 
@@ -323,7 +334,7 @@ html, body {
 }
 
 .hero-lead {
-  font-size: clamp(22px, 2.1vw, 30px);
+  font-size: min(4.2cqi, 29px);
   font-weight: 700;
   color: #e2e8f0;
   margin-bottom: 26px;
@@ -333,16 +344,16 @@ html, body {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 14px;
-  margin-bottom: 32px;
+  gap: 1.5cqi;
+  margin-bottom: 12px;
 }
 
 .hero-tags span {
-  padding: 10px 22px;
+  padding: 9px 1.6cqi;
   border-radius: 99px;
   background: rgba(8, 16, 36, 0.90);
   border: 2px solid rgba(56, 189, 248, 0.5);
-  font-size: 20px;
+  font-size: min(2.85cqi, 19px);
   font-weight: 800;
   color: #bae6fd;
 }

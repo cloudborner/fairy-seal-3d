@@ -4,7 +4,7 @@
  * - 第 2 关（曜金）：OVERLORD 机械领主三重逆向齿环 + 雷达扫描扇面 + 2 枚加密破盾节点
  * - 第 3 关（绯红）：YouKai 动态全视之眼 + 实时次元裂隙撕裂光痕 + 六角加密穹壳 + 3 枚破盾节点
  */
-export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2) }) {
+export function createStageArtRenderer({ canvases = [], DynamicAiEye, bossPortrait, pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2) }) {
   const [c1, c2, c3] = canvases;
 
   const offFairy = document.createElement("canvas");
@@ -265,6 +265,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio
   }
 
   // ---------- Stage 2: OVERLORD 机械领主多环反应堆 ----------
+  let bossStamp;
   function renderStage2(now, dt, f) {
     if (!c2) return;
     const ctx = c2.getContext("2d");
@@ -344,32 +345,45 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye, pixelRatio
     ctx.arc(0, 0, baseR * 0.64, 0, Math.PI * 2);
     ctx.fill();
 
-    // 中央机械瞳眸裂隙
-    ctx.fillStyle = "#1c070b";
-    ctx.strokeStyle = "#fde047";
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const px = Math.cos(a) * baseR * 0.44;
-      const py = Math.sin(a) * baseR * 0.44;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    // Reuse the battle asset. Rasterize the detailed SVG once at its native size.
+    const portrait = bossPortrait?.();
+    if (!bossStamp && portrait?.naturalWidth) {
+      bossStamp = document.createElement("canvas");
+      bossStamp.width = portrait.naturalWidth;
+      bossStamp.height = portrait.naturalHeight;
+      bossStamp.getContext("2d").drawImage(portrait, 0, 0);
     }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    if (bossStamp) {
+      const half = baseR * 0.83;
+      ctx.drawImage(bossStamp, -half, -half, half * 2, half * 2);
+    } else {
+      // 中央机械瞳眸裂隙
+      ctx.fillStyle = "#1c070b";
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const px = Math.cos(a) * baseR * 0.44;
+        const py = Math.sin(a) * baseR * 0.44;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = "#fb7185";
-    ctx.shadowColor = "#f43f5e";
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, baseR * 0.24, baseR * 0.11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(0, 0, baseR * 0.055, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = "#fb7185";
+      ctx.shadowColor = "#f43f5e";
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, baseR * 0.24, baseR * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 0.055, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     // 2 枚加密破盾锁点（对应第 2 关 2 步破盾）

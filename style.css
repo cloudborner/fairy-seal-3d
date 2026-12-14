@@ -20,6 +20,33 @@ html, body {
   z-index: 1;
 }
 
+#hand-startup { display: none; }
+body.time-stopped:has(#screen-settings.hidden) #hand-startup {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  position: fixed;
+  top: 54%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 110;
+  padding: 14px 20px;
+  background: #0b171ef5;
+  border: 1px solid #81c8be;
+  color: #f6f4e8;
+  font-size: clamp(13px, 1.1vw, 17px);
+  white-space: nowrap;
+}
+#btn-hand-mouse {
+  padding: 8px 14px;
+  color: #071920;
+  background: #81e5d4;
+  font: inherit;
+  font-weight: 800;
+  border: 0;
+  cursor: pointer;
+}
+
 #graphics-recovery {
   position: fixed;
   inset: 0;
@@ -839,7 +866,7 @@ button:focus-visible, .skill-card:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  background: linear-gradient(180deg, rgba(10, 18, 36, 0.84), rgba(5, 9, 20, 0.9));
+  background: linear-gradient(160deg, #1a333bef, #08131df5 70%);
   border: 1px solid rgba(56, 189, 248, 0.34);
   border-radius: 10px;
   padding: 9px 10px 7px;
@@ -983,7 +1010,7 @@ body.menu-mode #overlay-canvas {
   position: relative;
   flex: 1;
   width: 100%;
-  background: #000;
+  background: #0b131c url("./assets/svg/title_plate.svg") center / cover no-repeat;
   overflow: hidden;
 }
 
@@ -995,13 +1022,13 @@ body.menu-mode #overlay-canvas {
 
 .title-col-fairy {
   clip-path: polygon(0 0, 52.6% 0, 46.6% 100%, 0 100%);
-  background: radial-gradient(circle at 25% 48%, #1c5df0 0%, #092c88 46%, #03103b 100%);
+  background: radial-gradient(ellipse at 15% 50%, #2050b347, #122b6029 46%, #06192c61);
   z-index: 2;
 }
 
 .title-col-youkai {
   clip-path: polygon(53.4% 0, 100% 0, 100% 100%, 47.4% 100%);
-  background: radial-gradient(circle at 75% 48%, #9e1b4d 0%, #5b0d2c 46%, #220310 100%);
+  background: radial-gradient(ellipse at 85% 50%, #9e16443d, #69092625 46%, #24091561);
   z-index: 2;
 }
 
@@ -1015,15 +1042,16 @@ body.menu-mode #overlay-canvas {
   inset: 0;
   z-index: 4;
   pointer-events: none;
-  clip-path: polygon(52.4% 0, 53.6% 0, 47.6% 100%, 46.4% 100%);
+  clip-path: polygon(52.88% 0, 53.12% 0, 47.12% 100%, 46.88% 100%);
   background: linear-gradient(180deg, rgba(56, 189, 248, 0.85) 0%, rgba(232, 121, 249, 0.92) 50%, rgba(255, 42, 109, 0.85) 100%);
+  mask-image: linear-gradient(#000, #000 25%, transparent 37%, transparent 63%, #000 75%, #000);
   animation: titleSeamPulse 2.8s ease-in-out infinite;
 }
 
 .title-watermark {
   position: absolute;
-  top: 7%;
-  font-size: min(8vw, 14vh, 112px);
+  top: 4%;
+  font-size: min(6vw, 10vh, 94px);
   font-weight: 900;
   letter-spacing: 10px;
   opacity: 0.09;
@@ -1105,8 +1133,13 @@ body.menu-mode #overlay-canvas {
   font-weight: 900;
   letter-spacing: min(0.2vw, 3px);
   color: #f8fafc;
-  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.92), 0 0 36px rgba(56, 189, 248, 0.45);
+  text-shadow: 0 4px 0 #0b1921, 0 6px 25px #04111f, 0 0 40px #051018;
   white-space: nowrap;
+}
+
+.title-main-h1 .accent-3d {
+  color: #ffcf88;
+  text-shadow: inherit;
 }
 
 .title-cta-btn {
@@ -1117,7 +1150,7 @@ body.menu-mode #overlay-canvas {
   font-weight: 900;
   letter-spacing: 2px;
   color: #031124;
-  background: linear-gradient(95deg, #38bdf8, #67e8f9 52%, #fde047);
+  background: linear-gradient(102deg, #63cfc6, #a3f1dd 87%, #ffd797 87%);
   border: none;
   clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
   cursor: pointer;
@@ -1276,7 +1309,7 @@ body.menu-mode #overlay-canvas {
 }
 
 .stage-triptych:hover .stage-slice:not(:hover) {
-  filter: brightness(0.62) saturate(0.84);
+  filter: brightness(0.78) saturate(0.84);
 }
 
 .stage-slice:hover,
@@ -1317,18 +1350,18 @@ body.menu-mode #overlay-canvas {
   letter-spacing: 2px;
   padding: 3px 11px;
   clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
-  background: rgba(14, 116, 144, 0.65);
-  color: #a5f3fc;
+  background: #183b3e;
+  color: #adebe2;
 }
 
 .stage-code.gold {
-  background: rgba(146, 64, 14, 0.72);
-  color: #fde047;
+  background: #4b351e;
+  color: #ffda93;
 }
 
 .stage-code.crimson {
-  background: rgba(136, 19, 55, 0.78);
-  color: #fecdd3;
+  background: #472231;
+  color: #ffb4af;
 }
 
 .stage-clear-badge {
@@ -1368,20 +1401,20 @@ body.menu-mode #overlay-canvas {
   font-weight: 900;
   letter-spacing: 1.5px;
   color: #f8fafc;
-  background: rgba(8, 47, 73, 0.82);
-  border-left: 3px solid #38bdf8;
+  background: #183b3e;
+  border-left: 3px solid #75d7c9;
   clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
   transition: transform 0.16s, background 0.16s;
 }
 
 .stage-slice-2 .stage-slice-cta {
-  background: rgba(120, 53, 15, 0.82);
-  border-left-color: #fde047;
+  background: #4b351e;
+  border-left-color: #ffcb79;
 }
 
 .stage-slice-3 .stage-slice-cta {
-  background: rgba(136, 19, 55, 0.85);
-  border-left-color: #ff2a6d;
+  background: #472231;
+  border-left-color: #ff836c;
 }
 
 .stage-slice:hover .stage-slice-cta {
@@ -1807,7 +1840,8 @@ body.left-hand #agent-inspector {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: linear-gradient(165deg, rgba(6, 16, 36, 0.82), rgba(4, 9, 22, 0.9));
+  background: url("./assets/svg/instrument_marks.svg") center / 100% 100% no-repeat,
+    linear-gradient(155deg, #17373ae8, #0b141cf5 55%);
   border: 1px solid rgba(56, 189, 248, 0.45);
   border-radius: 12px;
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.56), inset 0 0 24px rgba(56, 189, 248, 0.08);
@@ -3523,7 +3557,7 @@ body.time-stopped #screen-settings .eyebrow::after {
 .skill-card {
   backdrop-filter: none !important;
 }
-.hud-panel { background: rgba(8, 13, 25, 0.86); }
+.hud-panel { background: linear-gradient(150deg, #152c32ed, #09151ef2); }
 .duel-banner { background: rgba(8, 12, 24, 0.95); }
 #sp-row.sp-max .sp-txt,
 .overdrive-pill {

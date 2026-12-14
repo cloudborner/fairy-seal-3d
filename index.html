@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
-  <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=20261214_lifecycle1" />
+  <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg?v=20261215" />
+  <link rel="stylesheet" href="./style.css?v=20261215" />
   <script type="importmap">
     {
       "imports": {
@@ -25,6 +25,10 @@
   <canvas id="overlay-canvas"></canvas>
 
   <!-- 顶部极简 HUD -->
+  <div id="hand-startup">
+    <span role="status">手势识别准备中，战斗已暂停</span>
+    <button id="btn-hand-mouse" type="button">改用鼠标</button>
+  </div>
   <header id="hud-top">
     <div class="hud-panel panel-bars">
       <div class="bar-row">
@@ -128,7 +132,7 @@
       <div class="air-title-wrap">
         <span id="air-dot" class="air-dot"></span>
         <span class="air-title">AIR CANVAS</span>
-        <span class="air-sub">隔空画符区 · v11</span>
+        <span class="air-sub">隔空画符</span>
       </div>
       <div class="air-head-actions">
         <span id="cam-label" class="air-state-pill">待命</span>
@@ -227,7 +231,7 @@
   <footer id="hud-bottom">
     <div class="skill-card" data-glyph="V" id="card-V">
       <div class="sk-top-bar bar-v"></div>
-      <img src="./assets/svg/spell_freeze.svg" alt="V" />
+      <img src="./assets/svg/spell_freeze.svg?v=20261215" alt="V" />
       <div class="sk-info">
         <div class="sk-name"><span class="sk-glyph">V</span>寒冰</div>
         <div class="sk-cost">15 MP</div>
@@ -235,7 +239,7 @@
     </div>
     <div class="skill-card" data-glyph="Z" id="card-Z">
       <div class="sk-top-bar bar-z"></div>
-      <img src="./assets/svg/spell_meteor.svg" alt="Z" />
+      <img src="./assets/svg/spell_meteor.svg?v=20261215" alt="Z" />
       <div class="sk-info">
         <div class="sk-name"><span class="sk-glyph">Z</span>火球</div>
         <div class="sk-cost">50 MP</div>
@@ -243,7 +247,7 @@
     </div>
     <div class="skill-card" data-glyph="W" id="card-W">
       <div class="sk-top-bar bar-w"></div>
-      <img src="./assets/svg/spell_lightning.svg" alt="W" />
+      <img src="./assets/svg/spell_lightning.svg?v=20261215" alt="W" />
       <div class="sk-info">
         <div class="sk-name"><span class="sk-glyph">W</span>雷暴</div>
         <div class="sk-cost">32 MP</div>
@@ -251,7 +255,7 @@
     </div>
     <div class="skill-card" data-glyph="O" id="card-O">
       <div class="sk-top-bar bar-o"></div>
-      <img src="./assets/svg/spell_shield.svg" alt="O" />
+      <img src="./assets/svg/spell_shield.svg?v=20261215" alt="O" />
       <div class="sk-info">
         <div class="sk-name"><span class="sk-glyph">🖐</span>护盾</div>
         <div class="sk-cost">30 MP</div>
@@ -259,7 +263,7 @@
     </div>
     <div class="skill-card card-ult" id="card-ULT">
       <div class="sk-top-bar bar-ult"></div>
-      <img src="./assets/svg/spell_gravity.svg" alt="ULT" />
+      <img src="./assets/svg/spell_gravity.svg?v=20261215" alt="ULT" />
       <div class="sk-info">
         <div class="sk-name"><span class="sk-glyph ult-g">裂隙</span>大招</div>
         <div class="sk-cost">100% SP</div>
@@ -689,6 +693,6 @@
   </div>
   <button id="btn-p2-skip" class="p2-skip-btn hidden" type="button">跳过过场 (Esc)</button>
 
-  <script type="module" src="./game3d.js?v=20261214_lifecycle1"></script>
+  <script type="module" src="./game3d.js?v=20261215"></script>
 </body>
 </html>

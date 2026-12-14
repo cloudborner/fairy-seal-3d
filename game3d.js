@@ -10,8 +10,8 @@ import { ArcaneAudio } from "./audio.js?v=20261209_v11";
 import { DynamicAiEye, LegacyBossEye } from "./ai_eye.js?v=20261214_eye5";
 import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_eye1";
 import { createTutorial } from "./tutorial.js?v=20261214_full1";
-import { createPrologue } from "./prologue.js?v=20261214_full1";
-import { createStageArtRenderer } from "./stage_art.js?v=20261214_eye5";
+import { createPrologue } from "./prologue.js?v=20261215";
+import { createStageArtRenderer } from "./stage_art.js?v=20261215";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
 const battleRun = createRunScope();
@@ -75,13 +75,13 @@ function refreshSkillCostUI() {
 }
 
 const ENEMY_META = {
-  glitch: { label: "故障蜂", icon: "./assets/img/enemy_glitch.png" },
-  tank: { label: "熔岩重甲", icon: "./assets/img/enemy_tank.png" },
-  insulator: { label: "绝缘甲虫", icon: "./assets/img/enemy_insulator.png" },
-  phase: { label: "相位幽灵", icon: "./assets/img/enemy_phase.png" },
-  disruptor: { label: "SP干扰塔", icon: "./assets/img/enemy_disruptor.png" },
-  splitter: { label: "裂变晶核", icon: "./assets/img/enemy_splitter.png" },
-  boss: { label: "加密首领", icon: "./assets/img/enemy_boss.png" },
+  glitch: { label: "故障蜂", icon: "./assets/svg/enemy_glitch.svg?v=20261215" },
+  tank: { label: "熔岩重甲", icon: "./assets/svg/enemy_tank.svg?v=20261215" },
+  insulator: { label: "绝缘甲虫", icon: "./assets/svg/enemy_insulator.svg?v=20261215" },
+  phase: { label: "相位幽灵", icon: "./assets/svg/enemy_phase.svg?v=20261215" },
+  disruptor: { label: "SP干扰塔", icon: "./assets/svg/enemy_disruptor.svg?v=20261215" },
+  splitter: { label: "裂变晶核", icon: "./assets/svg/enemy_splitter.svg?v=20261215" },
+  boss: { label: "加密首领", icon: "./assets/svg/enemy_boss.svg?v=20261215" },
 };
 
 // ==================== GLSL 着色器：纯黑底发光精灵 & 3D 动态空间裂隙 ====================
@@ -573,23 +573,28 @@ scene.add(rimLight);
 
 // 纹理加载（全套 7 种 Nano Banana 怪物立绘 + 战场底图 + 核心法阵 SVG）
 const texLoader = new THREE.TextureLoader();
-const arenaTex = texLoader.load("./assets/img/arena_bg.png");
+const arenaTex = texLoader.load("./assets/svg/arena_bg.svg?v=20261215");
 arenaTex.colorSpace = THREE.SRGBColorSpace;
-const glitchTex = texLoader.load("./assets/img/enemy_glitch.png?v=20261209_v11");
+const glitchTex = texLoader.load(ENEMY_META.glitch.icon);
 glitchTex.colorSpace = THREE.SRGBColorSpace;
-const tankTex = texLoader.load("./assets/img/enemy_tank.png?v=20261209_v11");
+const tankTex = texLoader.load(ENEMY_META.tank.icon);
 tankTex.colorSpace = THREE.SRGBColorSpace;
-const insulatorTex = texLoader.load("./assets/img/enemy_insulator.png?v=20261209_v11");
+const insulatorTex = texLoader.load(ENEMY_META.insulator.icon);
 insulatorTex.colorSpace = THREE.SRGBColorSpace;
-const phaseTex = texLoader.load("./assets/img/enemy_phase.png?v=20261209_v14");
+const phaseTex = texLoader.load(ENEMY_META.phase.icon);
 phaseTex.colorSpace = THREE.SRGBColorSpace;
-const disruptorTex = texLoader.load("./assets/img/enemy_disruptor.png?v=20261209_v14");
+const disruptorTex = texLoader.load(ENEMY_META.disruptor.icon);
 disruptorTex.colorSpace = THREE.SRGBColorSpace;
-const splitterTex = texLoader.load("./assets/img/enemy_splitter.png?v=20261209_v11");
+const splitterTex = texLoader.load(ENEMY_META.splitter.icon);
 splitterTex.colorSpace = THREE.SRGBColorSpace;
-const midBossTex = texLoader.load("./assets/img/enemy_boss.png?v=20261209_v11");
+const midBossTex = texLoader.load(ENEMY_META.boss.icon);
 midBossTex.colorSpace = THREE.SRGBColorSpace;
-const coreRuneTex = texLoader.load("./assets/svg/core_rune.svg");
+const coreRuneTex = texLoader.load("./assets/svg/core_rune.svg?v=20261215");
+
+const handAimIcon = new Image();
+handAimIcon.src = "./assets/svg/crosshair_laser.svg?v=20261215";
+const handShieldIcon = new Image();
+handShieldIcon.src = "./assets/svg/shield_hex.svg?v=20261215";
 
 // 60FPS 同源动态 AI 瞳引擎（开始界面双瞳 + 三者对话左右双瞳 + 3D 终极 Boss YouKai 实时 CanvasTexture）
 const youkaiDlgEye = new DynamicAiEye(ui.canvasYoukaiEye, "youkai");
@@ -600,6 +605,7 @@ if (titleFairyEye) { titleFairyEye.setState({ speaking: false, mood: "smug", idl
 if (titleYoukaiEye) { titleYoukaiEye.setState({ speaking: false, mood: "intrigued", idlePulse: 0.26 }); titleYoukaiEye.render(0, 0.016); }
 const stageArt = createStageArtRenderer({
   canvases: [ui.canvasStage1, ui.canvasStage2, ui.canvasStage3],
+  bossPortrait: () => midBossTex.image,
   DynamicAiEye,
   pixelRatio: () => quality.eco ? 1 : Math.min(window.devicePixelRatio || 1, 2),
 });
@@ -683,18 +689,7 @@ arenaDeckGroup.add(pylonBodies, pylonHalos);
 // 远端地平线赛博穹门与柔光星雾光晕（用径向渐变贴图消除矩形硬边）
 const horizonGroup = new THREE.Group();
 horizonGroup.position.set(0, 0, -35.5);
-const auroraCanvas = document.createElement("canvas");
-auroraCanvas.width = 512;
-auroraCanvas.height = 256;
-const aCtx = auroraCanvas.getContext("2d");
-const aGrad = aCtx.createRadialGradient(256, 238, 16, 256, 238, 250);
-aGrad.addColorStop(0.0, "rgba(56, 189, 248, 0.55)");
-aGrad.addColorStop(0.38, "rgba(99, 102, 241, 0.30)");
-aGrad.addColorStop(0.72, "rgba(30, 58, 138, 0.10)");
-aGrad.addColorStop(1.0, "rgba(3, 7, 20, 0.0)");
-aCtx.fillStyle = aGrad;
-aCtx.fillRect(0, 0, 512, 256);
-const auroraTex = new THREE.CanvasTexture(auroraCanvas);
+const auroraTex = texLoader.load("./assets/svg/horizon_relay.svg?v=20261215");
 auroraTex.colorSpace = THREE.SRGBColorSpace;
 
 const horizonGlow = new THREE.Mesh(
@@ -1576,6 +1571,7 @@ function resetGame(startNow = true, opts = {}) {
   }
 
   game.state = startNow ? "playing" : "title";
+  if (startNow) lastRenderedW = 0; // Redraw even if the new wave waits for input.
   game.hp = 100;
   game.shield = 0;
   game.mp = 100;
@@ -1690,6 +1686,10 @@ function resetGame(startNow = true, opts = {}) {
         : `全 6 类构装体 · 第 4 波终局对峙（3 步破盾） · ${getModeBal().label}模式`,
       2.2
     );
+  }
+  if (startNow && !stageCfg.isTutorial) {
+    updateBattleHud(nowSec);
+    holdForHands();
   }
 }
 
@@ -2215,7 +2215,7 @@ function spawnEnemy(kind, customPos = null) {
   const dm = game.director.dmgMult || 1.0;
 
   if (kind === "mid_boss") {
-    // 第 3 轮中段首领：最初的经典 OVERLORD 机械领主 Boss（enemy_boss.png）
+    // 第 3 轮中段首领：最初的经典 OVERLORD 机械领主 Boss（enemy_boss.svg）
     hp = Math.round((340 + game.wave * 40) * hm);
     radius = 2.45;
     speed = 0.78 * sm;
@@ -3556,6 +3556,14 @@ function createHandsPipeline(session, options, onResults) {
   };
 }
 
+// Tutorial has its own input guidance and no wave clock. For a real wave,
+// keep the same pause as on foreground recovery until inference is usable.
+function holdForHands() {
+  if (game.state !== "playing" || !webcamSession || webcamSession.ready) return;
+  resumeWebcam = true;
+  pauseBattle();
+}
+
 async function startWebcamHands() {
   if (viewSuspended()) {
     resumeWebcam = true;
@@ -3572,13 +3580,12 @@ async function startWebcamHands() {
   perfMark("camera_session", { state: "request" });
   webcamSession = session;
   setText(ui.camLabel, resumeWebcam ? "正在恢复手势…" : "正在启动识别…");
-  if (resumeWebcam) {
-    session.resumeTimeout = setTimeout(() => {
-      if (webcamSession !== session || !resumeWebcam) return;
-      appendAgentLog("手势恢复超时，已切回鼠标。", "sys");
-      setControlMode("mouse", false);
-    }, 15000);
-  }
+  // Covers the permission prompt, video.play(), model loading and first frame.
+  session.startTimeout = setTimeout(() => {
+    if (webcamSession !== session || session.ready) return;
+    appendAgentLog("手势识别启动超时，已切回鼠标。", "sys");
+    setControlMode("mouse", false);
+  }, 15000);
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, frameRate: { ideal: 30 }, facingMode: "user" }, audio: false });
     if (webcamSession !== session) {
@@ -3613,8 +3620,11 @@ async function startWebcamHands() {
         setText(ui.camLabel, "正在同步手势…");
         return;
       }
+      if (!session.ready) {
+        session.ready = true;
+        clearTimeout(session.startTimeout);
+      }
       if (resumeWebcam) {
-        clearTimeout(session.resumeTimeout);
         resumeWebcam = false;
         resumeBattle();
       }
@@ -3661,7 +3671,7 @@ function stopWebcamHands(suspend = false) {
   game.lastHandLms = null;
   if (!session) return;
   perfMark("camera_session", { state: "stopped" });
-  if (session.resumeTimeout != null) clearTimeout(session.resumeTimeout);
+  clearTimeout(session.startTimeout);
   session.cancelFrame?.();
   if (session.stream) {
     for (const track of session.stream.getTracks()) {
@@ -3826,6 +3836,13 @@ function renderAirCanvas(now, dt) {
     for (let y = 40; y < ch; y += 40) { airGrid.moveTo(0, y); airGrid.lineTo(cw, y); }
   }
   handCtx.stroke(airGrid);
+  if (!isDrawing && handAimIcon.complete && handAimIcon.naturalWidth) {
+    const size = Math.min(cw, ch) * 0.27;
+    handCtx.save();
+    handCtx.globalAlpha = 0.38;
+    handCtx.drawImage(handAimIcon, (cw - size) / 2, (ch - size) / 2, size, size);
+    handCtx.restore();
+  }
 
   // 中心同心瞄准环与缓慢旋转雷达线
   const cx = cw * 0.5;
@@ -4172,7 +4189,7 @@ window.addEventListener("keydown", (e) => {
       openTitleScreen();
       return;
     }
-    if (game.state === "playing") {
+    if (game.state === "playing" || (game.state === "paused" && resumeWebcam)) {
       openSettingsModal();
       return;
     }
@@ -4335,7 +4352,7 @@ function startStage(stageId, opts = {}) {
       tutorial.start({
         replay: Boolean(opts.replay),
         onComplete: () => handleStageClear(1),
-        onSkip: () => startStage(2, { mode, skipPrologue: true }),
+        onSkip: () => startStage(2, { mode: game.controlMode, skipPrologue: true }),
       });
     };
     if (opts.skipPrologue || prologue.isDone()) afterPrologue();
@@ -4398,7 +4415,11 @@ if (ui.btnStageReplay) {
   ui.btnStageReplay.addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true, skipModePrompt: true, replay: true }));
 }
 if (ui.btnStageMenu) ui.btnStageMenu.addEventListener("click", () => openStageSelect(game.stage));
-ui.btnMode.addEventListener("click", () => setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true));
+ui.btnMode.addEventListener("click", () => {
+  setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true);
+  if (!game.tutorial) holdForHands();
+});
+$("btn-hand-mouse").addEventListener("click", () => setControlMode("mouse"));
 function syncAudioAndSettingsUI() {
   reportQuality();
   if (ui.btnBgm) {
@@ -4631,7 +4652,10 @@ if (ui.btnSetPrologue) {
     prologue.start({ replay: true, onDone: () => {
       if (fromTitle) return openTitleScreen();
       resetGame(true);
-      if (restoreGesture && game.controlMode === "gesture") startWebcamHands();
+      if (restoreGesture && game.controlMode === "gesture") {
+        startWebcamHands();
+        holdForHands();
+      }
     } });
   });
 }
@@ -7752,6 +7776,9 @@ function drawOverlay2D(dt, now) {
       oCtx.restore();
     } else if (game.handState === HAND_STATE.FIVE && game.fiveHold > 0.02) {
       oCtx.save();
+      if (handShieldIcon.complete && handShieldIcon.naturalWidth) {
+        oCtx.drawImage(handShieldIcon, cx - 20, cy - 20, 40, 40);
+      }
       oCtx.strokeStyle = "#34d399";
       oCtx.lineWidth = 4;
       oCtx.beginPath();

@@ -1,4 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <polygon points="52,10 38,34 46,36 22,56 26,38 14,34 40,12" fill="#FB923C" fill-opacity="0.95" stroke="#FEF08A" stroke-width="2"/>
-  <circle cx="26" cy="40" r="10" fill="#F97316" fill-opacity="0.85" stroke="#FDE047" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="flare" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop stop-color="#ca4524"/><stop offset=".46" stop-color="#ff8038"/><stop offset="1" stop-color="#ffd37e"/>
+    </linearGradient>
+  </defs>
+  <!-- Split orange trail, brass shock rim and a burning faceted head. -->
+  <path d="M10 35L27 13 26 22 58 3 45 25 60 17 39 44 26 56 13 50Z" fill="url(#flare)" stroke="#fb8d43" stroke-width="1.6"/>
+  <path d="M17 35L28 24 29 29 49 12 37 32 48 28 30 44Z" fill="#fff0ae"/>
+  <path d="M46 8L57 2 50 9 M8 31L18 17 M44 43L56 31" stroke="#ffb662" stroke-width="1.7"/>
+  <path d="M2 37L8 33 7 41 12 50 23 56 32 55 26 61 12 59 4 51Z" fill="#804235" stroke="#ffb565" stroke-width="1.6"/>
+  <path d="M5 40L10 51 23 58" stroke="#fff1ae" stroke-width="2.2"/>
+  <path d="M9 39L15 29 28 26 38 34 37 45 27 54 16 52 10 46Z" fill="#461f26" stroke="#ffaf53" stroke-width="2"/>
+  <path d="M13 40L19 31 27 30 34 36 31 45 23 50 15 46Z" fill="#ff7632"/>
+  <path d="M13 40L19 31 27 30 23 39 15 46Z" fill="#ffdc73"/>
+  <path d="M23 39L27 30 34 36 31 45Z" fill="#fff3bc"/>
+  <path d="M19 31L23 39 15 46 M23 39L31 45" stroke="#ffc067" stroke-width="1.4"/>
+  <path d="M32 14L35 9 40 8 36 13Z M43 49L48 43 48 48Z" fill="#f3bd77"/>
 </svg>

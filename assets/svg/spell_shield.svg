@@ -1,5 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <polygon points="32,6 54,16 52,38 32,58 12,38 10,16" fill="#34D399" fill-opacity="0.3" stroke="#6EE7B7" stroke-width="3"/>
-  <line x1="32" y1="20" x2="32" y2="44" stroke="#ECFDF5" stroke-width="4"/>
-  <line x1="20" y1="32" x2="44" y2="32" stroke="#ECFDF5" stroke-width="4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="glass" x1="10%" y1="0%" x2="73%" y2="100%">
+      <stop stop-color="#35ac87"/><stop offset=".46" stop-color="#0f544d"/><stop offset="1" stop-color="#082d37"/>
+    </linearGradient>
+  </defs>
+  <!-- Vented shoulders and a medical cross behind a translucent emerald crest. -->
+  <path d="M32 3L53 11 57 16 54 38 48 48 32 61 16 48 10 38 7 16 11 11Z" fill="#122832" stroke="#8af5d1" stroke-width="2.6"/>
+  <path d="M32 8L52 16 49 37 44 45 32 55 20 45 15 37 12 16Z" fill="url(#glass)" stroke="#22db9b" stroke-width="2.5"/>
+  <path d="M32 10L50 17 47 36 42 44 32 52Z" fill="#0b3840" opacity=".8"/>
+  <path d="M13 17L32 10 26 16 19 19 16 31Z" fill="#8ffbd1"/>
+  <path d="M29 18H35V27H44V34H35V44H29V34H20V27H29Z" fill="#beffdc" stroke="#effff0" stroke-width="1.2"/>
+  <path d="M35 35V44H29 M36 34H44V29" stroke="#31dc9b" stroke-width="1.5"/>
+  <path d="M5 20L10 23 12 34 8 31Z" fill="#f9bf70"/>
+  <path d="M14 41L18 47 26 53" stroke="#75edc2" stroke-width="1.4"/>
+  <g transform="translate(64 0) scale(-1 1)">
+    <path d="M5 20L10 23 12 34 8 31Z" fill="#f9bf70"/>
+    <path d="M14 41L18 47 26 53" stroke="#75edc2" stroke-width="1.4"/>
+  </g>
+  <path d="M27 53L32 56 37 53 32 59Z" fill="#ffd088"/>
 </svg>

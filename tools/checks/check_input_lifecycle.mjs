@@ -281,6 +281,58 @@ await settle();
 assert(lateStream.track.ended && !game.camActive && !runPaused);
 console.log("PASS: cold-start gesture discarded, recovery timeout and late permission release");
 
+// A new wave must wait for a recent sample, including a valid empty detection.
+const spawnDeadline = game.nextSpawnAt;
+setMode("gesture");
+context.holdForHands();
+assert(runPaused && game.state === "paused");
+ms += 2000;
+pendingPermission.resolve(stream());
+await settle();
+ms += 1000;
+onResults(hand);
+assert(runPaused && game.state === "paused", "discard the stale startup frame");
+inferences.at(-1).resolve();
+await settle();
+webcamFrame(ms, {mediaTime: 1});
+onResults({ multiHandLandmarks: [] });
+assert.equal(game.state, "playing");
+assert.equal(game.nextSpawnAt, spawnDeadline + 3);
+assert.equal(game.controlMode, "gesture");
+inferences.at(-1).resolve();
+await settle();
+setMode("mouse");
+
+// Expire before permission, during model loading, or explicitly cancel.
+for (const scenario of ["permission", "inference", "cancel"]) {
+  let timeout;
+  context.setTimeout = (fn, delay) => { assert.equal(delay, 15000); timeout = fn; };
+  setMode("gesture");
+  context.setTimeout = setTimeout;
+  context.holdForHands();
+  const late = stream();
+  const before = calls.length;
+  if (scenario === "inference") {
+    pendingPermission.resolve(late);
+    await settle();
+  }
+  assert.equal(game.state, "paused");
+  if (scenario === "cancel") setMode("mouse");
+  else timeout();
+  if (scenario === "inference") {
+    onResults(hand);
+    inferences.at(-1).resolve();
+  } else {
+    pendingPermission.resolve(late);
+  }
+  await settle();
+  assert.equal(game.state, "playing");
+  assert.equal(game.controlMode, "mouse");
+  assert(late.track.ended && !game.camActive && !runPaused);
+  assert.equal(calls.length, before);
+}
+console.log("PASS: first-wave input hold, empty detection, initial timeout, late results and manual override");
+
 // Worker transfer has a single slot. Release a pending request immediately on exit.
 let worker;
 context.OffscreenCanvas = function () {};

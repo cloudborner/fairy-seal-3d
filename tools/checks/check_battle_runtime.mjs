@@ -98,7 +98,7 @@ assert.equal(eligible(), false);
 console.log("PASS: only a living YouKai with an active QTE flag outside of tutorial allows the second rift");
 
 const actions = [];
-let startComic, done = false;
+let startComic, skipTutorial, done = false;
 const g = { stage: 1, state: "stage_select", controlMode: "mouse" };
 const ctx = vm.createContext({
   game: g, syncStageSelectUI() {}, hideAllMenuScreens() {},
@@ -106,7 +106,7 @@ const ctx = vm.createContext({
   prologue: { isDone: () => done },
   runPrologueComic(cb) { actions.push("comic"); startComic = cb; },
   setControlMode(mode) { actions.push(mode); },
-  tutorial: { start() { actions.push("tutorial"); } },
+  tutorial: { start({ onSkip }) { skipTutorial = onSkip; actions.push("tutorial"); } },
   resetGame() { actions.push("battle"); },
 });
 vm.runInContext(section("function startStage(stageId", "// 默认记录第一个未通关关卡"), ctx);
@@ -120,6 +120,15 @@ vm.runInContext("startStage(1, { mode:'mouse', skipModePrompt:true });", ctx);
 assert.deepEqual(actions, ["comic", "mode", "mouse", "tutorial"]);
 vm.runInContext("startStage(1, { mode:'gesture', skipModePrompt:true }); startStage(2);", ctx);
 assert.deepEqual(actions.slice(4), ["gesture", "tutorial", "mouse", "battle"]);
+// Permission denial or a manual mode switch supersedes the tutorial entry mode.
+vm.runInContext("startStage(1, { mode:'gesture', skipModePrompt:true });", ctx);
+g.controlMode = "mouse";
+skipTutorial();
+assert.deepEqual(actions.slice(-2), ["mouse", "battle"]);
+vm.runInContext("startStage(1, { mode:'mouse', skipModePrompt:true });", ctx);
+g.controlMode = "gesture";
+skipTutorial();
+assert.deepEqual(actions.slice(-2), ["gesture", "battle"]);
 
 class AudioMock {
   constructor(src) { this.src = src; this.paused = true; }
