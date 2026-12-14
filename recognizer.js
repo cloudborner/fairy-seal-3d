@@ -23,10 +23,20 @@ function isFingerExtended(lm, tip, pip, mcp, wrist) {
   return dTip > dMcp * 1.28 && (dTip > dPip * 1.10 || lm[tip].y < lm[pip].y - 0.016);
 }
 
-function isFingerCurled(lm, tip, pip, mcp, wrist) {
+function isFingerCurled(lm, tip, pip, wrist, extended) {
+  if (!extended) return true;
   const dTip = dist2(lm[tip], wrist);
   const dPip = dist2(lm[pip], wrist);
-  return !isFingerExtended(lm, tip, pip, mcp, wrist) || dTip < dPip * 1.15 || lm[tip].y > lm[pip].y - 0.012;
+  return dTip < dPip * 1.15 || lm[tip].y > lm[pip].y - 0.012;
+}
+
+// 追踪丢帧时不能把残缺坐标送进分类、光标平滑或 2D 骨架。靠近边缘的合法坐标允许超出 [0, 1]。
+export function isValidHand21(lm) {
+  if (!lm || !(lm.length >= 21)) return false;
+  for (let i = 0; i < 21; i++) {
+    if (!Number.isFinite(lm[i]?.x) || !Number.isFinite(lm[i]?.y)) return false;
+  }
+  return true;
 }
 
 /**
@@ -38,26 +48,22 @@ function isFingerCurled(lm, tip, pip, mcp, wrist) {
  * - OPEN: 握拳/放松（收笔结算符文）
  */
 export function classifyHand21(lm, opts = {}) {
-  if (!lm || lm.length < 21) return { state: HAND_STATE.NONE, x: 0.5, y: 0.5 };
+  if (!isValidHand21(lm)) return { state: HAND_STATE.NONE, x: 0.5, y: 0.5 };
 
   const wrist = lm[0];
   const midMcp = lm[9];
   const palmScale = Math.max(0.055, dist2(wrist, midMcp));
 
-  const pinchDist = dist2(lm[4], lm[8]) / palmScale;
+  const dThumbToIdxTip = dist2(lm[4], lm[8]);
+  const pinchDist = dThumbToIdxTip / palmScale;
   const idxExt = isFingerExtended(lm, 8, 6, 5, wrist);
   const midExt = isFingerExtended(lm, 12, 10, 9, wrist);
   const ringExt = isFingerExtended(lm, 16, 14, 13, wrist);
   const pinkyExt = isFingerExtended(lm, 20, 18, 17, wrist);
 
-  const midCurled = isFingerCurled(lm, 12, 10, 9, wrist);
-  const ringCurled = isFingerCurled(lm, 16, 14, 13, wrist);
-  const pinkyCurled = isFingerCurled(lm, 20, 18, 17, wrist);
-
   const thumbOut = dist2(lm[4], lm[17]) / palmScale > 0.68 && dist2(lm[4], lm[9]) / palmScale > 0.36;
 
   // 1. 单手捏指（拇指+食指靠近捏合；SP 满格及持续拖拽期间自动放宽阈值，同时严格隔离五指/握拳/单指放松）
-  const dThumbToIdxTip = dist2(lm[4], lm[8]);
   const dThumbToIdxPip = Math.max(0.001, dist2(lm[4], lm[6]));
   const dThumbToIdxMcp = Math.max(0.001, dist2(lm[4], lm[5]));
   const notFist = dist2(lm[8], wrist) > dist2(lm[5], wrist) * 1.06;
@@ -84,7 +90,9 @@ export function classifyHand21(lm, opts = {}) {
   }
 
   // 3. 双指剑指（食指 + 中指伸出，无名指与小指收起；并拢或微张均认可）-> 结印画符模式
-  if (idxExt && midExt && ringCurled && pinkyCurled) {
+  const outerCurled = idxExt && isFingerCurled(lm, 16, 14, wrist, ringExt)
+    && isFingerCurled(lm, 20, 18, wrist, pinkyExt);
+  if (outerCurled && midExt) {
     const px = (lm[8].x + lm[12].x) * 0.5;
     const py = (lm[8].y + lm[12].y) * 0.5;
     return {
@@ -96,7 +104,7 @@ export function classifyHand21(lm, opts = {}) {
   }
 
   // 4. 仅伸出单根食指（中指、无名指、小指收起）-> 专属普通攻击模式
-  if (idxExt && midCurled && ringCurled && pinkyCurled) {
+  if (outerCurled && !midExt) {
     return {
       state: HAND_STATE.ATTACK,
       x: 1.0 - lm[8].x,
@@ -118,30 +126,34 @@ export function classifyHand21(lm, opts = {}) {
 
 function pathLength(pts) {
   let d = 0;
-  for (let i = 1; i < pts.length; i++) d += dist2(pts[i - 1], pts[i]);
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) return NaN;
+    if (i) d += dist2(pts[i - 1], p);
+  }
   return d;
 }
 
-function resample(points, n = 48) {
-  const pts = points.map((p) => ({ x: p.x, y: p.y }));
-  const I = pathLength(pts) / (n - 1);
-  if (I < 1e-6) return pts;
-  let D = 0;
-  const out = [pts[0]];
-  for (let i = 1; i < pts.length; i++) {
-    const d = dist2(pts[i - 1], pts[i]);
-    if (D + d >= I) {
-      const qx = pts[i - 1].x + ((I - D) / d) * (pts[i].x - pts[i - 1].x);
-      const qy = pts[i - 1].y + ((I - D) / d) * (pts[i].y - pts[i - 1].y);
-      const q = { x: qx, y: qy };
-      out.push(q);
-      pts.splice(i, 0, q);
-      D = 0;
-    } else {
-      D += d;
+// 预览会在每个有效采样点触发。沿原折线向前插值，不复制整条轨迹或在数组中间反复插入。
+function resample(points, n = 48, length = pathLength(points)) {
+  const step = length / (n - 1);
+  if (step < 1e-6) return points;
+  const out = [points[0]];
+  let carried = 0;
+  for (let i = 1; i < points.length && out.length < n; i++) {
+    let from = points[i - 1];
+    const to = points[i];
+    let d = dist2(from, to);
+    while (out.length < n && d > 0 && carried + d >= step) {
+      const t = (step - carried) / d;
+      from = { x: from.x + t * (to.x - from.x), y: from.y + t * (to.y - from.y) };
+      out.push(from);
+      carried = 0;
+      d = dist2(from, to);
     }
+    carried += d;
   }
-  while (out.length < n) out.push({ ...pts[pts.length - 1] });
+  while (out.length < n) out.push(points[points.length - 1]);
   return out;
 }
 
@@ -219,17 +231,19 @@ const TEMPLATES = [
 export function recognizeGlyph(rawPoints, allowCircle = true) {
   if (!rawPoints || rawPoints.length < 8) return { glyph: null, score: 0 };
   const totalLen = pathLength(rawPoints);
-  if (totalLen < 120) return { glyph: null, score: 0 };
+  if (!Number.isFinite(totalLen) || totalLen < 120) return { glyph: null, score: 0 };
 
   const b = boundingBox(rawPoints);
   const diag = Math.hypot(b.w, b.h);
   if (diag < 70) return { glyph: null, score: 0 };
 
   const startEndDist = dist2(rawPoints[0], rawPoints[rawPoints.length - 1]);
+  // 直线不可能满足下方闭合圆条件；在重采样及模板匹配之前直接排除。
+  if (totalLen / Math.max(1, startEndDist) < 1.28) return { glyph: null, score: 0 };
   const closureRatio = startEndDist / Math.max(1, diag);
 
   // 1. 强特征优先判断闭合圆（○，仅鼠标模式保留兼容，手势模式改用伸出五指释放护盾）
-  const sampled = resample(rawPoints, 48);
+  const sampled = resample(rawPoints, 48, totalLen);
   const norm = normalizeUnit(sampled);
   if (allowCircle && closureRatio < 0.36 && totalLen > diag * 2.15 && b.w / b.h > 0.45 && b.w / b.h < 2.2) {
     let meanR = 0;
@@ -257,11 +271,6 @@ export function recognizeGlyph(rawPoints, allowCircle = true) {
     }
   }
   const score = Math.max(0, 1.0 - bestDist / 0.55);
-
-  // 防直线误判：首尾距离几乎等于路径总长时视为普通剑指划切，不触发符文
-  if (totalLen / Math.max(1, startEndDist) < 1.28) {
-    return { glyph: null, score: 0 };
-  }
 
   // 防止未闭合的 V/W 误认成 O
   if (bestName === "O" && closureRatio > 0.48) {

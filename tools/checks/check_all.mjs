@@ -39,10 +39,12 @@ function httpRequest({ port, method = "GET", reqPath = "/", headers = {}, body =
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
+          const bytes = Buffer.concat(chunks);
           resolve({
             status: res.statusCode,
             headers: res.headers,
-            body: Buffer.concat(chunks).toString("utf-8"),
+            body: bytes.toString("utf-8"),
+            bytes,
           });
         });
       }
@@ -161,6 +163,7 @@ function checkPackagingAndSecrets() {
     ok("C4 Electron Glob", `${buildFiles.length} clean build.files entries`);
   }
 
+  if (!buildFiles.includes("battle_runtime.js")) fail("C4 Runtime Module", "Missing battle_runtime.js in build.files");
   const gitignore = readUtf8(".gitignore");
   for (const reqIgnore of [".env", "node_modules/", "dist_electron/"]) {
     if (!gitignore.includes(reqIgnore)) fail("C5 Gitignore", `Missing '${reqIgnore}' in .gitignore`);
@@ -174,7 +177,9 @@ function checkPackagingAndSecrets() {
     } else {
       ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 100 MB pure-game bound)`);
     }
-    const freshnessFiles = ["game3d.js", "ai_eye.js", "prologue.js", "stage_art.js", "electron/local_server.js", "debate_config.json", "package.json"];
+    const freshnessFiles = ["index.html", "style.css", "game3d.js", "battle_runtime.js", "recognizer.js",
+      "audio.js", "ai_eye.js", "prologue.js", "tutorial.js", "stage_art.js", "phase2_cutscene.js",
+      "perf_probe.js", "electron/main.js", "electron/local_server.js", "debate_config.json", "package.json"];
     const latestSourceMtime = Math.max(...freshnessFiles.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs));
     const asarMtime = fs.statSync(asarPath).mtimeMs;
     if (asarMtime + 1000 < latestSourceMtime) {
@@ -252,9 +257,9 @@ function getFreePort() {
 
 // ---------- C7: Offline Contract Smoke Tests (Electron Node + Pythonw) ----------
 async function checkBackendContracts() {
-  const savedKeys = {};
-  for (const k of ["DEEPSEEK_API_KEY", "DOUBAO_API_KEY", "DOUBAO_ACCESS_KEY", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]) {
-    savedKeys[k] = process.env[k];
+  // This CLI exits after its checks. Never pass provider configuration to either backend.
+  process.env.FAIRY_IGNORE_DOTENV = "1";
+  for (const k of ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "DOUBAO_API_KEY", "DOUBAO_ACCESS_KEY", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]) {
     process.env[k] = "";
   }
 
@@ -448,11 +453,18 @@ async function checkBackendContracts() {
   }
 
   // 2. Python backend (testing pythonw stdout/stderr=None safety + Range 206 + offline APIs)
-  const pyExeCandidates = [
-    "pythonw",
-    "python",
-  ];
-  const pyExe = pyExeCandidates.find((p) => p === "python" || p === "pythonw" || fs.existsSync(p)) || "python";
+  const pyExeCandidates = process.platform === "win32" ? ["pythonw", "python"] : ["python3", "python"];
+  const pyExe = pyExeCandidates.find((p) => spawnSync(p, ["-c", "pass"], {
+    stdio: "ignore", windowsHide: true, timeout: 5000,
+  }).status === 0);
+  if (!pyExe) {
+    fail("C7 Python Server", `No usable Python interpreter: ${pyExeCandidates.join(", ")}`);
+    return;
+  }
+  // Range validates byte serving independently of the optional cloud-audit media bundle.
+  const rangeDir = fs.mkdtempSync(path.join(ROOT, "range-check-"));
+  const rangeFile = path.join(rangeDir, "sample.mp4");
+  fs.writeFileSync(rangeFile, Buffer.concat([Buffer.alloc(1024, 65), Buffer.alloc(1024, 66)]));
   const pyPort = await getFreePort();
   const child = spawn(pyExe, ["server.py", String(pyPort)], {
     cwd: ROOT,
@@ -462,15 +474,19 @@ async function checkBackendContracts() {
       OPENAI_API_KEY: "your_offline_test",
       DOUBAO_API_KEY: "disabled",
       DOUBAO_ACCESS_KEY: "disabled",
+      FAIRY_IGNORE_DOTENV: "1",
     },
     stdio: "ignore",
     windowsHide: true,
   });
 
+  let spawnError;
+  child.on("error", (err) => { spawnError = err; });
   try {
     let up = false;
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 200));
+      if (spawnError) throw spawnError;
       try {
         const probe = await httpRequest({ port: pyPort, reqPath: "/api/agent/status" });
         if (probe.status === 200) {
@@ -488,10 +504,34 @@ async function checkBackendContracts() {
 
       const vid = await httpRequest({
         port: pyPort,
-        reqPath: "/assets/video/pv_final_1080p.mp4",
-        headers: { Range: "bytes=0-1023" },
+        reqPath: `/${path.basename(rangeDir)}/sample.mp4`,
+        headers: { Range: "bytes=1024-2047" },
       });
-      if (vid.status !== 206) fail("C7 Python Range 206", `Expected 206, got ${vid.status}`);
+      if (vid.status !== 206 || vid.headers["content-range"] !== "bytes 1024-2047/2048" || vid.body !== "B".repeat(1024)) {
+        fail("C7 Python Range 206", `Incorrect partial response: status ${vid.status}, range ${vid.headers["content-range"]}`);
+      }
+
+      // Keep the fixture sanity check and also verify byte streaming of the declared showcase media.
+      const videoPath = sc.body.match(/<source\b[^>]*src="\.\/(assets\/video\/[A-Za-z0-9_.-]+\.mp4)"/i)?.[1];
+      if (!videoPath || !fs.existsSync(path.join(ROOT, videoPath))) {
+        fail("C7 Python Showcase Range", "Missing declared showcase MP4");
+      } else {
+        const audioVisual = fs.openSync(path.join(ROOT, videoPath), "r");
+        try {
+          const size = fs.fstatSync(audioVisual).size;
+          const length = Math.min(513, size);
+          const expected = Buffer.alloc(length);
+          const start = size - length;
+          fs.readSync(audioVisual, expected, 0, length, start);
+          const media = await httpRequest({
+            port: pyPort, reqPath: `/${videoPath}`, headers: { Range: `bytes=${start}-${size - 1}` },
+          });
+          if (length === 0 || media.status !== 206 || media.headers["content-range"] !== `bytes ${start}-${size - 1}/${size}` ||
+              !media.bytes.equals(expected)) fail("C7 Python Showcase Range", "Partial bytes do not match the showcase media");
+        } finally {
+          fs.closeSync(audioVisual);
+        }
+      }
 
       const deb = await httpRequest({
         port: pyPort,
@@ -642,10 +682,7 @@ async function checkBackendContracts() {
     try {
       child.kill();
     } catch (_) {}
-    for (const [k, v] of Object.entries(savedKeys)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
+    fs.rmSync(rangeDir, { recursive: true, force: true });
   }
 }
 
@@ -674,6 +711,7 @@ function checkSpoilers() {
 function checkSyntaxAndInvariants() {
   const jsFiles = [
     "game3d.js",
+    "battle_runtime.js",
     "recognizer.js",
     "audio.js",
     "ai_eye.js",
@@ -692,7 +730,10 @@ function checkSyntaxAndInvariants() {
       fail("C11 JS Syntax", `${rel}: ${r.stderr || r.stdout}`);
     }
   }
-  const py = spawnSync("python", ["-m", "py_compile", path.join(ROOT, "server.py")], { encoding: "utf-8" });
+  const candidates = process.platform === "win32" ? ["python", "python3"] : ["python3", "python"];
+  const exe = candidates.find((p) => spawnSync(p, ["-c", "pass"], { stdio: "ignore", timeout: 5000 }).status === 0);
+  const py = exe ? spawnSync(exe, ["-c", "import sys,pathlib; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], 'exec')",
+    path.join(ROOT, "server.py")], { encoding: "utf-8" }) : { status: -1, stderr: "No usable Python interpreter" };
   if (py.status !== 0) {
     fail("C11 Python Syntax", `server.py: ${py.stderr || py.stdout}`);
   }
@@ -712,8 +753,19 @@ function checkSyntaxAndInvariants() {
     fail("C11 MidBoss 2-Step Shield", "mid_boss shield must keep 2-gesture sequences");
   }
   if (!/fairy3d_bgm_vol_v2[\s\S]{0,180}:\s*0\.30?\b/.test(gameJs)) fail("C11 BGM Volume", "Default BGM volume !== 0.3");
-  if (!/game\.gravityWell\.qteEnabled\s*&&\s*hasYoukaiBoss\(\)/.test(gameJs)) {
+  const qteGate = gameJs.match(/function qteGateOpen\(\) \{([^}]+)\}/)?.[1] || "";
+  if (!/game\.gravityWell\.qteEnabled\s*&&\s*hasYoukaiBoss\(\)/.test(qteGate) || qteGate.includes("||")) {
     fail("C11 QTE Guard", "QTE must be strictly gated on hasYoukaiBoss()");
+  }
+  const solo = gameJs.slice(gameJs.indexOf("function triggerSpatialRiftUltimate("), gameJs.indexOf("function getGravityWellScreenLine("));
+  if (!solo.includes("game.riftSecondary = null") || (gameJs.match(/game\.riftSecondary\s*=\s*\{/g) || []).length !== 1 ||
+      !/function triggerCoopQte\([^)]*\) \{\s*if \([^\n]*!qteGateOpen\(\)\) return;[^]*?game\.riftSecondary = \{/.test(gameJs)) {
+    fail("C11 Rift Guard", "Ordinary SP must be single, secondary rift requires Boss QTE");
+  }
+  const ultim = gameJs.match(/if \(ui\.bossUltStatus\) \{([\s\S]{1,450}?)\n          \}/)?.[1] || "";
+  if (!ultim || !/冷却中/.test(ultim) || !/蓄力中/.test(ultim) ||
+      /\b[68]s\b|[68]\s*秒|Math\.floor|toFixed|%/.test(ultim)) {
+    fail("C11 Ultimate UI", "Ultimate status must present qualitative states, not countdowns or numeric progress text");
   }
   if (!errors.some((e) => e.startsWith("C11"))) {
     ok("C11 Syntax & Invariants", `${jsFiles.length} JS + 1 Py files compile; core gameplay invariants hold`);

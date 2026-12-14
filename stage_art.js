@@ -36,14 +36,45 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
   const motes2 = makeMotes(38, 73);
   const motes3 = makeMotes(44, 159);
   const focus = [0, 0, 0];
+  // 悬停只改变瞬时速度，不能用已经过的总时间乘上新速度，否则久开后移入会跳角。
+  const hoverTime = [0, 0, 0];
+  const glyphs = ["V", "Z", "W", "O"];
+  const gCols = ["#38bdf8", "#fb923c", "#facc15", "#34d399"];
+  const colorRamp = (from, to) => Array.from({ length: 65 }, (_, i) =>
+    `rgb(${from.map((v, j) => Math.round(v + (to[j] - v) * i / 64)).join(",")})`
+  );
+  const blueCore = colorRamp([22, 70, 190], [30, 91, 242]);
+  const goldCore = colorRamp([75, 24, 8], [107, 36, 11]);
+  const redCore = colorRamp([136, 19, 67], [176, 28, 88]);
+  const ticks = new Map();
+  for (const count of [24, 36, 42, 48]) {
+    ticks.set(count, Array.from({ length: count }, (_, i) => {
+      const a = i / count * Math.PI * 2;
+      return { x: Math.cos(a), y: Math.sin(a), major: i % 4 === 0 ? 1.7 : 1 };
+    }));
+  }
+
+  const activeCanvases = [c1, c2, c3].filter(Boolean);
+  let sizeDirty = true;
+  let lastDpr = 0;
+  let lastViewportW = 0;
+  let lastViewportH = 0;
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => { sizeDirty = true; });
+    for (const c of activeCanvases) observer.observe(c);
+  }
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    for (const c of [c1, c2, c3]) {
-      if (!c) continue;
-      const rect = c.getBoundingClientRect();
-      const targetW = Math.max(320, Math.round((rect.width || window.innerWidth * 0.34) * dpr));
-      const targetH = Math.max(420, Math.round((rect.height || window.innerHeight * 0.85) * dpr));
+    if (!sizeDirty && dpr === lastDpr && window.innerWidth === lastViewportW && window.innerHeight === lastViewportH) return;
+    sizeDirty = false;
+    lastDpr = dpr;
+    lastViewportW = window.innerWidth;
+    lastViewportH = window.innerHeight;
+    for (const c of activeCanvases) {
+      // CSS hover scale is presentation only, not a backing-store resize.
+      const targetW = Math.max(320, Math.round((c.clientWidth || window.innerWidth * 0.34) * dpr));
+      const targetH = Math.max(420, Math.round((c.clientHeight || window.innerHeight * 0.85) * dpr));
       if (c.width !== targetW || c.height !== targetH) {
         c.width = targetW;
         c.height = targetH;
@@ -54,22 +85,21 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
   function drawTicks(ctx, r, count, len, alpha, lw = 1) {
     ctx.lineWidth = lw;
     ctx.beginPath();
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2;
-      const major = i % 4 === 0 ? 1.7 : 1;
-      ctx.moveTo(Math.cos(a) * (r - len * major), Math.sin(a) * (r - len * major));
-      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    for (const { x, y, major } of ticks.get(count)) {
+      const inner = r - len * major;
+      ctx.moveTo(x * inner, y * inner);
+      ctx.lineTo(x * r, y * r);
     }
     ctx.globalAlpha = alpha;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
 
-  function drawMotes(ctx, w, h, motes, now, col, speedScale = 1) {
+  function drawMotes(ctx, w, h, motes, now, col, driftTime) {
     ctx.save();
     ctx.fillStyle = col;
     for (const m of motes) {
-      const py = ((m.y - now * m.sp * speedScale) % 1 + 1) % 1;
+      const py = ((m.y - driftTime * m.sp) % 1 + 1) % 1;
       const px = (m.x + Math.sin(now * 0.7 + m.ph) * 0.015 + 1) % 1;
       ctx.globalAlpha = 0.16 + 0.36 * (0.5 + 0.5 * Math.sin(now * 2.4 + m.ph));
       ctx.beginPath();
@@ -154,7 +184,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     const baseR = Math.min(w * 0.36, h * 0.24);
 
     const bg = ctx.createRadialGradient(cx, cy, baseR * 0.1, cx, cy, Math.max(w, h) * 0.85);
-    bg.addColorStop(0, f > 0.2 ? "#1e5bf2" : "#1646be");
+    bg.addColorStop(0, blueCore[Math.round(f * 64)]);
     bg.addColorStop(0.46, "#08246e");
     bg.addColorStop(1, "#030b22");
     ctx.fillStyle = bg;
@@ -171,12 +201,12 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     }
     ctx.restore();
 
-    drawMotes(ctx, w, h, motes1, now, "#7dd3fc", 1 + f * 0.7);
+    drawMotes(ctx, w, h, motes1, now, "#7dd3fc", now + hoverTime[0] * 0.7);
 
     // 精密刻度校准环
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(now * (0.22 + f * 0.28));
+    ctx.rotate(now * 0.22 + hoverTime[0] * 0.28);
     ctx.strokeStyle = "#67e8f9";
     drawTicks(ctx, baseR * 1.38, 48, 7, 0.38 + f * 0.32, 1.3);
     ctx.setLineDash([12, 8]);
@@ -191,7 +221,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     // 逆向旋转六芒法阵环 + 4 个符文轨点
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(-now * (0.32 + f * 0.35));
+    ctx.rotate(-(now * 0.32 + hoverTime[0] * 0.35));
     ctx.strokeStyle = "#38bdf8";
     ctx.lineWidth = 1.5;
     ctx.globalAlpha = 0.45 + f * 0.35;
@@ -207,10 +237,8 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     ctx.stroke();
     ctx.restore();
 
-    const glyphs = ["V", "Z", "W", "O"];
-    const gCols = ["#38bdf8", "#fb923c", "#facc15", "#34d399"];
     for (let i = 0; i < 4; i++) {
-      const a = now * (0.36 + f * 0.3) + (i * Math.PI) / 2;
+      const a = now * 0.36 + hoverTime[0] * 0.3 + (i * Math.PI) / 2;
       const gx = cx + Math.cos(a) * baseR * 1.26;
       const gy = cy + Math.sin(a) * baseR * 1.26;
       drawGlyphBadge(ctx, gx, gy, Math.max(12, baseR * 0.145), glyphs[i], gCols[i]);
@@ -247,18 +275,18 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     const baseR = Math.min(w * 0.36, h * 0.24);
 
     const bg = ctx.createRadialGradient(cx, cy, baseR * 0.08, cx, cy, Math.max(w, h) * 0.85);
-    bg.addColorStop(0, f > 0.2 ? "#6b240b" : "#4b1808");
+    bg.addColorStop(0, goldCore[Math.round(f * 64)]);
     bg.addColorStop(0.46, "#1f090f");
     bg.addColorStop(1, "#06060d");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    drawMotes(ctx, w, h, motes2, now, "#fde047", 1.1 + f * 0.9);
+    drawMotes(ctx, w, h, motes2, now, "#fde047", now * 1.1 + hoverTime[1] * 0.9);
 
     // 雷达扫光扇面
     ctx.save();
     ctx.translate(cx, cy);
-    const sweepA = now * (0.95 + f * 0.85);
+    const sweepA = now * 0.95 + hoverTime[1] * 0.85;
     const sweepGrad = ctx.createRadialGradient(0, 0, baseR * 0.2, 0, 0, baseR * 1.45);
     sweepGrad.addColorStop(0, "rgba(250, 204, 21, 0)");
     sweepGrad.addColorStop(0.7, `rgba(245, 158, 11, ${0.14 + f * 0.14})`);
@@ -274,7 +302,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     // 外重齿环
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(now * (0.28 + f * 0.36));
+    ctx.rotate(now * 0.28 + hoverTime[1] * 0.36);
     ctx.strokeStyle = "#f59e0b";
     drawTicks(ctx, baseR * 1.36, 36, 9, 0.55 + f * 0.35, 2.2);
     ctx.lineWidth = 2.4;
@@ -289,7 +317,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     // 内逆向红金反应环
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(-now * (0.52 + f * 0.48));
+    ctx.rotate(-(now * 0.52 + hoverTime[1] * 0.48));
     ctx.strokeStyle = "#f43f5e";
     ctx.lineWidth = 2.5;
     ctx.globalAlpha = 0.82;
@@ -302,7 +330,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     ctx.restore();
 
     // 领主八角装甲反应核心
-    const pulse = 1 + Math.sin(now * (4.2 + f * 3)) * 0.045;
+    const pulse = 1 + Math.sin(now * 4.2 + hoverTime[1] * 3) * 0.045;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(pulse, pulse);
@@ -346,7 +374,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
 
     // 2 枚加密破盾锁点（对应第 2 关 2 步破盾）
     for (let i = 0; i < 2; i++) {
-      const a = now * (0.48 + f * 0.42) + i * Math.PI;
+      const a = now * 0.48 + hoverTime[1] * 0.42 + i * Math.PI;
       const nx = cx + Math.cos(a) * baseR * 1.24;
       const ny = cy + Math.sin(a) * baseR * 1.24;
       drawShieldNode(ctx, nx, ny, Math.max(11, baseR * 0.135), "#fde047", f);
@@ -364,13 +392,13 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     const baseR = Math.min(w * 0.36, h * 0.24);
 
     const bg = ctx.createRadialGradient(cx, cy, baseR * 0.1, cx, cy, Math.max(w, h) * 0.85);
-    bg.addColorStop(0, f > 0.2 ? "#b01c58" : "#881343");
+    bg.addColorStop(0, redCore[Math.round(f * 64)]);
     bg.addColorStop(0.46, "#3a0823");
     bg.addColorStop(1, "#0b020c");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    drawMotes(ctx, w, h, motes3, now, "#fda4af", 1.2 + f * 0.9);
+    drawMotes(ctx, w, h, motes3, now, "#fda4af", now * 1.2 + hoverTime[2] * 0.9);
 
     // 背后微动次元空间裂隙斩痕
     ctx.save();
@@ -382,7 +410,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     ctx.strokeStyle = rg;
     ctx.shadowColor = "#e879f9";
     ctx.shadowBlur = 18 + f * 18;
-    ctx.globalAlpha = riftAlpha;
+    ctx.globalAlpha = Math.min(1, riftAlpha);
     ctx.lineWidth = 4.5 + f * 3;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -404,7 +432,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
     // 旋转金色六角加密穹壳丝网
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(now * (0.24 + f * 0.35));
+    ctx.rotate(now * 0.24 + hoverTime[2] * 0.35);
     ctx.strokeStyle = "#fde047";
     ctx.lineWidth = 1.4;
     ctx.globalAlpha = 0.38 + f * 0.34;
@@ -423,7 +451,7 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
 
     // 3 枚金色加密破盾节点（对应 YouKai 3 步手势破盾）
     for (let i = 0; i < 3; i++) {
-      const a = -now * (0.45 + f * 0.45) + (i * Math.PI * 2) / 3;
+      const a = -(now * 0.45 + hoverTime[2] * 0.45) + (i * Math.PI * 2) / 3;
       const nx = cx + Math.cos(a) * baseR * 1.24;
       const ny = cy + Math.sin(a) * baseR * 1.24;
       drawShieldNode(ctx, nx, ny, Math.max(10.5, baseR * 0.13), "#fde047", f);
@@ -451,9 +479,13 @@ export function createStageArtRenderer({ canvases = [], DynamicAiEye }) {
 
   function render(now, dt, hoveredStage = 0, ptr = { x: 0, y: 0 }) {
     resize();
+    // 精确积分一阶跟随曲线，30 / 60 / 120 Hz 的加速感一致。
+    const blend = -Math.expm1(-8 * dt);
     for (let i = 0; i < 3; i++) {
       const target = hoveredStage === i + 1 ? 1 : 0;
-      focus[i] += (target - focus[i]) * Math.min(1, dt * 8);
+      const delta = (target - focus[i]) * blend;
+      hoverTime[i] += target * dt - delta / 8;
+      focus[i] += delta;
     }
     renderStage1(now, dt, focus[0], ptr);
     renderStage2(now, dt, focus[1]);

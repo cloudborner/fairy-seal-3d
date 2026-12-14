@@ -20,7 +20,6 @@ const VOICE = {
   s4m: { clip: "tutorial_fairy_04b", text: "高能脉冲来袭！按住左键画一个圆 O 或按数字 4，立刻撑起护盾格挡。" },
   s5g: { clip: "tutorial_fairy_05a", text: "SP 已满载！把拇指和食指捏紧横向拖过屏幕，撕裂出次元空间裂隙！" },
   s5m: { clip: "tutorial_fairy_05b", text: "SP 已满载！按住右键横向拖拽或按空格键，撕裂出次元空间裂隙！" },
-  s6: { clip: "tutorial_fairy_06", text: "最后一步：我已投下引力黑洞并标出金色协战线，锁定核心或沿线斩击！" },
   done: { clip: "tutorial_fairy_07", text: "全套校准完成，人类与我的同步率已达标。正式攻势，现在开始。" },
 };
 
@@ -61,6 +60,11 @@ export function createTutorial(ctx) {
   pulse.add(pulseCore, pulseHalo);
   pulse.visible = false;
   scene.add(pulse);
+  const hold = new THREE.Vector3(CORE_POS.x, 1.7, CORE_POS.z - 3.0);
+  const hitP = new THREE.Vector3(CORE_POS.x, CORE_POS.y + 0.4, CORE_POS.z - 1.2);
+  const pulseDir = new THREE.Vector3();
+  const reducedMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let stepAnimation = null;
 
   const T = {
     active: false,
@@ -69,19 +73,20 @@ export function createTutorial(ctx) {
     step: 0,
     stepT: 0,
     phaseT: 0,
-    allowQte: false,
     hoverPx: 38,
     casts: { V: 0, Z: 0, W: 0, O: 0 },
     glyphFails: 0,
     riftDone: false,
-    qteDone: false,
+    aimHold: 0,
     blocked: false,
     fired: {},
     voice: null,
     lastMode: null,
+    hint: null,
     noneFor: 0,
     camWaitT: 0,
-    guide: null, // null | "V" | "WZ" | "rift" | "qte"
+    fallbackVisible: false,
+    guide: null, // null | "V" | "WZ" | "rift" | "aim"
     pulseState: "off",
     wellRedeployAt: 0,
     highlights: new Set(),
@@ -96,8 +101,10 @@ export function createTutorial(ctx) {
     if (!v) return;
     T.voice = playScriptVoice("fairy", v.text, v.clip);
   }
-  function setHint(text) {
+  function setHint(hint) {
+    T.hint = hint;
     if (!dom.hint) return;
+    const text = typeof hint === "string" ? hint : hint?.[mode()];
     if (text) {
       dom.hint.textContent = text;
       dom.hint.classList.remove("hidden");
@@ -158,7 +165,6 @@ export function createTutorial(ctx) {
         clearEnemies();
         spawnTut("glitch", -2.6, -8.5, 24);
         spawnTut("glitch", 2.6, -8.5, 24);
-        if (mode() === "gesture") highlight("air-canvas-deck");
       },
       timed: [
         { at: 8, fn: () => setHint("手势只需伸出 1 根食指划动；鼠标不要按住左键，直接快速滑过怪物") },
@@ -188,14 +194,13 @@ export function createTutorial(ctx) {
       setup() {
         clearEnemies();
         T.ins = spawnTut("tank", 0, -9.0, 55);
-        if (mode() === "gesture") highlight("air-canvas-deck");
       },
       timed: [
         {
           at: 18,
           fn: () => {
             highlight("card-V");
-            setHint("直接点击左下角高亮的 V 卡片，或按数字键 1，也算通过");
+            setHint("直接点击底部高亮的 V 卡片，或按数字键 1，也算通过");
           },
         },
       ],
@@ -203,7 +208,7 @@ export function createTutorial(ctx) {
         if (T.glyphFails >= 2 && !T.fired.vFail) {
           T.fired.vFail = true;
           T.guide = "V";
-          setHint("画 V 时拐点要尖、两边拉高（已显示描红虚线）；也可以先点左下角 V 卡片体验效果");
+          setHint("画 V 时拐点要尖、两边拉高（已显示描红虚线）；也可以先点底部 V 卡片体验效果");
         }
       },
       check: (now) => {
@@ -256,8 +261,11 @@ export function createTutorial(ctx) {
         T.pulseState = "approach";
       },
       timed: [
-        { at: 8, fn: () => setHint("脉冲会停在核心前等你：张开五指保持不动，AIR CANVAS 里的蓄力环满圈即出盾") },
-        { at: 16, fn: () => { highlight("card-O"); setHint("点击左下角高亮的护盾卡片，也能立刻开盾"); } },
+        { at: 8, fn: () => setHint({
+          gesture: "脉冲会停在核心前等你：张开五指保持不动，AIR CANVAS 里的蓄力环满圈即出盾",
+          mouse: "脉冲会停在核心前等你：按住左键画一个闭合的圆再松开，或按数字键 4",
+        }) },
+        { at: 16, fn: () => { highlight("card-O"); setHint("点击底部高亮的护盾卡片，也能立刻开盾"); } },
       ],
       tick(now, dt) {
         if (!pulse.visible) return;
@@ -265,8 +273,6 @@ export function createTutorial(ctx) {
         pulseHalo.rotation.z += dt * 4;
         const s = 1 + Math.sin(now * 12) * 0.12;
         pulse.scale.setScalar(s);
-        const hold = new THREE.Vector3(CORE_POS.x, 1.7, CORE_POS.z - 3.0);
-        const hitP = new THREE.Vector3(CORE_POS.x, CORE_POS.y + 0.4, CORE_POS.z - 1.2);
         if (T.pulseState === "approach") {
           const target = game.shield > 0 ? hitP : hold;
           const d = pulse.position.distanceTo(target);
@@ -275,7 +281,7 @@ export function createTutorial(ctx) {
             pulse.position.copy(target);
             T.pulseState = game.shield > 0 ? "impact" : "wait";
           } else {
-            pulse.position.addScaledVector(target.clone().sub(pulse.position).normalize(), step);
+            pulse.position.addScaledVector(pulseDir.subVectors(target, pulse.position).normalize(), step);
           }
           if (Math.random() < 0.5) fx.spawnParticles3D(pulse.position, 0xff2a6d, 1, 2.4, 0.6);
         } else if (T.pulseState === "wait") {
@@ -285,7 +291,7 @@ export function createTutorial(ctx) {
           const d = pulse.position.distanceTo(hitP);
           const step = 14.0 * dt;
           if (d <= step) T.pulseState = "impact";
-          else pulse.position.addScaledVector(hitP.clone().sub(pulse.position).normalize(), step);
+          else pulse.position.addScaledVector(pulseDir.subVectors(hitP, pulse.position).normalize(), step);
         }
         if (T.pulseState === "impact") {
           pulse.visible = false;
@@ -316,7 +322,13 @@ export function createTutorial(ctx) {
         T.riftDone = false;
       },
       timed: [
-        { at: 9, fn: () => { T.guide = "rift"; setHint(mode() === "gesture" ? "捏紧拇指和食指（AIR CANVAS 显示「裂隙已锁定」），照着中央虚线箭头横向拖开" : "按住右键，照着中央虚线箭头横向拖开"); } },
+        { at: 9, fn: () => {
+          T.guide = "rift";
+          setHint({
+            gesture: "捏紧拇指和食指（AIR CANVAS 显示「裂隙已锁定」），照着中央虚线箭头横向拖开",
+            mouse: "按住右键，照着中央虚线箭头横向拖开",
+          });
+        } },
         { at: 18, fn: () => { highlight("card-ULT"); setHint("按空格键，或点击高亮的「裂隙」卡片，也能立刻释放"); } },
       ],
       tick() {
@@ -325,44 +337,54 @@ export function createTutorial(ctx) {
       check: () => T.riftDone,
     },
     {
-      title: "协同 QTE · Boss 战专用",
+      title: "引力核心 · 精准定位",
       icon: { gesture: "☝", mouse: "🖱" },
       desc: {
-        gesture: "Fairy 投下了引力黑洞：用 ☝/✌ 指向金色核心环停住约半秒，或用 ✌/🤏 沿金色虚线划过（正式战斗中仅 YouKai 决战出现）",
-        mouse: "把鼠标悬停在金色核心环上约半秒，或按住左键沿金色虚线拖过（正式战斗中仅 YouKai 决战出现）",
+        gesture: "用食指或双指指向青色圆环，稳住约半秒，让进度环闭合。",
+        mouse: "将鼠标移到青色圆环内，停留约半秒，直到进度环闭合。",
       },
-      voice: { gesture: VOICE.s6, mouse: VOICE.s6 },
       setup(now) {
         clearEnemies();
-        spawnTut("glitch", 0, -12.0, 200);
-        T.allowQte = true;
-        T.hoverPx = 38;
-        T.qteDone = false;
+        T.aimHold = 0;
+        T.guide = "aim";
         deployWell(now);
       },
       timed: [
-        { at: 10, fn: () => { T.hoverPx = 64; T.guide = "qte"; setHint("核心判定范围已放宽：指向金色圆环停住即可"); } },
+        { at: 10, fn: () => { T.hoverPx = 64; setHint("定位范围已扩大，指向青色圆环并稳住即可"); } },
       ],
-      tick(now) {
+      tick(now, dt) {
         game.sp = Math.min(game.sp, 60);
-        if (!T.qteDone && !game.gravityWell.active) {
+        if (!game.gravityWell.active) {
+          T.aimHold = 0;
           if (!T.wellRedeployAt) T.wellRedeployAt = now + 1.2;
           else if (now >= T.wellRedeployAt) deployWell(now);
+          return;
         }
+        const { x, y } = worldToScreen(game.gravityWell.pos3D);
+        const pointing = mode() === "mouse" || game.handState === HAND_STATE.ATTACK || game.handState === HAND_STATE.SEAL;
+        const inRing = pointing && Math.hypot(game.cursor.x - x, game.cursor.y - y) <= T.hoverPx;
+        T.aimHold = inRing ? Math.min(1, T.aimHold + dt * 1.85) : Math.max(0, T.aimHold - dt * 2.6);
       },
-      check: () => T.qteDone,
+      check: () => T.aimHold >= 1,
     },
   ];
 
   function deployWell(now) {
     T.wellRedeployAt = 0;
     executeAgentTool({ name: "deploy_gravity_well", args: { duration: 6.5 } });
-    game.gravityWell.until = now + 600; // 教程内不限时，直到完成 QTE
-    stopBattleVoice(); // 避免 fairy_qte_ready 与教程语音叠播
+    game.gravityWell.until = now + 600; // 教程内不限时，直到完成定位
+    stopBattleVoice();
+  }
+
+  // 仅补偿教程自己的绝对时间。stepT/phaseT 等用 dt 累加，场上物体由战斗主循环统一顺延。
+  function shiftTimers(shift) {
+    if (!T.active || !Number.isFinite(shift) || shift <= 0) return;
+    if (Number.isFinite(T.wellRedeployAt) && T.wellRedeployAt !== 0) T.wellRedeployAt += shift;
   }
 
   // ---------- 界面 ----------
   function renderStep() {
+    if (T.phase !== "step") return;
     const st = STEPS[T.step - 1];
     const m = mode();
     T.lastMode = m;
@@ -372,6 +394,22 @@ export function createTutorial(ctx) {
     if (dom.desc) dom.desc.textContent = st.desc[m];
     if (dom.diagram) dom.diagram.textContent = st.icon[m];
     if (dom.progress) dom.progress.style.width = `${((T.step - 1) / 6) * 100}%`;
+    if (T.step <= 2) highlight("air-canvas-deck", m === "gesture");
+    setHint(T.hint);
+  }
+
+  function syncMode() {
+    if (T.lastMode === mode()) return;
+    T.lastMode = mode();
+    T.noneFor = 0;
+    T.camWaitT = 0;
+    T.fallbackVisible = false;
+    if (dom.toMouse) dom.toMouse.classList.add("hidden");
+    // 转场时不重画上一步，否则会覆盖完成提示并让进度条回退。
+    if (T.phase !== "step") return;
+    renderStep();
+    const voice = STEPS[T.step - 1].voice;
+    if (voice && T.voice && !T.voice.done && voice.mouse !== voice.gesture) say(voice[T.lastMode]);
   }
 
   function enterStep(idx, now) {
@@ -382,19 +420,21 @@ export function createTutorial(ctx) {
     T.glyphFails = 0;
     T.guide = null;
     T.casts = { V: 0, Z: 0, W: 0, O: 0 };
-    T.allowQte = false;
     T.hoverPx = 38;
     clearHighlights();
-    setHint(null);
+    T.hint = null;
     toast("");
     const st = STEPS[idx - 1];
     st.setup(now);
     renderStep();
-    say(st.voice[mode()]);
-    if (dom.hud) {
-      dom.hud.classList.remove("flash");
-      void dom.hud.offsetWidth;
-      dom.hud.classList.add("flash");
+    say(st.voice?.[mode()]);
+    // 不再读取 offsetWidth 强制整页布局；只让图标入场，按钮位置不动。
+    stepAnimation?.cancel();
+    if (!reducedMotion?.matches) {
+      stepAnimation = dom.diagram?.animate?.([
+        { opacity: 0.55, transform: "translateY(4px) scale(0.94)" },
+        { opacity: 1, transform: "none" },
+      ], { duration: 180, easing: "ease-out" });
     }
   }
 
@@ -402,7 +442,6 @@ export function createTutorial(ctx) {
     T.phase = "stepDone";
     T.phaseT = 0;
     T.guide = null;
-    T.allowQte = false;
     clearHighlights();
     setHint(null);
     toast("✔ 本步完成");
@@ -423,6 +462,7 @@ export function createTutorial(ctx) {
     T.phase = "intro";
     T.phaseT = 0;
     T.step = 0;
+    T.lastMode = mode();
     T.noneFor = 0;
     T.camWaitT = 0;
     game.tutorial = T;
@@ -445,10 +485,13 @@ export function createTutorial(ctx) {
     const wasActive = T.active;
     T.active = false;
     T.phase = "idle";
-    T.allowQte = false;
     T.hoverPx = 38;
     T.guide = null;
     T.tutEnemies = [];
+    T.fallbackVisible = false;
+    T.wellRedeployAt = 0;
+    stepAnimation?.cancel();
+    stepAnimation = null;
     T.onComplete = null;
     T.onSkip = null;
     pulse.visible = false;
@@ -489,7 +532,7 @@ export function createTutorial(ctx) {
     if (T.step < 5 || T.phase === "intro") game.sp = Math.min(game.sp, 60);
 
     // 操作模式变化时刷新说明（例如摄像头授权失败自动切到鼠标）
-    if (T.lastMode && T.lastMode !== mode()) renderStep();
+    syncMode();
 
     // 摄像头兜底：手势模式下 5s 识别不到手，或摄像头未就绪 3s
     if (mode() === "gesture") {
@@ -497,9 +540,11 @@ export function createTutorial(ctx) {
       else T.camWaitT = 0;
       if (game.handState === HAND_STATE.NONE) T.noneFor += dt;
       else T.noneFor = 0;
-      if ((T.camWaitT >= 3 || T.noneFor >= 5) && dom.toMouse) dom.toMouse.classList.remove("hidden");
-    } else if (dom.toMouse) {
-      dom.toMouse.classList.add("hidden");
+      const showFallback = T.camWaitT >= 3 || T.noneFor >= 5;
+      if (T.fallbackVisible !== showFallback) {
+        T.fallbackVisible = showFallback;
+        dom.toMouse?.classList.toggle("hidden", !showFallback);
+      }
     }
 
     T.phaseT += dt;
@@ -557,24 +602,27 @@ export function createTutorial(ctx) {
       const st = STEPS[T.step - 1];
       if (st && st.onFail) st.onFail();
     } else if (type === "rift") T.riftDone = true;
-    else if (type === "qte") T.qteDone = true;
   }
 
   // 描红 / 拖拽导轨（叠加在 overlay-canvas 上）
   function drawOverlay(c2d, w, h, now) {
     if (!T.active || !T.guide) return;
     c2d.save();
-    c2d.globalAlpha = 0.35 + Math.sin(now * 4) * 0.08;
+    const guideTime = reducedMotion?.matches ? 0 : T.stepT;
+    c2d.globalAlpha = 0.46 + Math.sin(guideTime * 4) * 0.08;
     c2d.setLineDash([14, 10]);
     c2d.lineWidth = 5;
     c2d.lineCap = "round";
     c2d.lineJoin = "round";
-    c2d.shadowBlur = 14;
-    const box = Math.min(w, h) * 0.3;
+    c2d.shadowBlur = 0;
+    c2d.lineDashOffset = -(guideTime * 28 % 24);
+    // 短边为 320px 时，原 96px 框里的 V 走完也达不到 120px 笔长。保持判定不变，放大描红并避开顶部说明。
+    const shortSide = Math.min(w, h);
+    const box = Math.max(shortSide * 0.30, Math.min(164, shortSide * 0.45));
+    const guideY = h * 0.60;
     const drawGhost = (g, cx, cy, color) => {
       const pts = GHOST[g];
       c2d.strokeStyle = color;
-      c2d.shadowColor = color;
       c2d.beginPath();
       pts.forEach(([x, y], i) => {
         const px = cx - box / 2 + x * box;
@@ -584,15 +632,14 @@ export function createTutorial(ctx) {
       });
       c2d.stroke();
     };
-    if (T.guide === "V") drawGhost("V", w * 0.5, h * 0.46, "#38bdf8");
+    if (T.guide === "V") drawGhost("V", w * 0.5, guideY, "#38bdf8");
     if (T.guide === "WZ") {
-      drawGhost("W", w * 0.36, h * 0.46, "#facc15");
-      drawGhost("Z", w * 0.64, h * 0.46, "#fb923c");
+      drawGhost("W", w * 0.36, guideY, "#facc15");
+      drawGhost("Z", w * 0.64, guideY, "#fb923c");
     }
     if (T.guide === "rift") {
-      const ax = w * 0.3, ay = h * 0.62, bx = w * 0.7, by = h * 0.4;
+      const ax = w * 0.3, ay = guideY + h * 0.09, bx = w * 0.7, by = guideY - h * 0.09;
       c2d.strokeStyle = "#e879f9";
-      c2d.shadowColor = "#e879f9";
       c2d.beginPath();
       c2d.moveTo(ax, ay);
       c2d.lineTo(bx, by);
@@ -606,14 +653,19 @@ export function createTutorial(ctx) {
       c2d.lineTo(bx - Math.cos(ang + 0.45) * 26, by - Math.sin(ang + 0.45) * 26);
       c2d.stroke();
     }
-    if (T.guide === "qte" && game.gravityWell.active) {
+    if (T.guide === "aim" && game.gravityWell.active) {
       const scr = worldToScreen(game.gravityWell.pos3D);
       c2d.setLineDash([6, 6]);
       c2d.strokeStyle = "#67e8f9";
-      c2d.shadowColor = "#67e8f9";
+      c2d.lineDashOffset = -(guideTime * 14 % 12);
       c2d.lineWidth = 3;
       c2d.beginPath();
-      c2d.arc(scr.x, scr.y, T.hoverPx + Math.sin(now * 6) * 4, 0, Math.PI * 2);
+      c2d.arc(scr.x, scr.y, T.hoverPx + Math.sin(guideTime * 6) * 4, 0, Math.PI * 2);
+      c2d.stroke();
+      c2d.setLineDash([]);
+      c2d.lineWidth = 5;
+      c2d.beginPath();
+      c2d.arc(scr.x, scr.y, T.hoverPx - 7, -Math.PI / 2, Math.PI * (2 * T.aimHold - 0.5));
       c2d.stroke();
     }
     c2d.restore();
@@ -633,11 +685,9 @@ export function createTutorial(ctx) {
   if (dom.toMouse) {
     dom.toMouse.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!T.active || mode() !== "gesture") return;
       setControlMode("mouse", false);
-      dom.toMouse.classList.add("hidden");
-      T.noneFor = 0;
-      T.camWaitT = 0;
-      renderStep();
+      syncMode();
     });
   }
 
@@ -645,6 +695,7 @@ export function createTutorial(ctx) {
     start,
     skip,
     cleanup,
+    shiftTimers,
     update,
     onEvent,
     drawOverlay,
@@ -653,7 +704,5 @@ export function createTutorial(ctx) {
     isDone: () => {
       try { return localStorage.getItem(TUTORIAL_DONE_KEY) === "1"; } catch (_) { return false; }
     },
-    allowsQte: () => T.active && T.allowQte,
-    qteHoverPx: () => (T.active ? T.hoverPx : 38),
   };
 }

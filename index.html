@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
   <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=20261213_p24" />
+  <link rel="stylesheet" href="./style.css?v=20261214_full1" />
   <script type="importmap">
     {
       "imports": {
@@ -32,8 +32,8 @@
           <span id="hp-val" class="val hp-txt">100 / 100</span>
         </div>
         <div class="bar-track">
-          <div id="hp-fill" class="bar-fill hp-fill" style="width:100%"></div>
-          <div id="shield-fill" class="bar-fill shield-fill" style="width:0%"></div>
+          <div id="hp-fill" class="bar-fill hp-fill"></div>
+          <div id="shield-fill" class="bar-fill shield-fill" style="transform:scaleX(0)"></div>
         </div>
       </div>
 
@@ -43,7 +43,7 @@
           <span id="mp-val" class="val mp-txt">100 / 100</span>
         </div>
         <div class="bar-track">
-          <div id="mp-fill" class="bar-fill mp-fill" style="width:100%"></div>
+          <div id="mp-fill" class="bar-fill mp-fill"></div>
         </div>
       </div>
 
@@ -53,7 +53,7 @@
           <span id="sp-val" class="val sp-txt">0%</span>
         </div>
         <div class="bar-track sp-track">
-          <div id="sp-fill" class="bar-fill sp-fill" style="width:0%"></div>
+          <div id="sp-fill" class="bar-fill sp-fill" style="transform:scaleX(0)"></div>
         </div>
       </div>
       <div id="overdrive-pill" class="overdrive-pill hidden">⚡ 危急超频 · MP/SP 加速恢复</div>
@@ -314,7 +314,7 @@
           </div>
           <div class="stage-name">新手校准</div>
           <div class="stage-meta">1 波 · 新手教程</div>
-          <div class="stage-desc">单指普攻 · 双指 V/Z/W · 五指护盾 · 空间裂隙 · 协同 QTE</div>
+          <div class="stage-desc">单指普攻 · 双指 V/Z/W · 五指护盾 · 空间裂隙 · 核心定位</div>
           <div class="stage-slice-cta">接入校准 ▸</div>
         </div>
       </button>
@@ -540,6 +540,13 @@
             <div class="settings-sec-title">操控与显示</div>
             <label class="setting-row">
               <div class="setting-info">
+                <div class="setting-title">性能模式</div>
+                <div class="setting-desc">降低泛光和过场光瞳分辨率，保持战场、字幕和手势精度</div>
+              </div>
+              <input type="checkbox" id="chk-set-performance" class="setting-chk" />
+            </label>
+            <label class="setting-row">
+              <div class="setting-info">
                 <div class="setting-title">全屏画符叠加</div>
                 <div class="setting-desc">开启后在主战场同步显示符文轨迹</div>
               </div>
@@ -670,6 +677,6 @@
   </div>
   <button id="btn-p2-skip" class="p2-skip-btn hidden" type="button">跳过过场 (Esc)</button>
 
-  <script type="module" src="./game3d.js?v=20261213_p24"></script>
+  <script type="module" src="./game3d.js?v=20261214_full1"></script>
 </body>
 </html>

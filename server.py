@@ -21,7 +21,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -69,7 +68,8 @@ def _load_env_file(path: pathlib.Path) -> dict[str, str]:
 
 def _resolve_llm_config() -> dict[str, str]:
     env_merged: dict[str, str] = {}
-    env_merged.update(_load_env_file(LOCAL_ENV))
+    if os.environ.get("FAIRY_IGNORE_DOTENV") != "1":
+        env_merged.update(_load_env_file(LOCAL_ENV))
     for k in (
         "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "LLM_BASE_URL", "LLM_MODEL",
         "DOUBAO_API_KEY", "DOUBAO_APP_ID", "DOUBAO_ACCESS_KEY",
@@ -151,22 +151,30 @@ def _post_deepseek(payload: dict[str, Any], timeout: float = 5.0, cfg: dict[str,
     eff = cfg or LLM_CFG
     if not eff.get("api_key"):
         return None
-    body = dict(payload)
-    body.setdefault("model", eff["model"])
-    req = urllib.request.Request(
-        _normalize_completions_url(eff["base_url"]),
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {eff['api_key']}",
-        },
-        method="POST",
-    )
     try:
+        body = dict(payload)
+        body.setdefault("model", eff["model"])
+        req = urllib.request.Request(
+            _normalize_completions_url(eff["base_url"]),
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {eff['api_key']}",
+            },
+            method="POST",
+        )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, KeyError, ValueError, Exception):
-        return None
+            raw = json.loads(resp.read().decode("utf-8"))
+        # Some gateways return HTTP 200 with an error envelope or an empty completion.
+        msg = raw["choices"][0]["message"]
+        content, calls = msg.get("content"), msg.get("tool_calls")
+        if isinstance(content, str) and content.strip():
+            return raw
+        if body.get("tools") and isinstance(calls, list) and calls:
+            return raw
+    except Exception:
+        pass
+    return None
 
 
 # ==================== 通道 A：蓝方 Fairy 战中协同工具定义 ====================
@@ -384,7 +392,7 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
                     {"name": "deploy_drone_strike", "args": {"target_kind": tk, "count": 2}},
                 ],
             }
-        if any(k in t for k in ("清", "打", "杀", "炮", "掩护")):
+        if any(k in t for k in ("清", "打", "杀", "炮", "掩护", "浮游")):
             tk = "disruptor" if "disruptor" in kinds else "nearest"
             return {
                 "source": "local",
@@ -563,7 +571,9 @@ def call_ally_agent(
             if name not in valid_names:
                 continue
             raw_args = fn.get("arguments") or "{}"
-            args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+            if not isinstance(args, dict):
+                raise TypeError("Invalid tool arguments")
             parsed.append({"name": name, "args": args})
         if not parsed:
             fb = _local_ally_fallback(trigger, text, st, strat)
@@ -1430,6 +1440,35 @@ def call_post_run_reflection(req_data: dict[str, Any], cfg: dict[str, Any] | Non
 TTS_CACHE_DIR = ROOT_DIR / "assets" / "youkai" / "tts_cache"
 
 
+def _tts_available() -> bool:
+    # Readiness indicates a useful lookup, not a guarantee for a specific text.
+    if LLM_CFG["doubao_api_key"] or (LLM_CFG["doubao_app_id"] and LLM_CFG["doubao_access_key"]):
+        return True
+    try:
+        for f in TTS_CACHE_DIR.glob("*.mp3"):
+            try:
+                if f.is_file() and f.stat().st_size > 200:
+                    return True
+            except OSError:
+                continue
+        return False
+    except OSError:
+        return False
+
+
+def _cache_voice(dest: pathlib.Path, audio: bytes) -> None:
+    temp = dest.with_name(f".{dest.stem}.{uuid.uuid4().hex}.tmp")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_bytes(audio)
+        temp.replace(dest)
+    except OSError:  # The game may live in a read-only folder.
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes, str]:
     speaker = LLM_CFG["youkai_speaker"] if role == "youkai" else LLM_CFG["fairy_speaker"]
     if not speaker:
@@ -1440,11 +1479,12 @@ def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes,
     clean_text = text.strip()[:240]
     cache_key = hashlib.md5(f"{speaker}|{clean_text}".encode("utf-8")).hexdigest()
     cache_file = TTS_CACHE_DIR / f"{cache_key}.mp3"
-    if cache_file.exists() and cache_file.stat().st_size > 200:
-        try:
-            return True, cache_file.read_bytes(), "cache"
-        except Exception:
-            pass
+    try:
+        cached = cache_file.read_bytes()
+        if len(cached) > 200:
+            return True, cached, "cache"
+    except OSError:
+        pass
     if not api_key and not (app_id and access_key):
         return False, b"", "missing_doubao_credentials"
 
@@ -1474,12 +1514,17 @@ def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes,
         payload["req_params"]["additions"] = json.dumps({"explicit_language": LLM_CFG["tts_lang"]})
 
     data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    openers = [
-        urllib.request.build_opener(),  # 系统代理
-        urllib.request.build_opener(urllib.request.ProxyHandler({})),  # 直连兜底
-    ]
-    last_err = "empty_audio"
-    for opener in openers:
+    # A direct retry shares the original 10-second budget.
+    deadline = time.monotonic() + 10.0
+    for direct in (False, True):
+        try:
+            handlers = [urllib.request.ProxyHandler({})] if direct else []
+            opener = urllib.request.build_opener(*handlers)
+        except Exception:
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         req = urllib.request.Request(
             "https://openspeech.bytedance.com/api/v3/tts/unidirectional",
             data=data_bytes,
@@ -1488,8 +1533,10 @@ def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes,
         )
         try:
             audio = bytearray()
-            with opener.open(req, timeout=10.0) as resp:
+            with opener.open(req, timeout=remaining) as resp:
                 for raw_line in resp:
+                    if time.monotonic() >= deadline:
+                        return False, b"", "tts_unavailable"
                     line = raw_line.decode("utf-8", errors="ignore").strip()
                     if not line:
                         continue
@@ -1502,25 +1549,33 @@ def synthesize_doubao_tts(text: str, role: str = "youkai") -> tuple[bool, bytes,
                         continue
             if len(audio) > 200:
                 raw_mp3 = bytes(audio)
-                try:
-                    TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-                    cache_file.write_bytes(raw_mp3)
-                except Exception:
-                    pass
+                _cache_voice(cache_file, raw_mp3)
                 return True, raw_mp3, "ok"
-        except Exception as e:
-            last_err = str(e)[:120]
-    return False, b"", last_err
+        except Exception:
+            continue
+    return False, b"", "tts_unavailable"
 
 
 # ==================== HTTP 服务路由 ====================
 class FairyServerHandler(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm"}
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, directory=str(ROOT_DIR), **kwargs)
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Normal when a cutscene is skipped or the renderer reloads.
+            self.close_connection = True
+
     def log_message(self, format: str, *args: Any) -> None:
-        if args and "/api/" in str(args[0]):
-            sys.stderr.write(f"[DualAgent] {format % args}\n")
+        if sys.stderr and args and "/api/" in str(args[0]):
+            try:
+                sys.stderr.write(f"[DualAgent] {format % args}\n")
+            except (OSError, ValueError):
+                pass
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
@@ -1536,10 +1591,9 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json(self) -> dict[str, Any] | None:
+    def _read_json(self, length: int) -> dict[str, Any] | None:
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 65536)).decode("utf-8") if length > 0 else "{}"
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             data = json.loads(raw)
             return data if isinstance(data, dict) else {}
         except Exception:
@@ -1558,6 +1612,7 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
             return
         if clean_path == "/api/agent/status":
             eff = _effective_llm_cfg(self.headers)
+            tts_available = _tts_available()
             self._send_json(
                 {
                     "ok": True,
@@ -1566,8 +1621,8 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
                     "model": eff["model"] if eff["api_key"] else "local-tactical-v2",
                     "dual_channel": True,
                     "max_forges": MAX_FORGES_PER_RUN,
-                    "youkai_tts_ready": bool(LLM_CFG["youkai_speaker"]),
-                    "fairy_tts_ready": bool(LLM_CFG["fairy_speaker"] and (LLM_CFG["doubao_api_key"] or LLM_CFG["doubao_access_key"])),
+                    "youkai_tts_ready": bool(LLM_CFG["youkai_speaker"] and tts_available),
+                    "fairy_tts_ready": bool(LLM_CFG["fairy_speaker"] and tts_available),
                 }
             )
             return
@@ -1621,14 +1676,29 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self) -> None:
+        try:
+            self._handle_post()
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception:
+            self._send_json({"ok": False, "error": "internal error"}, 500)
+
+    def _handle_post(self) -> None:
         path = self.path.split("?")[0]
         content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         origin = self.headers.get("Origin")
-        origin_ok = not origin or origin.startswith("http://127.0.0.1:") or origin.startswith("http://localhost:")
+        origin_ok = not origin or re.fullmatch(r"https?://(?:127\.0\.0\.1|localhost)(?::[0-9]+)?", origin)
         if content_type != "application/json" or not origin_ok:
             self._send_json({"ok": False, "error": "json and local origin required"}, 415 if content_type != "application/json" else 403)
             return
-        body = self._read_json()
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if length > 128 * 1024:
+            self._send_json({"ok": False, "error": "request too large"}, 413)
+            return
+        body = self._read_json(length) if length >= 0 else None
         if body is None:
             self._send_json({"ok": False, "error": "invalid json"}, 400)
             return
@@ -1687,6 +1757,8 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(audio_bytes)
                 return
+            if msg not in ("missing_doubao_credentials", "speaker_not_configured"):
+                msg = "tts_unavailable"
             self._send_json({"ok": False, "reason": msg}, 200)
             return
 

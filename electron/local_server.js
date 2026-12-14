@@ -25,6 +25,7 @@ const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".mjs": "application/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
@@ -55,7 +56,7 @@ function loadEnvFile(filePath) {
 }
 
 function buildConfig(rootDir, userDataDir) {
-  const candidates = [
+  const candidates = process.env.FAIRY_IGNORE_DOTENV === "1" ? [] : [
     process.env.PORTABLE_EXECUTABLE_DIR ? path.join(process.env.PORTABLE_EXECUTABLE_DIR, ".env") : null,
     path.join(rootDir, ".env"),
     process.resourcesPath ? path.join(process.resourcesPath, ".env") : null,
@@ -78,16 +79,18 @@ function buildConfig(rootDir, userDataDir) {
     return def;
   };
 
+  const apiKey = get("DEEPSEEK_API_KEY");
+  const doubaoKey = get("DOUBAO_API_KEY");
   return {
-    apiKey: get("DEEPSEEK_API_KEY"),
+    apiKey: apiKey.startsWith("your_") || apiKey.length < 12 ? "" : apiKey,
     baseUrl: getAlias(["DEEPSEEK_BASE_URL", "LLM_BASE_URL"], "https://api.deepseek.com").replace(/\/+$/, ""),
     model: getAlias(["DEEPSEEK_MODEL", "LLM_MODEL"], "deepseek-flash"),
-    doubaoApiKey: get("DOUBAO_API_KEY"),
+    doubaoApiKey: doubaoKey.startsWith("your_") ? "" : doubaoKey,
     doubaoAccessKey: get("DOUBAO_ACCESS_KEY"),
     doubaoAppId: get("DOUBAO_APP_ID"),
     doubaoResourceId: get("DOUBAO_RESOURCE_ID", "seed-icl-2.0"),
     doubaoModel: get("DOUBAO_TTS_MODEL", "seed-tts-2.0-standard"),
-    fairySpeaker: getAlias(["FAIRY_SPEAKER", "DOUBAO_SPEAKER"], ""),
+    fairySpeaker: getAlias(["FAIRY_SPEAKER", "DOUBAO_SPEAKER"], "S_U4pXNs3V1"),
     youkaiSpeaker: get("YOUKAI_SPEAKER", "S_T4pXNs3V1"),
   };
 }
@@ -262,6 +265,15 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
   const strat = ["balanced", "defend", "overdrive", "snipe"].includes(strategy) ? strategy : "balanced";
 
   if (t) {
+    if (/(引力|聚怪|做球|划线|连携|配合)/.test(t)) {
+      return {
+        source: "local",
+        thought: bossAlive
+          ? "引力黑洞 + YouKai 战金色 QTE 线已就绪！"
+          : "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+        tool_calls: [{ name: "deploy_gravity_well", args: { duration: 5.5 } }],
+      };
+    }
     if (/(蓝|mp)/.test(t) && /(大招|sp|充能)/.test(t)) {
       return {
         source: "local",
@@ -270,15 +282,6 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
           { name: "supply_mp", args: { amount: 34 } },
           { name: "overclock_sp", args: { amount: 12 } },
         ],
-      };
-    }
-    if (/(引力|聚怪|做球|划线|连携|配合)/.test(t)) {
-      return {
-        source: "local",
-        thought: bossAlive
-          ? "引力黑洞 + YouKai 战金色 QTE 线已就绪！"
-          : "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
-        tool_calls: [{ name: "deploy_gravity_well", args: { duration: 5.8 } }],
       };
     }
     if (/(大招|裂隙|全屏|斩杀|撕裂|开大)/.test(t)) {
@@ -302,6 +305,20 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         tool_calls: [{ name: "tactical_freeze", args: { duration: 3.5 } }],
       };
     }
+    if (/(陨星|火|爆|轰|z)/.test(t)) {
+      return {
+        source: "local",
+        thought: "赤金陨星锁定高威胁目标！",
+        tool_calls: [{ name: "cast_spell", args: { glyph: "Z" } }],
+      };
+    }
+    if (/(雷|电|w)/.test(t)) {
+      return {
+        source: "local",
+        thought: "超载雷暴链路接通！",
+        tool_calls: [{ name: "cast_spell", args: { glyph: "W" } }],
+      };
+    }
     if (/(盾|血|奶|修|保护|救)/.test(t)) {
       return {
         source: "local",
@@ -316,6 +333,17 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         tool_calls: [
           { name: "supply_mp", args: { amount: 34 } },
           { name: "overclock_sp", args: { amount: 12 } },
+        ],
+      };
+    }
+    if (/(锁定|幽灵|弱点|boss|集火)/.test(t)) {
+      const tk = bossAlive ? "boss" : (kinds.has("phase") ? "phase" : "nearest");
+      return {
+        source: "local",
+        thought: "已锁定高危目标 2x 易伤并出动浮游炮！",
+        tool_calls: [
+          { name: "mark_priority_target", args: { target_kind: tk } },
+          { name: "deploy_drone_strike", args: { target_kind: tk, count: 2 } },
         ],
       };
     }
@@ -406,14 +434,13 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
       tool_calls: [{ name: "mark_priority_target", args: { target_kind: "phase" } }],
     };
   }
-  if (bossAlive) {
+  if (enemyCount >= 3 && sp >= 60) {
     return {
       source: "local",
-      thought: "YouKai 在场！已部署引力球与金色 QTE 协同线，快切入破防！",
-      tool_calls: [
-        { name: "deploy_gravity_well", args: { duration: 6.0 } },
-        { name: "mark_priority_target", args: { target_kind: "boss" } },
-      ],
+      thought: bossAlive
+        ? "引力黑洞 + YouKai 战金色 QTE 线已就绪！"
+        : "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+      tool_calls: [{ name: "deploy_gravity_well", args: { duration: 5.8 } }],
     };
   }
   if (mp < 34) {
@@ -430,11 +457,14 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
       tool_calls: [{ name: "tactical_freeze", args: { duration: 3.4 } }],
     };
   }
-  if (enemyCount >= 3) {
+  if (bossAlive) {
     return {
       source: "local",
-      thought: "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
-      tool_calls: [{ name: "deploy_gravity_well", args: { duration: 5.5 } }],
+      thought: "YouKai 在场！已部署引力球与金色 QTE 协同线，快切入破防！",
+      tool_calls: [
+        { name: "deploy_gravity_well", args: { duration: 6.0 } },
+        { name: "mark_priority_target", args: { target_kind: "boss" } },
+      ],
     };
   }
   return {
@@ -473,7 +503,7 @@ async function callAllyAgent(cfg, trigger, text, st = {}, strategy = "balanced",
     tool_choice: "auto",
     temperature: 0.4,
     max_tokens: 170,
-  }, 5500);
+  }, 5200);
   const latMs = Date.now() - t0;
   if (!raw) {
     const res = localAllyFallback(trigger, text, st, strat);
@@ -488,10 +518,8 @@ async function callAllyAgent(cfg, trigger, text, st = {}, strategy = "balanced",
       const fn = tc.function || {};
       const name = String(fn.name || "");
       if (!validNames.has(name)) continue;
-      let args = {};
-      try {
-        args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments || "{}") : (fn.arguments || {});
-      } catch (_) {}
+      const args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments || "{}") : (fn.arguments || {});
+      if (!args || typeof args !== "object" || Array.isArray(args)) throw new TypeError("Invalid tool arguments");
       parsed.push({ name, args });
     }
     if (parsed.length === 0) {
@@ -535,7 +563,7 @@ async function callEnemyDirector(cfg, tele = {}) {
     ],
     temperature: 0.55,
     max_tokens: 260,
-  }, 5500);
+  }, 5200);
   const latMs = Date.now() - t0;
   if (!raw) return localEnemyDirectorFallback(tele);
   try {
@@ -639,7 +667,7 @@ function localEnemyDirectorFallback(tele = {}) {
       dmg_mult: 1.02,
       affix: "phase_blink",
       detected_habit: `高频 V 寒冰控场 (${vCnt} 次)`,
-      red_brief: "侦测到冰冻控场打法 → 派遣【相位幽灵】周期闪现突防！",
+      red_brief: "侦测到冰冻拖延打法 → 派遣【相位幽灵】周期闪现突防！",
       blue_counter: "Fairy：相位幽灵被我锁定就会瘫痪，看红框集火收割！",
       fairy_plan: "自动锁定红框瘫痪相位幽灵，阻断闪现突进",
     };
@@ -648,14 +676,14 @@ function localEnemyDirectorFallback(tele = {}) {
       source: "local",
       roster: nextWave >= 3
         ? ["splitter", "tank", "glitch", "insulator", "phase", "splitter"]
-        : ["tank", "insulator", "splitter", "glitch", "tank", "disruptor"],
+        : ["glitch", "splitter", "tank", "insulator", "glitch", "disruptor"],
       hp_mult: 1.06,
       speed_mult: 1.03,
       dmg_mult: 1.03,
       affix: "split_swarm",
       detected_habit: `均衡推进防线（第 ${nextWave} 波前测）`,
       red_brief: "投入【裂变晶核 + 混编小队】考验正面与聚怪防线！",
-      blue_counter: "Fairy：晶核会分裂子体，适合 W 大范围雷暴或裂隙一锅端！",
+      blue_counter: "Fairy：晶核会分裂脆皮子体，等我投引力球聚拢后一刀裂隙全收！",
       fairy_plan: "中路引力球聚拢分裂子体，雷暴/裂隙一次性清场",
     };
   }
@@ -881,7 +909,7 @@ async function callForgeOptions(cfg, reqData = {}) {
     messages: [{ role: "user", content: prompt }],
     temperature: 0.45,
     max_tokens: 220,
-  }, 5000);
+  }, 4500);
   const latMs = Date.now() - t0;
   if (!raw) {
     return validateForgeResponse(available.slice(0, 3).map((a) => a.id), {}, reqData);
@@ -1211,8 +1239,15 @@ async function postDeepSeek(cfg, payload, timeoutMs = 14000) {
       body: JSON.stringify({ model: cfg.model, ...payload }),
       signal: controller.signal,
     });
-    if (!resp.ok) return null;
-    return await resp.json();
+    if (!resp.ok) {
+      await resp.body?.cancel();
+      return null;
+    }
+    const raw = await resp.json();
+    const msg = raw?.choices?.[0]?.message;
+    if (typeof msg?.content === "string" && msg.content.trim()) return raw;
+    if (payload.tools && Array.isArray(msg?.tool_calls) && msg.tool_calls.length) return raw;
+    return null;
   } catch (_) {
     return null;
   } finally {
@@ -1220,19 +1255,56 @@ async function postDeepSeek(cfg, payload, timeoutMs = 14000) {
   }
 }
 
+function voiceCacheDirs(cfg, userDataDir) {
+  return [
+    userDataDir ? path.join(userDataDir, "tts_cache") : null,
+    path.join(cfg.rootDir, "assets", "youkai", "tts_cache"),
+  ].filter(Boolean);
+}
+
+function ttsAvailable(cfg, userDataDir) {
+  if (cfg.doubaoApiKey || (cfg.doubaoAppId && cfg.doubaoAccessKey)) return true;
+  // The cache is shared. A lookup may still miss for a specific text.
+  for (const dir of voiceCacheDirs(cfg, userDataDir)) {
+    try {
+      for (const file of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!file.isFile() || !file.name.endsWith(".mp3")) continue;
+        try {
+          if (fs.statSync(path.join(dir, file.name)).size > 200) return true;
+        } catch (_) { /* removed concurrently */ }
+      }
+    } catch (_) { /* no local cache */ }
+  }
+  return false;
+}
+
+async function cacheVoice(dest, audio) {
+  const dir = path.dirname(dest);
+  const temp = path.join(dir, `.${crypto.randomUUID()}.tmp`);
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(temp, audio);
+    await fs.promises.rename(temp, dest);
+  } catch (_) {
+    await fs.promises.unlink(temp).catch(() => {});
+  }
+}
+
 async function handleApi(req, res, cleanPath, rawBody, cfg, userDataDir) {
   let body = {};
   try {
-    body = rawBody ? JSON.parse(rawBody) : {};
+    const parsed = rawBody ? JSON.parse(rawBody) : {};
+    body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
   } catch (_) {
     res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ ok: false, error: "invalid json" }));
     return;
   }
 
-  const sendJson = (obj) => {
+  const sendJson = (obj, status = 200) => {
+    if (res.destroyed || res.writableEnded) return;
     const buf = Buffer.from(JSON.stringify(obj), "utf-8");
-    res.writeHead(200, {
+    res.writeHead(status, {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Length": buf.length,
       "Cache-Control": "no-store",
@@ -1283,30 +1355,40 @@ async function handleApi(req, res, cleanPath, rawBody, cfg, userDataDir) {
   }
 
   if (cleanPath === "/api/tts/speak") {
-    const text = String(body.text || "").trim();
+    const text = Array.from(String(body.text || "").trim()).slice(0, 240).join("");
     const role = String(body.role || "youkai");
     if (!text) {
-      sendJson({ ok: false, reason: "empty text" });
+      sendJson({ ok: false, error: "empty text" }, 400);
       return;
     }
-    const speaker = role === "fairy" ? cfg.fairySpeaker : cfg.youkaiSpeaker;
-    const hash = crypto.createHash("md5").update(`${speaker}|${text.slice(0, 240)}`).digest("hex");
-    const cacheDirs = [
-      userDataDir ? path.join(userDataDir, "tts_cache") : null,
-      path.join(cfg.rootDir || ".", "assets", "youkai", "tts_cache"),
-    ].filter(Boolean);
+    const speaker = role === "youkai" ? cfg.youkaiSpeaker : cfg.fairySpeaker;
+    if (!speaker) {
+      sendJson({ ok: false, reason: "speaker_not_configured" });
+      return;
+    }
+    const hash = crypto.createHash("md5").update(`${speaker}|${text}`).digest("hex");
+    const cacheDirs = voiceCacheDirs(cfg, userDataDir);
     const cacheFile = path.join(cacheDirs[0], `${hash}.mp3`);
-    const cachedFile = cacheDirs.map((dir) => path.join(dir, `${hash}.mp3`)).find((file) => fs.existsSync(file));
-    if (cachedFile) {
-      const audio = fs.readFileSync(cachedFile);
+    for (const dir of cacheDirs) {
+      let audio;
+      try {
+        audio = await fs.promises.readFile(path.join(dir, `${hash}.mp3`));
+      } catch (_) { continue; }
+      if (res.destroyed) return;
+      if (audio.length <= 200) continue;
       res.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": audio.length });
       res.end(audio);
       return;
     }
-    if (!speaker || (!cfg.doubaoApiKey && !cfg.doubaoAccessKey)) {
-      sendJson({ ok: false, reason: "tts_not_configured" });
+    if (res.destroyed) return;
+    if (!cfg.doubaoApiKey && !(cfg.doubaoAppId && cfg.doubaoAccessKey)) {
+      sendJson({ ok: false, reason: "missing_doubao_credentials" });
       return;
     }
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const timer = setTimeout(abort, 10000);
+    res.once("close", abort);
     try {
       const headers = {
         "Content-Type": "application/json",
@@ -1318,8 +1400,6 @@ async function handleApi(req, res, cleanPath, rawBody, cfg, userDataDir) {
         headers["X-Api-App-Id"] = cfg.doubaoAppId;
         headers["X-Api-Access-Key"] = cfg.doubaoAccessKey;
       }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
       const r = await fetch("https://openspeech.bytedance.com/api/v3/tts/unidirectional", {
         method: "POST",
         headers,
@@ -1335,8 +1415,12 @@ async function handleApi(req, res, cleanPath, rawBody, cfg, userDataDir) {
           },
         }),
       });
+      if (!r.ok) {
+        await r.body?.cancel();
+        throw new Error("Speech service unavailable");
+      }
       const raw = await r.text();
-      clearTimeout(timer);
+      if (res.destroyed) return;
       const chunks = [];
       for (const line of raw.split(/\r?\n/)) {
         const s = line.trim();
@@ -1346,17 +1430,20 @@ async function handleApi(req, res, cleanPath, rawBody, cfg, userDataDir) {
           if (obj.data) chunks.push(Buffer.from(obj.data, "base64"));
         } catch (_) {}
       }
-      if (chunks.length > 0) {
-        const audioBuf = Buffer.concat(chunks);
-        try {
-          fs.mkdirSync(cacheDirs[0], { recursive: true });
-          fs.writeFileSync(cacheFile, audioBuf);
-        } catch (_) {}
+      const audioBuf = Buffer.concat(chunks);
+      if (audioBuf.length > 200) {
+        await cacheVoice(cacheFile, audioBuf);
+        if (res.destroyed) return;
         res.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": audioBuf.length });
         res.end(audioBuf);
         return;
       }
-    } catch (_) {}
+    } catch (_) {
+      // A failed or cancelled voice request must not affect the next line.
+    } finally {
+      clearTimeout(timer);
+      res.off("close", abort);
+    }
     sendJson({ ok: false, reason: "tts_unavailable" });
     return;
   }
@@ -1373,6 +1460,8 @@ function startLocalServer({ rootDir, userDataDir } = {}) {
 
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
+      req.on("error", () => res.destroy());
+      res.on("error", () => res.destroy());
       let cleanPath;
       try {
         cleanPath = decodeURIComponent((req.url || "/").split("?")[0]);
@@ -1383,6 +1472,7 @@ function startLocalServer({ rootDir, userDataDir } = {}) {
       }
       if (req.method === "GET" && cleanPath === "/api/agent/status") {
         const eff = effectiveConfig(cfg, req.headers || {});
+        const canSpeak = ttsAvailable(cfg, userDataDir);
         const payload = Buffer.from(
           JSON.stringify({
             ok: true,
@@ -1391,8 +1481,8 @@ function startLocalServer({ rootDir, userDataDir } = {}) {
             model: eff.apiKey ? eff.model : "local-tactical-v2",
             dual_channel: true,
             max_forges: MAX_FORGES_PER_RUN,
-            youkai_tts_ready: Boolean(cfg.youkaiSpeaker),
-            fairy_tts_ready: Boolean(cfg.fairySpeaker && (cfg.doubaoApiKey || cfg.doubaoAccessKey)),
+            youkai_tts_ready: Boolean(cfg.youkaiSpeaker && canSpeak),
+            fairy_tts_ready: Boolean(cfg.fairySpeaker && canSpeak),
           }),
           "utf-8"
         );
@@ -1414,21 +1504,26 @@ function startLocalServer({ rootDir, userDataDir } = {}) {
           res.end(JSON.stringify({ ok: false, error: "json and local origin required" }));
           return;
         }
-        let raw = "";
-        let tooLarge = false;
+        // Count bytes, not JS code units. A Chinese character may straddle TCP chunks.
+        const chunks = [];
+        const maxJsonBytes = 128 * 1024;
+        let bytes = 0;
         req.on("data", (c) => {
-          if (raw.length + c.length > 131072) tooLarge = true;
-          else if (!tooLarge) raw += c;
+          bytes += c.length;
+          if (bytes <= maxJsonBytes) chunks.push(c);
         });
         req.on("end", () => {
-          if (tooLarge) {
+          if (bytes > maxJsonBytes) {
             res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
             res.end(JSON.stringify({ ok: false, error: "request too large" }));
             return;
           }
+          const raw = Buffer.concat(chunks, bytes).toString("utf8");
           handleApi(req, res, cleanPath, raw, cfg, userDataDir).catch(() => {
-            res.writeHead(500);
-            res.end("Internal Error");
+            if (res.destroyed || res.writableEnded) return;
+            if (res.headersSent) return res.destroy();
+            res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ ok: false, error: "internal error" }));
           });
         });
         return;
@@ -1438,15 +1533,25 @@ function startLocalServer({ rootDir, userDataDir } = {}) {
       const parts = rel.split(/[\\/]+/);
       const fsPath = path.resolve(safeRoot, rel);
       const rootPrefix = safeRoot.endsWith(path.sep) ? safeRoot : safeRoot + path.sep;
-      if (parts.some((part) => !part || part === "." || part === ".." || part.startsWith(".")) ||
-          !(fsPath === safeRoot || fsPath.startsWith(rootPrefix)) || !fs.existsSync(fsPath) || fs.statSync(fsPath).isDirectory()) {
+      let stat;
+      if (!parts.some((part) => !part || part === "." || part === ".." || part.startsWith(".")) &&
+          fsPath.startsWith(rootPrefix)) {
+        try { stat = fs.statSync(fsPath); } catch (_) { /* missing or removed */ }
+      }
+      if (!stat?.isFile()) {
         res.writeHead(404);
         res.end("Not Found");
         return;
       }
       const ext = path.extname(fsPath).toLowerCase();
       const ctype = MIME_TYPES[ext] || "application/octet-stream";
-      const stat = fs.statSync(fsPath);
+      // A skipped cutscene may close the response before a file has opened.
+      const streamFile = (opts) => {
+        const stream = fs.createReadStream(fsPath, opts);
+        stream.on("error", () => res.destroy());
+        res.once("close", () => stream.destroy());
+        stream.pipe(res);
+      };
       const range = req.headers.range;
       if (range) {
         const m = /bytes=(\d*)-(\d*)/.exec(range);
@@ -1473,7 +1578,7 @@ function startLocalServer({ rootDir, userDataDir } = {}) {
             "Content-Length": end - start + 1,
             "Cache-Control": "no-store",
           });
-          fs.createReadStream(fsPath, { start, end }).pipe(res);
+          streamFile({ start, end });
           return;
         }
       }
@@ -1483,7 +1588,7 @@ function startLocalServer({ rootDir, userDataDir } = {}) {
         "Accept-Ranges": "bytes",
         "Cache-Control": "no-store",
       });
-      fs.createReadStream(fsPath).pipe(res);
+      streamFile();
     });
 
     server.on("error", reject);

@@ -1,16 +1,19 @@
 import * as THREE from "three";
+import { createRunScope, createPool, disposeOwnedTree } from "./battle_runtime.js?v=20261214_full1";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { HAND_STATE, classifyHand21, recognizeGlyph } from "./recognizer.js?v=20261209_v11";
+import { HAND_STATE, classifyHand21, isValidHand21, recognizeGlyph } from "./recognizer.js?v=20261214_full1";
 import { ArcaneAudio } from "./audio.js?v=20261209_v11";
 import { DynamicAiEye } from "./ai_eye.js?v=20261213_p17";
-import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261213_p23";
-import { createTutorial } from "./tutorial.js?v=20261213_p18";
-import { createPrologue } from "./prologue.js?v=20261213_p11";
-import { createStageArtRenderer } from "./stage_art.js?v=20261213_p17";
+import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_full1";
+import { createTutorial } from "./tutorial.js?v=20261214_full1";
+import { createPrologue } from "./prologue.js?v=20261214_full1";
+import { createStageArtRenderer } from "./stage_art.js?v=20261214_full1";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
+const battleRun = createRunScope();
+let detachCaptionInput = null;
 const DEBUG_MODE = new URLSearchParams(window.location.search).get("debug") === "1";
 
 // ==================== 技能与资源数值表（三伤害技能清晰分化 + 可受蓝方受限锻造） ====================
@@ -63,12 +66,9 @@ function getEffectiveMp(glyph) {
 }
 
 function refreshSkillCostUI() {
-  for (const g of ["V", "Z", "W", "O"]) {
-    const card = $(`card-${g}`);
-    if (!card) continue;
-    const costEl = card.querySelector(".sk-cost");
-    const isForged = game.forgedSkills.includes(g);
-    if (costEl) costEl.textContent = `${getEffectiveMp(g)} MP${isForged ? " · 锻" : ""}`;
+  for (const { glyph, costEl } of skillHud) {
+    const isForged = game.forgedSkills.includes(glyph);
+    setText(costEl, `${getEffectiveMp(glyph)} MP${isForged ? " · 锻" : ""}`);
   }
 }
 
@@ -217,7 +217,9 @@ const RIFT_FRAG = `
     float h = clamp(dot(pa, ba) / max(0.0001, dot(ba, ba)), 0.0, 1.0);
     vec2 closest = aExt + ba * h;
     float signedD = dot(p - closest, nrm);
-    float endFade = smoothstep(0.0, 0.06, h) * smoothstep(1.0, 0.94, h);
+    // End caps contribute neither glow nor alpha. Do not run noise there.
+    if (h <= 0.0 || h >= 1.0) discard;
+    float endFade = smoothstep(0.0, 0.06, h) * (1.0 - smoothstep(0.94, 1.0, h));
 
     // 锯齿状撕裂扭曲
     float along = dot(p - a, dir);
@@ -232,18 +234,21 @@ const RIFT_FRAG = `
     float rim = exp(-abs(d - halfWidth) * (58.0 - uOpen * 26.0)) * endFade;
     float coreGlow = exp(-d * (18.0 - uOpen * 8.0)) * endFade;
 
-    // 内部宇宙虚空星云（深邃漆黑撕裂 + 璀璨星尘）
-    float neb = fbm(p * 8.0 + vec2(uTime * 1.2, -uTime * 0.9));
-    float stars = pow(hash(floor(p * 210.0)), 20.0) * 2.8;
-    vec3 voidCol = mix(vec3(0.02, 0.005, 0.06), vec3(0.32, 0.04, 0.58), neb) + vec3(0.95, 0.90, 1.0) * stars;
-
     // 外缘亮白+洋红+黄金撕裂电弧
     vec3 edgeCol = mix(vec3(0.92, 0.22, 0.98), vec3(1.0, 0.88, 0.45), rim) * (1.35 + uOpen * 1.15);
     vec3 flashCol = vec3(1.0, 0.98, 1.0) * rim * (1.1 + uOpen * 1.6);
 
-    vec3 glowPart = edgeCol * coreGlow * active + flashCol * active;
-    vec3 finalCol = mix(glowPart, voidCol, voidMask * 0.92) + flashCol * 0.85 * active;
-    float alpha = clamp(voidMask * 0.98 + coreGlow * 0.72 * active + rim * 0.95 * active, 0.0, 1.0);
+    vec3 glowPart = edgeCol * coreGlow * riftActive + flashCol * riftActive;
+    // The void has exactly zero weight outside the tear; don't shade the whole screen as nebula.
+    vec3 finalCol = glowPart;
+    if (voidMask > 0.0) {
+      float neb = fbm(p * 8.0 + vec2(uTime * 1.2, -uTime * 0.9));
+      float stars = pow(hash(floor(p * 210.0)), 20.0) * 2.8;
+      vec3 voidCol = mix(vec3(0.02, 0.005, 0.06), vec3(0.32, 0.04, 0.58), neb) + vec3(0.95, 0.90, 1.0) * stars;
+      finalCol = mix(glowPart, voidCol, voidMask * 0.92);
+    }
+    finalCol += flashCol * 0.85 * riftActive;
+    float alpha = clamp(voidMask * 0.98 + coreGlow * 0.72 * riftActive + rim * 0.95 * riftActive, 0.0, 1.0);
     gl_FragColor = vec4(finalCol, alpha);
   }
 `;
@@ -259,6 +264,13 @@ function setHtml(el, s) {
     el.innerHTML = s;
     el.__html = s;
   }
+}
+function setMeterPct(el, pct) {
+  if (!el) return;
+  const ratio = Math.round(Math.max(0, Math.min(100, pct)) * 2) / 200;
+  if (el.__meterRatio === ratio) return;
+  el.style.transform = `scaleX(${ratio})`;
+  el.__meterRatio = ratio;
 }
 function setWidthPct(el, pct) {
   if (!el) return;
@@ -314,6 +326,7 @@ const ui = {
   btnSetTutorial: $("btn-set-tutorial"),
   btnSetPrologue: $("btn-set-prologue"),
   btnSetStages: $("btn-set-stages"),
+  chkSetPerformance: $("chk-set-performance"),
   chkSetBgm: $("chk-set-bgm"),
   rngBgmVol: $("rng-bgm-vol"),
   bgmVolVal: $("bgm-vol-val"),
@@ -438,6 +451,12 @@ const ui = {
   btnEndStages: $("btn-end-stages"),
 };
 
+const bossTitleEl = ui.bossWrap?.querySelector(".boss-title");
+const skillHud = ["V", "Z", "W", "O"].map((glyph) => {
+  const card = $(`card-${glyph}`);
+  return { glyph, card, costEl: card?.querySelector(".sk-cost") };
+});
+
 // ==================== Three.js 3D 场景初始化（低机位精致纵深全息战线） ====================
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x030714);
@@ -460,7 +479,17 @@ ui.wrap.appendChild(renderer.domElement);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(
+// 只缩放泛光内部缓冲。EffectComposer 在初始化、DPR 改变和窗口调整时都会调用 setSize。
+const PERF_MODE_KEY = "fairy3d_performance_mode";
+let performanceMode = false;
+try { performanceMode = localStorage.getItem(PERF_MODE_KEY) === "1"; } catch (_) {}
+class BattleBloomPass extends UnrealBloomPass {
+  setSize(width, height) {
+    const scale = performanceMode ? 0.5 : 1;
+    super.setSize(Math.max(32, Math.round(width * scale)), Math.max(32, Math.round(height * scale)));
+  }
+}
+const bloomPass = new BattleBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
   0.76,  // 克制精致的泛光强度
   0.42,  // radius
@@ -524,10 +553,10 @@ const youkaiBossTex = new THREE.CanvasTexture(youkaiBossCanvas);
 youkaiBossTex.colorSpace = THREE.SRGBColorSpace;
 const BOSS_EYE_INTERVAL = 1 / 30;
 let bossEyeLastAt = 0;
-// 二阶段过场有瞳孔近景特写，只在过场期间使用 1024 的高清光瞳
+// 镜头特写默认使用 1024 光瞳，性能模式只减少过场纹理上传量。
+const cutsceneEyeSize = () => performanceMode ? 640 : 1024;
 const youkaiBossCanvasHi = document.createElement("canvas");
-youkaiBossCanvasHi.width = 1024;
-youkaiBossCanvasHi.height = 1024;
+youkaiBossCanvasHi.width = youkaiBossCanvasHi.height = cutsceneEyeSize();
 const youkaiBossEyeHi = new DynamicAiEye(youkaiBossCanvasHi, "youkai");
 youkaiBossEyeHi.render(0, 0.016);
 const youkaiBossTexHi = new THREE.CanvasTexture(youkaiBossCanvasHi);
@@ -613,12 +642,14 @@ const corridorPylons = [];
 const pylonBodyMat = new THREE.MeshStandardMaterial({ color: 0x0c1933, metalness: 0.82, roughness: 0.25 });
 const pylonStripMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82 });
 const pylonGoldMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.72 });
+const pylonBodies = new THREE.InstancedMesh(new THREE.BoxGeometry(0.46, 4.8, 0.46), pylonBodyMat, 12);
+const pylonMatrix = new THREE.Matrix4();
 for (const zPos of [-30, -22, -14, -6, 2, 9.5]) {
   for (const side of [-1, 1]) {
     const pg = new THREE.Group();
     pg.position.set(side * 15.8, 0, zPos);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 4.8, 0.46), pylonBodyMat);
-    body.position.y = 2.4;
+    // Only the opaque bodies are batched. Keep the transparent layers independently sortable.
+    pylonBodies.setMatrixAt(corridorPylons.length, pylonMatrix.makeTranslation(side * 15.8, 2.4, zPos));
     const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 4.2, 0.5), pylonStripMat);
     strip.position.set(-side * 0.22, 2.4, 0);
     const crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.038, 8, 24), pylonGoldMat);
@@ -630,11 +661,14 @@ for (const zPos of [-30, -22, -14, -6, 2, 9.5]) {
     );
     baseGlow.rotation.x = -Math.PI / 2;
     baseGlow.position.y = 0.03;
-    pg.add(body, strip, crownRing, baseGlow);
+    pg.add(strip, crownRing, baseGlow);
     arenaDeckGroup.add(pg);
     corridorPylons.push({ group: pg, crownRing, zPos, side });
   }
 }
+
+pylonBodies.instanceMatrix.needsUpdate = true;
+arenaDeckGroup.add(pylonBodies);
 
 // 远端地平线赛博穹门与柔光星雾光晕（用径向渐变贴图消除矩形硬边）
 const horizonGroup = new THREE.Group();
@@ -775,6 +809,7 @@ const riftMat = new THREE.ShaderMaterial({
   blending: THREE.NormalBlending,
 });
 const riftPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), riftMat);
+riftPlane.visible = false;
 riftPlane.frustumCulled = false;
 riftPlane.renderOrder = 999;
 scene.add(riftPlane);
@@ -829,11 +864,15 @@ scene.add(youkaiSiphonGroup);
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const tmpNdc = new THREE.Vector2();
-function screenToWorld(sx, sy) {
+const cursorWorld = new THREE.Vector3();
+const projectionScratch = new THREE.Vector3();
+const frameFxPos = new THREE.Vector3();
+const bossCamPos = new THREE.Vector3();
+const bossCamLook = new THREE.Vector3();
+function screenToWorld(sx, sy, hit = new THREE.Vector3()) {
   tmpNdc.x = (sx / window.innerWidth) * 2 - 1;
   tmpNdc.y = -(sy / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(tmpNdc, camera);
-  const hit = new THREE.Vector3();
   const ok = raycaster.ray.intersectPlane(groundPlane, hit);
   if (!ok || hit.z > 13 || hit.z < -42) {
     hit.set(THREE.MathUtils.clamp(tmpNdc.x * 13, -14, 14), 0.9, -12);
@@ -846,7 +885,7 @@ function screenToWorld(sx, sy) {
 }
 
 function worldToScreen(vec3) {
-  const v = vec3.clone().project(camera);
+  const v = projectionScratch.copy(vec3).project(camera);
   return {
     x: (v.x * 0.5 + 0.5) * window.innerWidth,
     y: (-v.y * 0.5 + 0.5) * window.innerHeight,
@@ -855,15 +894,22 @@ function worldToScreen(vec3) {
 
 // ==================== 2D 叠加画布（极速无延迟发光符文笔迹与漂浮字） ====================
 const oCtx = ui.overlay.getContext("2d");
+let viewportDpr = renderer.getPixelRatio();
 function resizeAll() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (dpr !== viewportDpr) {
+    viewportDpr = dpr;
+    renderer.setPixelRatio(dpr);
+    composer.setPixelRatio(dpr);
+  }
   renderer.setSize(w, h);
   composer.setSize(w, h);
-  ui.overlay.width = w;
-  ui.overlay.height = h;
+  if (ui.overlay.width !== w) ui.overlay.width = w;
+  if (ui.overlay.height !== h) ui.overlay.height = h;
   riftUniforms.uAspect.value = w / h;
 }
 window.addEventListener("resize", resizeAll);
@@ -1128,12 +1174,11 @@ class BgmManager {
     this.rafId = requestAnimationFrame(step);
   }
 
-  _startTrack(trackKey, fadeMs = 600) {
+  _startTrack(trackKey, fadeMs = 600, failures = 0) {
     const list = BGM_PLAYLISTS[trackKey];
     if (!list || list.length === 0) return;
     const idx = (this.trackIdx[trackKey] || 0) % list.length;
     this.trackIdx[trackKey] = idx;
-    const token = this.opToken;
     try {
       const a = new Audio(list[idx]);
       const singleLoop = list.length <= 1;
@@ -1141,7 +1186,7 @@ class BgmManager {
       a.volume = 0;
       if (!singleLoop) {
         a.onended = () => {
-          if (token !== this.opToken || this.audio !== a || !this.enabled || this.currentKey !== trackKey) return;
+          if (this.audio !== a || !this.enabled || this.currentKey !== trackKey) return;
           this.trackIdx[trackKey] = (idx + 1) % list.length;
           this.opToken += 1;
           this._stopAudioImmediate();
@@ -1149,12 +1194,12 @@ class BgmManager {
         };
       }
       a.onerror = () => {
-        if (token !== this.opToken || this.audio !== a || !this.enabled || this.currentKey !== trackKey) return;
-        if (list.length > 1) {
+        if (this.audio !== a || !this.enabled || this.currentKey !== trackKey) return;
+        this.opToken += 1;
+        this._stopAudioImmediate();
+        if (failures + 1 < list.length) {
           this.trackIdx[trackKey] = (idx + 1) % list.length;
-          this.opToken += 1;
-          this._stopAudioImmediate();
-          this._startTrack(trackKey, 350);
+          this._startTrack(trackKey, 350, failures + 1);
         }
       };
       this.audio = a;
@@ -1238,9 +1283,9 @@ function hasYoukaiBoss() {
   return game.enemies.some((e) => e.kind === "boss" && e.hp > 0);
 }
 
-// QTE 开关：正式战斗严格限定 YouKai Boss 战；唯一例外是新手教程第 6 步的沙盒预览
+// 教程只练习指向，协同斩必须由仍在场的 YouKai 触发。
 function qteGateOpen() {
-  return (game.gravityWell.qteEnabled && hasYoukaiBoss()) || (game.gravityWell.qteEnabled && Boolean(game.tutorial) && tutorial.allowsQte());
+  return game.gravityWell.qteEnabled && hasYoukaiBoss() && !game.tutorial;
 }
 // Boss 战协同 QTE 调度：数量受控（单场上限 + 两次之间最短间隔），每次判定的出现概率与 YouKai 剩余血量成反比
 //   p = clamp(pBase / 血量比例, pBase, pMax)：满血 7%、半血 14%、25% 血 28%、≤14% 血 50%（每 3s 判定一次）
@@ -1268,9 +1313,6 @@ function rollBossQte(now, force = false) {
   appendAgentLog(`⚡ Fairy 投下引力球并标出金色协同 QTE 线！（本场第 ${game.bossQteCount}/${BOSS_QTE.maxPerFight} 次）`, "tool");
   perfMark("qte_deploy", { n: game.bossQteCount, hp: Math.round(hpFrac * 100), p: Math.round(p * 100), force });
   return true;
-}
-function qteHoverRadius() {
-  return game.tutorial ? tutorial.qteHoverPx() : 38;
 }
 
 let currentBattleVoiceAudio = null;
@@ -1386,6 +1428,11 @@ function pinchFireRatio() { return game.controlMode === "mouse" ? PINCH_FIRE_MOU
 function pinchReleaseRatio() { return game.controlMode === "mouse" ? PINCH_RELEASE_MOUSE : PINCH_RELEASE_GESTURE; }
 
 function resetGame(startNow = true, opts = {}) {
+  battleRun.reset();
+  detachCaptionInput?.();
+  cancelPendingInput();
+  game.agentBusy = false;
+  ui.agentLed?.classList.remove("thinking");
   const targetStage = [1, 2, 3].includes(Number(opts.stage)) ? Number(opts.stage) : game.stage || 1;
   game.stage = targetStage;
   const stageCfg = getStageConfig(targetStage);
@@ -1395,10 +1442,9 @@ function resetGame(startNow = true, opts = {}) {
   stopAllDialogueAudio();
   stopBattleVoice();
   for (const e of game.enemies) enemiesGroup.remove(e.mesh);
-  particleMesh.count = 0;
+  clearParticles();
   for (const v of game.vfx3d) vfxGroup.remove(v.mesh);
   game.enemies = [];
-  game.particles3d = [];
   game.vfx3d = [];
   game.floatTexts = [];
   game.slashFx = [];
@@ -1472,7 +1518,9 @@ function resetGame(startNow = true, opts = {}) {
   youkaiSiphonGroup.visible = false;
   if (startNow) {
     bgm.play("normal", { ducked: false, fadeMs: 500 });
-    if (!opts.skipStartVoice) setTimeout(() => playBattleVoice("fairy_battle_start.mp3"), 380);
+    if (!opts.skipStartVoice) battleRun.after(380, () => {
+      if (game.state === "playing") playBattleVoice("fairy_battle_start.mp3");
+    });
   } else {
     bgm.fadeOutStop(300);
   }
@@ -1602,13 +1650,27 @@ function showBanner(title, sub, dur = 2.1) {
   game.bannerUntil = performance.now() * 0.001 + dur;
 }
 
+const skillFlashes = new WeakMap();
 function flashCard(id) {
   const el = $(id);
   if (!el) return;
+  const prev = skillFlashes.get(el);
+  if (prev) {
+    cancelAnimationFrame(prev.raf);
+    clearTimeout(prev.hide);
+  }
+  const effect = { raf: 0, hide: 0 };
+  skillFlashes.set(el, effect);
   el.classList.remove("flash");
-  void el.offsetWidth;
-  el.classList.add("flash");
-  setTimeout(() => el.classList.remove("flash"), 480);
+  effect.raf = requestAnimationFrame(() => {
+    effect.raf = requestAnimationFrame(() => {
+      el.classList.add("flash");
+      effect.hide = setTimeout(() => {
+        el.classList.remove("flash");
+        skillFlashes.delete(el);
+      }, 480);
+    });
+  });
 }
 
 function addFloatText(sx, sy, text, color = "#67e8f9", size = 18) {
@@ -1638,59 +1700,66 @@ const _pEuler = new THREE.Euler();
 const _pScale = new THREE.Vector3();
 const _pCol = new THREE.Color();
 
-function pushParticle(rec) {
-  if (game.particles3d.length >= PARTICLE_MAX) game.particles3d.splice(0, game.particles3d.length - PARTICLE_MAX + 1);
-  game.particles3d.push(rec);
+const particlesPool = createPool(() => ({
+  pos: new THREE.Vector3(), vel: new THREE.Vector3(), col: new THREE.Color(),
+  gravity: 0, floorY: undefined, life: 0, maxLife: 1, scale: 1, rx: 0, ry: 0,
+}), PARTICLE_MAX);
+
+function acquireParticle() {
+  const particles = game.particles3d;
+  if (particles.length >= PARTICLE_MAX) particlesPool.release(particles.shift());
+  const p = particlesPool.acquire();
+  p.rx = p.ry = 0;
+  p.gravity = 0;
+  p.floorY = undefined;
+  particles.push(p);
+  return p;
+}
+
+function clearParticles() {
+  for (const p of game.particles3d) particlesPool.release(p);
+  game.particles3d.length = 0;
+  particleMesh.count = 0;
 }
 
 function spawnParticles3D(pos, colorHex, count = 18, speed = 8.5, scale = 1.0) {
   for (let i = 0; i < count; i++) {
     const theta = Math.random() * Math.PI * 2;
     const spd = speed * (0.35 + Math.random() * 0.85);
-    pushParticle({
-      pos: new THREE.Vector3().copy(pos),
-      vel: new THREE.Vector3(Math.cos(theta) * spd, Math.sin(theta) * spd, (Math.random() - 0.25) * 4.5),
-      col: new THREE.Color(colorHex),
-      scale: scale * (0.5 + Math.random() * 0.9),
-      rx: 0, ry: 0,
-      life: 0.35 + Math.random() * 0.45,
-      maxLife: 0.8,
-    });
+    const p = acquireParticle();
+    p.pos.copy(pos);
+    p.vel.set(Math.cos(theta) * spd, Math.sin(theta) * spd, (Math.random() - 0.25) * 4.5);
+    p.col.setHex(colorHex);
+    p.scale = scale * (0.5 + Math.random() * 0.9);
+    p.life = 0.35 + Math.random() * 0.45;
+    p.maxLife = 0.8;
   }
 }
 
+const groundSparkPalette = [0xff4500, 0xfb923c, 0xfde047, 0xf43f5e];
 function spawnGroundSparks3D(pos, count = 7) {
-  const palette = [0xff4500, 0xfb923c, 0xfde047, 0xf43f5e];
   for (let i = 0; i < count; i++) {
     const ang = Math.random() * Math.PI * 2;
     const hSpd = 1.6 + Math.random() * 4.8;
-    pushParticle({
-      pos: new THREE.Vector3(
-        pos.x + (Math.random() - 0.5) * 2.8,
-        Math.max(0.14, pos.y + (Math.random() - 0.3) * 0.7),
-        pos.z + (Math.random() - 0.5) * 1.9
-      ),
-      vel: new THREE.Vector3(Math.cos(ang) * hSpd, 2.2 + Math.random() * 4.2, Math.sin(ang) * hSpd),
-      col: new THREE.Color(palette[Math.floor(Math.random() * palette.length)]),
-      scale: 0.45 + Math.random() * 0.75,
-      rx: 0, ry: 0,
-      gravity: 13.5,
-      floorY: 0.08,
-      life: 0.45 + Math.random() * 0.55,
-      maxLife: 1.0,
-    });
+    const p = acquireParticle();
+    p.pos.set(pos.x + (Math.random() - 0.5) * 2.8, Math.max(0.14, pos.y + (Math.random() - 0.3) * 0.7),
+      pos.z + (Math.random() - 0.5) * 1.9);
+    p.vel.set(Math.cos(ang) * hSpd, 2.2 + Math.random() * 4.2, Math.sin(ang) * hSpd);
+    p.col.setHex(groundSparkPalette[Math.floor(Math.random() * groundSparkPalette.length)]);
+    p.scale = 0.45 + Math.random() * 0.75;
+    p.gravity = 13.5;
+    p.floorY = 0.08;
+    p.life = 0.45 + Math.random() * 0.55;
+    p.maxLife = 1.0;
   }
 }
 
-// 特效 / 敌人移出场景时释放它们自建的几何体（原来只移除不释放，几何体数和显存只增不减）
-// 只释放几何体：材质不释放，避免同类着色器程序被回收后下次出现时重新编译卡顿
-function disposeSceneTree(obj) {
-  if (!obj || (obj.userData && obj.userData.noDispose)) return;
-  if (obj.geometry && !(obj.geometry.userData && obj.geometry.userData.shared)) obj.geometry.dispose();
-  for (const c of obj.children) disposeSceneTree(c);
-}
-enemiesGroup.addEventListener("childremoved", (ev) => disposeSceneTree(ev.child));
-vfxGroup.addEventListener("childremoved", (ev) => disposeSceneTree(ev.child));
+enemiesGroup.addEventListener("childremoved", (ev) => disposeOwnedTree(ev.child));
+vfxGroup.addEventListener("childremoved", (ev) => {
+  const mesh = ev.child;
+  if (mesh.userData.releaseFx) mesh.userData.releaseFx(mesh);
+  else disposeOwnedTree(mesh);
+});
 
 function runBlackFadeTransition(fadeOutMs, holdMs, fadeInMs, onDark) {
   const fadeEl = ui.cinematicFade;
@@ -1720,11 +1789,31 @@ function runBlackFadeTransition(fadeOutMs, holdMs, fadeInMs, onDark) {
   }, fadeOutMs + 20);
 }
 
+const ringFxGeo = new THREE.RingGeometry(0.88, 0.97, 64);
+ringFxGeo.userData.shared = true;
+const beamFxGeo = new THREE.CylinderGeometry(0.45, 1, 1, 10, 1, true);
+beamFxGeo.userData.shared = true;
+
+function makeTimedMeshPool(geometry, limit) {
+  const pool = createPool(() => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+      transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
+    }));
+    mesh.userData.releaseFx = pool.release;
+    return mesh;
+  }, limit, disposeOwnedTree);
+  return pool;
+}
+const ringFxPool = makeTimedMeshPool(ringFxGeo, 24);
+const beamFxPool = makeTimedMeshPool(beamFxGeo, 16);
+const beamDirection = new THREE.Vector3();
+const yAxis = new THREE.Vector3(0, 1, 0);
+
 function spawnShockRing3D(pos, colorHex, maxScale = 7.0, dur = 0.48) {
-  const mesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.88, 0.97, 64),
-    new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
+  const mesh = ringFxPool.acquire();
+  mesh.material.color.setHex(colorHex);
+  mesh.material.opacity = 0.88;
+  mesh.scale.setScalar(1);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(pos.x, 0.08, pos.z);
   vfxGroup.add(mesh);
@@ -1732,56 +1821,65 @@ function spawnShockRing3D(pos, colorHex, maxScale = 7.0, dur = 0.48) {
 }
 
 function spawnBeam3D(p0, p1, colorHex = 0x38bdf8, radius = 0.16, dur = 0.34) {
-  const dir = new THREE.Vector3().subVectors(p1, p0);
+  const dir = beamDirection.subVectors(p1, p0);
   const len = Math.max(0.1, dir.length());
-  const geo = new THREE.CylinderGeometry(radius * 0.45, radius, len, 10, 1, true);
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    transparent: true,
-    opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
+  const mesh = beamFxPool.acquire();
+  mesh.material.color.setHex(colorHex);
+  mesh.material.opacity = 0.92;
+  mesh.scale.set(radius, len, radius);
   mesh.position.copy(p0).addScaledVector(dir, 0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  mesh.quaternion.setFromUnitVectors(yAxis, dir.normalize());
   vfxGroup.add(mesh);
-  game.vfx3d.push({ kind: "beam", mesh, life: dur, maxLife: dur });
+  game.vfx3d.push({ kind: "beam", mesh, life: dur, maxLife: dur, radius, len });
 }
 
+const boltFxGeo = new THREE.CylinderGeometry(0.7, 1, 1, 6, 1, true);
+boltFxGeo.userData.shared = true;
+const boltSegs = 7;
+const boltFxPool = createPool(() => {
+  const mesh = new THREE.InstancedMesh(boltFxGeo, new THREE.MeshBasicMaterial({
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  }), boltSegs);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.userData.releaseFx = boltFxPool.release;
+  return mesh;
+}, 18, (mesh) => {
+  mesh.dispose();
+  disposeOwnedTree(mesh);
+});
+const boltPoints = Array.from({ length: boltSegs + 1 }, () => new THREE.Vector3());
+const boltQuat = new THREE.Quaternion();
+const boltMid = new THREE.Vector3();
+const boltScale = new THREE.Vector3();
+const boltMatrix = new THREE.Matrix4();
+
 function spawnLightning3D(p0, p1, colorHex = 0xfef08a, dur = 0.38, thickness = 0.085) {
-  // 真实 3D 粗体等离子雷柱（替代 Windows WebGL 仅 1px 的细线）+ 同步 2D 分叉高压电弧
-  const grp = new THREE.Group();
-  const segs = 7;
-  const pts = [];
-  for (let i = 0; i <= segs; i++) {
-    const u = i / segs;
-    const jitter = i === 0 || i === segs ? 0 : 0.85;
-    pts.push(new THREE.Vector3(
+  const bolt = boltFxPool.acquire();
+  const boltMat = bolt.material;
+  boltMat.color.setHex(colorHex);
+  boltMat.opacity = 0.95;
+  for (let i = 0; i <= boltSegs; i++) {
+    const u = i / boltSegs;
+    const jitter = i === 0 || i === boltSegs ? 0 : 0.85;
+    boltPoints[i].set(
       THREE.MathUtils.lerp(p0.x, p1.x, u) + (Math.random() - 0.5) * jitter,
       THREE.MathUtils.lerp(p0.y, p1.y, u) + (Math.random() - 0.5) * jitter * 0.75 + Math.sin(u * Math.PI) * 0.6,
       THREE.MathUtils.lerp(p0.z, p1.z, u) + (Math.random() - 0.5) * jitter
-    ));
+    );
   }
-  const up = new THREE.Vector3(0, 1, 0);
-  const boltMat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  for (let i = 0; i < segs; i++) {
-    const d = new THREE.Vector3().subVectors(pts[i + 1], pts[i]);
+  for (let i = 0; i < boltSegs; i++) {
+    const from = boltPoints[i];
+    const d = beamDirection.subVectors(boltPoints[i + 1], from);
     const len = Math.max(0.05, d.length());
-    const segMesh = new THREE.Mesh(new THREE.CylinderGeometry(thickness * 0.7, thickness, len, 6, 1, true), boltMat);
-    segMesh.position.copy(pts[i]).addScaledVector(d, 0.5);
-    segMesh.quaternion.setFromUnitVectors(up, d.normalize());
-    grp.add(segMesh);
+    boltMid.copy(from).addScaledVector(d, 0.5);
+    boltQuat.setFromUnitVectors(yAxis, d.normalize());
+    boltScale.set(thickness, len, thickness);
+    bolt.setMatrixAt(i, boltMatrix.compose(boltMid, boltQuat, boltScale));
   }
-  vfxGroup.add(grp);
-  game.vfx3d.push({ kind: "group_fade", mesh: grp, mats: [boltMat], life: dur, maxLife: dur });
+  bolt.instanceMatrix.needsUpdate = true;
+  vfxGroup.add(bolt);
+  game.vfx3d.push({ kind: "group_fade", mesh: bolt, mats: [boltMat], life: dur, maxLife: dur });
   game.lightningFx2D.push({
     p0: p0.clone(),
     p1: p1.clone(),
@@ -1998,6 +2096,9 @@ const DISRUPTOR_GYRO_GEO_A = new THREE.TorusGeometry(1.58, 0.042, 8, 36);
 const DISRUPTOR_GYRO_GEO_B = new THREE.TorusGeometry(1.26, 0.036, 8, 32);
 const DISRUPTOR_GYRO_MAT_A = new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.78 });
 const DISRUPTOR_GYRO_MAT_B = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.72 });
+for (const shared of [DISRUPTOR_GYRO_GEO_A, DISRUPTOR_GYRO_GEO_B, DISRUPTOR_GYRO_MAT_A, DISRUPTOR_GYRO_MAT_B]) {
+  shared.userData.shared = true;
+}
 
 function spawnEnemy(kind, customPos = null) {
   const isBossKind = kind === "boss" || kind === "mid_boss";
@@ -2281,6 +2382,7 @@ function spawnEnemy(kind, customPos = null) {
     spawnShockRing3D(pos, ringColor, radius * 2.1, 0.35);
   }
   enemiesGroup.add(grp);
+  perfMark("enemy_spawn", { kind });
   game.enemies.push({
     kind, mesh: grp, uniforms, hp, maxHp: hp, radius, speed,
     scoreVal, spGain, dmg, hitFlash: 0, frozenUntil: 0, markedUntil: 0,
@@ -3076,7 +3178,6 @@ function triggerCoopQte(reason = "line") {
   game.gravityWell.active = false;
   game.gravityWell.hoverCharge = 0;
   gravityWellGroup.visible = false;
-  if (game.tutorial) tutorial.onEvent("qte");
   perfMark("qte_hit", { reason });
   game.drawStroke = [];
   game.isDrawing = false;
@@ -3165,9 +3266,10 @@ function finishStrokeAndCast() {
 function handleGestureUpdate(state, sx, sy, now) {
   const prevState = game.handState;
   game.handState = state;
-  // 平滑光标位置
-  game.cursor.x += (sx - game.cursor.x) * 0.52;
-  game.cursor.y += (sy - game.cursor.y) * 0.52;
+  // 摄像头需要滤抖；鼠标坐标已稳定，不做二次平滑。
+  const follow = game.controlMode === "mouse" ? 1 : 0.52;
+  game.cursor.x += (sx - game.cursor.x) * follow;
+  game.cursor.y += (sy - game.cursor.y) * follow;
 
   if (game.state !== "playing") return;
 
@@ -3300,50 +3402,52 @@ function handleGestureUpdate(state, sx, sy, now) {
 }
 
 // ==================== 浏览器端 MediaPipe Hands 摄像头追踪 ====================
-let mpHands = null;
-let camStream = null;
-let camBusy = false;
-let camFrameRequest = 0;
+let webcamSession = null;
 const handCtx = ui.handCanvas.getContext("2d");
 
+function closeHands(hands) {
+  if (hands) Promise.resolve().then(() => hands.close()).catch(() => {});
+}
+
 async function startWebcamHands() {
-  if (game.camActive) return;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof window.Hands === "undefined") {
+  if (webcamSession) return;
+  if (!navigator.mediaDevices?.getUserMedia || typeof window.Hands === "undefined") {
     appendAgentLog("未检测到摄像头，已自动切回纯鼠标模式。", "sys");
     setControlMode("mouse", false);
     return;
   }
+  const session = { stream: null, hands: null, cancelFrame: null, sending: false, lastVideoTime: -1,
+    markAt: 0, frames: 0, totalMs: 0, maxMs: 0 };
+  perfMark("camera_session", { state: "request" });
+  webcamSession = session;
   try {
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, facingMode: "user" }, audio: false });
-    ui.webcam.srcObject = camStream;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, facingMode: "user" }, audio: false });
+    if (webcamSession !== session) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    session.stream = stream;
+    ui.webcam.srcObject = stream;
     await ui.webcam.play();
+    if (webcamSession !== session) return;
 
-    mpHands = new window.Hands({
+    const hands = new window.Hands({
       locateFile: (file) => `./vendor/mediapipe/hands/${file}`,
     });
-    mpHands.setOptions({
+    session.hands = hands;
+    hands.setOptions({
       maxNumHands: 1,
       modelComplexity: 1,
       minDetectionConfidence: 0.65,
       minTrackingConfidence: 0.55,
     });
-    mpHands.onResults((results) => {
-      if (game.controlMode !== "gesture") return;
-      const allLms = results.multiHandLandmarks || [];
-      let lms = null;
-      if (allLms.length === 1) {
-        lms = allLms[0];
-      } else if (allLms.length >= 2) {
-        // 画面中有双手时：左手模式优先选镜像屏幕偏左侧的手，右手模式优先选偏右侧的手
-        lms = [...allLms].sort((a, b) => {
-          const ax = 1.0 - a[9].x;
-          const bx = 1.0 - b[9].x;
-          return game.leftHandMode ? (ax - bx) : (bx - ax);
-        })[0];
-      }
-      game.lastHandLms = lms || null;
+    hands.onResults((results) => {
+      if (webcamSession !== session || document.hidden) return;
+      const detected = results?.multiHandLandmarks?.[0];
+      const lms = isValidHand21(detected) ? detected : null;
+      game.lastHandLms = lms;
       if (!lms) {
-        ui.camLabel.textContent = "等待手势";
+        setText(ui.camLabel, "等待手势");
         handleGestureUpdate(HAND_STATE.NONE, game.cursor.x, game.cursor.y, performance.now() * 0.001);
         return;
       }
@@ -3354,49 +3458,54 @@ async function startWebcamHands() {
       const minX = game.leftHandMode ? 0.08 : 0.18;
       const mapX = Math.max(0, Math.min(1, (info.x - minX) / 0.74)) * window.innerWidth;
       const mapY = Math.max(0, Math.min(1, (info.y - 0.12) / 0.76)) * window.innerHeight;
-      ui.camLabel.textContent =
+      setText(ui.camLabel,
         info.state === HAND_STATE.ATTACK ? "☝ 单指普攻" :
         info.state === HAND_STATE.SEAL ? "✌ 结印画符" :
         info.state === HAND_STATE.PINCH ? "⚡ 捏指裂隙" :
-        info.state === HAND_STATE.FIVE ? "🖐 五指护盾" : "手势待命";
+        info.state === HAND_STATE.FIVE ? "🖐 五指护盾" : "手势待命");
       handleGestureUpdate(info.state, mapX, mapY, performance.now() * 0.001);
     });
 
     game.camActive = true;
-    pumpWebcam();
+    perfMark("camera_session", { state: "started" });
+    void pumpWebcam(session);
   } catch (err) {
+    if (webcamSession !== session) return;
     appendAgentLog("摄像头授权失败，已自动切回纯鼠标模式。", "sys");
     setControlMode("mouse", false);
   }
 }
 
 function stopWebcamHands() {
+  const session = webcamSession;
+  webcamSession = null;
   game.camActive = false;
-  if (camFrameRequest) {
-    if (typeof ui.webcam?.cancelVideoFrameCallback === "function") ui.webcam.cancelVideoFrameCallback(camFrameRequest);
-    else cancelAnimationFrame(camFrameRequest);
-    camFrameRequest = 0;
-  }
   game.lastHandLms = null;
-  if (camStream) {
-    camStream.getTracks().forEach((t) => t.stop());
-    camStream = null;
+  if (!session) return;
+  perfMark("camera_session", { state: "stopped" });
+  session.cancelFrame?.();
+  if (session.stream) {
+    session.stream.getTracks().forEach((track) => track.stop());
+    if (ui.webcam.srcObject === session.stream) ui.webcam.srcObject = null;
   }
+  if (!session.sending) closeHands(session.hands);
+}
+
+function cancelPendingInput() {
+  Object.assign(game, {
+    mouseLeftDown: false, mouseRightDown: false, isDrawing: false,
+    drawStroke: [], drawOrigin: null, liveGlyph: null, sealLastSeenAt: 0,
+    pinchLastSeenAt: 0, pinchActive: false, pinchArmed: false,
+    pinchStart: null, pinchCur: null, pinchFiredThisHold: false,
+    handState: HAND_STATE.NONE, attackPoseAt: 0, fiveHold: 0,
+  });
+  riftUniforms.uCharge.value = 0;
 }
 
 function setControlMode(mode, notify = true) {
   game.controlMode = mode === "mouse" ? "mouse" : "gesture";
   try { localStorage.setItem("fairy3d_control_mode", game.controlMode); } catch (_) {}
-  game.mouseLeftDown = false;
-  game.mouseRightDown = false;
-  game.isDrawing = false;
-  game.drawStroke = [];
-  game.drawOrigin = null;
-  game.sealLastSeenAt = 0;
-  game.pinchLastSeenAt = 0;
-  game.pinchActive = false;
-  game.pinchArmed = false;
-  riftUniforms.uCharge.value = 0;
+  cancelPendingInput();
 
   if (game.controlMode === "gesture") {
     ui.btnMode.textContent = "纯手势";
@@ -3418,32 +3527,59 @@ function setControlMode(mode, notify = true) {
   }
 }
 
-function scheduleWebcamFrame() {
-  if (!game.camActive || !ui.webcam) return;
+function scheduleWebcamFrame(session) {
+  if (webcamSession !== session) return;
+  const next = () => {
+    session.cancelFrame = null;
+    void pumpWebcam(session);
+  };
   if (typeof ui.webcam.requestVideoFrameCallback === "function") {
-    camFrameRequest = ui.webcam.requestVideoFrameCallback(() => {
-      camFrameRequest = 0;
-      pumpWebcam();
-    });
+    const id = ui.webcam.requestVideoFrameCallback(next);
+    session.cancelFrame = () => ui.webcam.cancelVideoFrameCallback(id);
   } else {
-    camFrameRequest = requestAnimationFrame(() => {
-      camFrameRequest = 0;
-      pumpWebcam();
-    });
+    const id = requestAnimationFrame(next);
+    session.cancelFrame = () => cancelAnimationFrame(id);
   }
 }
 
-async function pumpWebcam() {
-  if (!game.camActive || !mpHands || !ui.webcam) return;
-  // 按摄像头新帧推理，而不是按显示器 rAF 重复处理同一帧。
-  if (!camBusy && ui.webcam.readyState >= 2 && game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") {
-    camBusy = true;
+async function pumpWebcam(session) {
+  if (webcamSession !== session || !session.hands) return;
+  // 摄像头结果串行处理；切换模式后旧会话不能重启循环或回写输入。
+  const usesVideoFrames = typeof ui.webcam.requestVideoFrameCallback === "function";
+  const videoTime = ui.webcam.currentTime;
+  if (!document.hidden && game.state === "playing" && ui.webcam.readyState >= 2 &&
+      (usesVideoFrames || videoTime !== session.lastVideoTime)) {
+    session.lastVideoTime = videoTime;
+    session.sending = true;
+    const t0 = performance.now();
     try {
-      await mpHands.send({ image: ui.webcam });
-    } catch (_) {}
-    camBusy = false;
+      await session.hands.send({ image: ui.webcam });
+      if (webcamSession === session) {
+        const t = performance.now();
+        session.frames++;
+        session.totalMs += t - t0;
+        session.maxMs = Math.max(session.maxMs, t - t0);
+        if (t - session.markAt >= 1000) {
+          perfMark("camera_inference_window", {
+            frames: session.frames,
+            meanMs: +(session.totalMs / session.frames).toFixed(1),
+            maxMs: +session.maxMs.toFixed(1),
+          });
+          session.markAt = t;
+          session.frames = session.totalMs = session.maxMs = 0;
+        }
+      }
+    } catch (_) {
+      if (webcamSession === session) {
+        appendAgentLog("摄像头追踪不可用，已自动切回纯鼠标模式。", "sys");
+        setControlMode("mouse", false);
+      }
+    } finally {
+      session.sending = false;
+      if (webcamSession !== session) closeHands(session.hands);
+    }
   }
-  scheduleWebcamFrame();
+  scheduleWebcamFrame(session);
 }
 
 const HAND_EDGES = [
@@ -3458,14 +3594,26 @@ const GLYPH_GHOST_PTS = {
   W: [[0.18, 0.26], [0.34, 0.76], [0.50, 0.42], [0.66, 0.76], [0.82, 0.26]],
 };
 
+let airIdleElapsed = 0;
+let airWasActive = false;
+let airWasFull = false;
+let airGrid = null;
+let airGridSize = 0;
 function renderAirCanvas(now, dt) {
   if (!handCtx || !ui.handCanvas) return;
   const cw = ui.handCanvas.width;
   const ch = ui.handCanvas.height;
-  handCtx.clearRect(0, 0, cw, ch);
-
   const spFull = game.sp >= game.maxSp;
   const isDrawing = game.drawStroke.length > 1;
+  const active = isDrawing || game.airCastFx.active || game.pinchActive ||
+    game.controlMode === "mouse" || Boolean(game.lastHandLms);
+  airIdleElapsed += dt;
+  if (!active && !airWasActive && spFull === airWasFull && airIdleElapsed < 1 / 30 - 1e-6) return;
+  dt = airIdleElapsed;
+  airIdleElapsed = 0;
+  airWasActive = active;
+  airWasFull = spFull;
+  handCtx.clearRect(0, 0, cw, ch);
   const accent = spFull ? "#e879f9" : (game.liveGlyph ? SKILLS[game.liveGlyph].color : "#38bdf8");
 
   if (ui.airDeck) {
@@ -3477,17 +3625,14 @@ function renderAirCanvas(now, dt) {
   handCtx.save();
   handCtx.strokeStyle = spFull ? "rgba(232, 121, 249, 0.14)" : "rgba(56, 189, 248, 0.13)";
   handCtx.lineWidth = 1;
-  const step = 40;
-  handCtx.beginPath();
-  for (let x = step; x < cw; x += step) {
-    handCtx.moveTo(x, 0);
-    handCtx.lineTo(x, ch);
+  const gridSize = cw * 65536 + ch;
+  if (airGridSize !== gridSize || !airGrid) {
+    airGrid = new Path2D();
+    airGridSize = gridSize;
+    for (let x = 40; x < cw; x += 40) { airGrid.moveTo(x, 0); airGrid.lineTo(x, ch); }
+    for (let y = 40; y < ch; y += 40) { airGrid.moveTo(0, y); airGrid.lineTo(cw, y); }
   }
-  for (let y = step; y < ch; y += step) {
-    handCtx.moveTo(0, y);
-    handCtx.lineTo(cw, y);
-  }
-  handCtx.stroke();
+  handCtx.stroke(airGrid);
 
   // 中心同心瞄准环与缓慢旋转雷达线
   const cx = cw * 0.5;
@@ -3603,7 +3748,7 @@ function renderAirCanvas(now, dt) {
     handCtx.stroke();
 
     // 21 个关节发光节点
-    for (let i = 0; i < lms.length; i++) {
+    for (let i = 0; i < 21; i++) {
       const isTip = i === 4 || i === 8 || i === 12;
       handCtx.fillStyle = isTip ? "#fde047" : "#67e8f9";
       handCtx.beginPath();
@@ -3635,22 +3780,13 @@ function renderAirCanvas(now, dt) {
   // 4. 实时发光符文轨迹映射（手势与全屏鼠标拖拽均丝滑居中呈现在 AIR CANVAS 内）
   if (isDrawing) {
     const pts = game.drawStroke;
-    let mapped;
-    if (game.controlMode === "mouse") {
-      // 以落笔原点为中心按比例映射到 AIR CANVAS，保证在屏幕任何角落拖拽都能优雅居中画符
-      const orig = game.drawOrigin || pts[0];
-      const scale = Math.min(cw, ch) / Math.min(window.innerWidth * 0.42, window.innerHeight * 0.48, 380);
-      mapped = pts.map((p) => ({
-        x: THREE.MathUtils.clamp(cx + (p.x - orig.x) * scale * 0.72, 22, cw - 22),
-        y: THREE.MathUtils.clamp(cy + (p.y - orig.y) * scale * 0.72, 22, ch - 22),
-      }));
-    } else {
-      mapped = pts.map((p) => ({
-        x: THREE.MathUtils.clamp((p.x / Math.max(1, window.innerWidth)) * cw, 16, cw - 16),
-        y: THREE.MathUtils.clamp((p.y / Math.max(1, window.innerHeight)) * ch, 16, ch - 16),
-      }));
-    }
-
+    const mouse = game.controlMode === "mouse";
+    const orig = game.drawOrigin || pts[0];
+    const scale = Math.min(cw, ch) / Math.min(window.innerWidth * 0.42, window.innerHeight * 0.48, 380) * 0.72;
+    const xFactor = cw / Math.max(1, window.innerWidth);
+    const yFactor = ch / Math.max(1, window.innerHeight);
+    const pad = mouse ? 22 : 16;
+    let tipX, tipY;
     const strokeCol = game.liveGlyph ? SKILLS[game.liveGlyph].color : "#fde047";
     handCtx.save();
     handCtx.lineCap = "round";
@@ -3660,8 +3796,13 @@ function renderAirCanvas(now, dt) {
     handCtx.strokeStyle = strokeCol;
     handCtx.lineWidth = 6.5;
     handCtx.beginPath();
-    handCtx.moveTo(mapped[0].x, mapped[0].y);
-    for (let i = 1; i < mapped.length; i++) handCtx.lineTo(mapped[i].x, mapped[i].y);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      tipX = THREE.MathUtils.clamp(mouse ? cx + (p.x - orig.x) * scale : p.x * xFactor, pad, cw - pad);
+      tipY = THREE.MathUtils.clamp(mouse ? cy + (p.y - orig.y) * scale : p.y * yFactor, pad, ch - pad);
+      if (i === 0) handCtx.moveTo(tipX, tipY);
+      else handCtx.lineTo(tipX, tipY);
+    }
     handCtx.stroke();
 
     handCtx.shadowBlur = 0;
@@ -3670,12 +3811,11 @@ function renderAirCanvas(now, dt) {
     handCtx.stroke();
 
     // 笔尖能量彗星头
-    const tip = mapped[mapped.length - 1];
     handCtx.fillStyle = "#fef08a";
     handCtx.shadowColor = strokeCol;
     handCtx.shadowBlur = 16;
     handCtx.beginPath();
-    handCtx.arc(tip.x, tip.y, 7.5, 0, Math.PI * 2);
+    handCtx.arc(tipX, tipY, 7.5, 0, Math.PI * 2);
     handCtx.fill();
     handCtx.restore();
   } else if (game.controlMode === "mouse") {
@@ -3751,11 +3891,22 @@ function renderAirCanvas(now, dt) {
 }
 
 // ==================== 鼠标 + 键盘兼容交互 ====================
-window.addEventListener("contextmenu", (e) => e.preventDefault());
+function isBattleSurface(target) {
+  return !target?.closest?.("button, input, textarea, select, a, [contenteditable], .skill-card, #agent-panel, #tut-hud");
+}
+
+window.addEventListener("contextmenu", (e) => {
+  if (game.state === "playing" && game.controlMode === "mouse" && isBattleSurface(e.target)) e.preventDefault();
+});
+window.addEventListener("blur", cancelPendingInput);
+document.addEventListener("visibilitychange", () => {
+  perfMark("view_visibility", { visible: !document.hidden });
+  if (document.hidden) cancelPendingInput();
+});
 
 window.addEventListener("mousedown", (e) => {
   if (game.state !== "playing" || game.controlMode !== "mouse") return;
-  if (e.target && typeof e.target.closest === "function" && (e.target.closest("button") || e.target.closest(".skill-card") || e.target.closest("#agent-panel") || e.target.closest("#tut-hud"))) return;
+  if (!isBattleSurface(e.target) || game.mouseLeftDown || game.mouseRightDown) return;
   const now = performance.now() * 0.001;
   if (e.button === 0) {
     game.mouseLeftDown = true;
@@ -3772,6 +3923,9 @@ window.addEventListener("mousedown", (e) => {
 
 window.addEventListener("mousemove", (e) => {
   if (game.controlMode !== "mouse") return;
+  if ((game.mouseLeftDown && !(e.buttons & 1)) || (game.mouseRightDown && !(e.buttons & 2))) {
+    cancelPendingInput(); // release outside the window: discard, never cast
+  }
   const now = performance.now() * 0.001;
   if (game.mouseLeftDown) {
     handleGestureUpdate(HAND_STATE.SWORD, e.clientX, e.clientY, now);
@@ -3796,7 +3950,10 @@ window.addEventListener("mouseup", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) return;
+  if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.activeElement?.closest?.("input, textarea, select, [contenteditable]")) return;
+  if ((e.key === " " || e.key === "Enter") && document.activeElement?.closest?.("button, a")) return;
+  if (e.key !== "Escape" && ui.settingsScreen && !ui.settingsScreen.classList.contains("hidden")) return;
   if (e.key === "Escape") {
     if (ui.settingsScreen && !ui.settingsScreen.classList.contains("hidden")) {
       closeSettingsModal();
@@ -3947,7 +4104,7 @@ function handleStageClear(stageId) {
     setText(
       ui.stageClearDesc,
       s === 1
-        ? "你已掌握普攻、V/Z/W 符文、五指护盾、空间裂隙与协同 QTE。第 2 关将迎来红蓝双 AI 实时博弈与机械领主！"
+        ? "你已掌握普攻、V/Z/W 符文、五指护盾、空间裂隙与核心定位。第 2 关将迎来红蓝双 AI 实时博弈与机械领主！"
         : "你与 Fairy 联手击碎了机械领主的 2 步加密护盾！下一关将直面全 6 类构装体与 YouKai 的终局裂隙。"
     );
     if (ui.stageClearStats) {
@@ -3988,7 +4145,10 @@ function startStage(stageId, opts = {}) {
       });
     };
     if (opts.skipPrologue || prologue.isDone()) afterPrologue();
-    else runPrologueComic(afterPrologue);
+    else {
+      game.state = "prologue";
+      runPrologueComic(afterPrologue);
+    }
     return;
   }
 
@@ -4026,10 +4186,10 @@ for (const sid of [1, 2, 3]) {
   }
 }
 $("btn-start-gesture").addEventListener("click", () => {
-  startStage(1, { mode: "gesture", skipPrologue: true, skipModePrompt: true, replay: game.pendingTutorialReplay });
+  if (game.state === "mode_select") startStage(1, { mode: "gesture", skipPrologue: true, skipModePrompt: true, replay: game.pendingTutorialReplay });
 });
 $("btn-start-mouse").addEventListener("click", () => {
-  startStage(1, { mode: "mouse", skipPrologue: true, skipModePrompt: true, replay: game.pendingTutorialReplay });
+  if (game.state === "mode_select") startStage(1, { mode: "mouse", skipPrologue: true, skipModePrompt: true, replay: game.pendingTutorialReplay });
 });
 $("btn-restart").addEventListener("click", () => startStage(game.stage, { mode: game.controlMode, skipPrologue: true, skipModePrompt: true }));
 if (ui.btnGoStages) ui.btnGoStages.addEventListener("click", () => openStageSelect(game.stage));
@@ -4046,6 +4206,7 @@ if (ui.btnStageReplay) {
 if (ui.btnStageMenu) ui.btnStageMenu.addEventListener("click", () => openStageSelect(game.stage));
 ui.btnMode.addEventListener("click", () => setControlMode(game.controlMode === "gesture" ? "mouse" : "gesture", true));
 function syncAudioAndSettingsUI() {
+  ui.chkSetPerformance.checked = performanceMode;
   if (ui.btnBgm) {
     ui.btnBgm.textContent = bgm.enabled ? "BGM:开" : "BGM:关";
     ui.btnBgm.classList.toggle("active", bgm.enabled);
@@ -4109,7 +4270,7 @@ function setLeftHandMode(enabled, notify = true) {
   if (notify && game.state === "playing") {
     showBanner(
       game.leftHandMode ? "已切换：左手模式" : "已切换：右手模式",
-      game.leftHandMode ? "AIR CANVAS 移至左侧 · 优先追踪左手并优化左区映射" : "AIR CANVAS 位于右侧 · 优先追踪右手并优化右区映射",
+      game.leftHandMode ? "AIR CANVAS 移至左侧 · 请在左侧舒适区用一只手" : "AIR CANVAS 位于右侧 · 请在右侧舒适区用一只手",
       1.8
     );
   }
@@ -4122,7 +4283,7 @@ function shiftBattleTimers(shift) {
     if (obj && typeof obj[key] === "number" && obj[key] !== 0) obj[key] += shift;
   };
   for (const k of ["nextSpawnAt", "nextAgentTickAt", "nextBossQteAt", "mpPauseUntil", "lastCastAt", "lastNormalAttackAt",
-    "fiveCooldownUntil", "comboUntil", "bannerUntil", "drawLastMoveAt", "sealLastSeenAt", "pinchLastSeenAt", "pinchSeenAt"]) bump(game, k);
+    "fiveCooldownUntil", "comboUntil", "bannerUntil", "agentActionToastUntil", "drawLastMoveAt", "sealLastSeenAt", "pinchLastSeenAt", "pinchSeenAt"]) bump(game, k);
   bump(game.director, "duelUntil");
   bump(game.telemetry, "waveStartAt");
   bump(game.bossShield, "decryptAt");
@@ -4144,7 +4305,9 @@ function shiftBattleTimers(shift) {
     bump(e, "nextBlinkAt");
     bump(e, "spawnAt");
     bump(e, "lastPulseAt");
+    for (const key of ["lastDashAt", "nextGlitchAt", "glitchUntil", "lastSparkAt"]) bump(e, key);
   }
+  tutorial.shiftTimers?.(shift);
   for (const t of game.trail) t.t += shift;
 }
 
@@ -4167,24 +4330,16 @@ function thawMedia() {
 }
 
 function openSettingsModal() {
-  if (!ui.settingsScreen) return;
+  if (!ui.settingsScreen || !ui.settingsScreen.classList.contains("hidden")) return;
   syncAudioAndSettingsUI();
   syncByokInputs();
   if (game.state === "playing") {
     game.pausedPrevState = "playing";
     game.state = "paused";
     game.pauseStartNow = performance.now() * 0.001;
-    // 进入时停：收起进行中的画符 / 捏指 / 护盾蓄力，避免恢复时误触发
-    game.isDrawing = false;
-    game.drawStroke = [];
-    game.liveGlyph = null;
-    game.pinchActive = false;
-    game.pinchArmed = false;
-    game.pinchFiredThisHold = false;
-    game.mouseLeftDown = false;
-    game.mouseRightDown = false;
-    game.fiveHold = 0;
-    riftUniforms.uCharge.value = 0;
+    // 进入时停时取消正在进行的输入，而不是将其结算成施法。
+    cancelPendingInput();
+    battleRun.pause();
     freezeMedia();
     document.body.classList.add("time-stopped");
   } else {
@@ -4202,6 +4357,7 @@ function closeSettingsModal() {
     game.state = game.pausedPrevState;
     game.pausedPrevState = null;
     document.body.classList.remove("time-stopped");
+    battleRun.resume();
     thawMedia();
   }
 }
@@ -4255,6 +4411,19 @@ if (ui.btnSetYoukai) {
     startYoukaiCutscene();
   });
 }
+ui.chkSetPerformance.addEventListener("change", () => {
+  if (phase2Cutscene.isActive() || performanceMode === ui.chkSetPerformance.checked) {
+    ui.chkSetPerformance.checked = performanceMode;
+    return;
+  }
+  performanceMode = ui.chkSetPerformance.checked;
+  try { localStorage.setItem(PERF_MODE_KEY, performanceMode ? "1" : "0"); } catch (_) {}
+  bloomPass.setSize(composer.readBuffer.width, composer.readBuffer.height);
+  // CanvasTexture 首次上传后尺寸不可变，先释放旧的 GPU 存储。下次入场首帧会重绘。
+  youkaiBossTexHi.dispose();
+  youkaiBossCanvasHi.width = youkaiBossCanvasHi.height = cutsceneEyeSize();
+  youkaiBossTexHi.needsUpdate = true;
+});
 if (ui.chkSetBgm) {
   ui.chkSetBgm.addEventListener("change", () => {
     bgm.setEnabled(ui.chkSetBgm.checked);
@@ -4468,9 +4637,9 @@ async function checkAgentStatus() {
       const prefix = data.key_source === "byok" ? "BYOK" : "LLM";
       ui.agentBadge.textContent = `${prefix} · ${data.model}`;
       ui.agentBadge.classList.add("llm");
-      setText(ui.titleEngineStatus, `${prefix} 在线 · ${data.model}`);
+      setText(ui.titleEngineStatus, `${prefix} 已配置 · 失败时回退本地`);
       if (ui.titleEngineStatus) ui.titleEngineStatus.classList.add("llm");
-      appendAgentLog(`已接入大模型 Agent (${data.model})，闭环协同已激活。`, "sys");
+      appendAgentLog(`已配置云端模型 ${data.model}；连通情况以连接测试为准。`, "sys");
     } else {
       ui.agentBadge.textContent = "本地战术 Agent";
       ui.agentBadge.classList.remove("llm");
@@ -4586,7 +4755,7 @@ function executeAgentTool(call) {
     const scr = worldToScreen(pos3D);
     const pulledCount = game.enemies.filter((e) => Math.hypot(e.mesh.position.x - gx, e.mesh.position.z - gz) < 13.5).length;
     // 正式战斗中 QTE 只能由 rollBossQte 调度（受数量与概率约束）；AI 副官 / 手动投下的引力球只聚怪
-    const allowQte = (args.qte === true && hasYoukaiBoss()) || Boolean(game.tutorial && tutorial.allowsQte());
+    const allowQte = args.qte === true && hasYoukaiBoss() && !game.tutorial;
     game.gravityWell = {
       active: true,
       qteEnabled: allowQte,
@@ -4602,7 +4771,7 @@ function executeAgentTool(call) {
     if (allowQte) {
       addFloatText(scr.x, scr.y - 40, "FAIRY QTE · 精准指向核心或贴金线划过!", "#fde047", 18);
       playBattleVoice("fairy_qte_ready.mp3");
-    } else {
+    } else if (!game.tutorial) {
       addFloatText(scr.x, scr.y - 40, "FAIRY 引力聚怪 · 快放群攻技能!", "#e879f9", 17);
     }
     return allowQte ? `投下引力QTE(牵引${pulledCount}敌)` : `聚拢${pulledCount}敌(${dur.toFixed(1)}s)`;
@@ -4704,6 +4873,8 @@ function executeAgentTool(call) {
 
 async function requestAgentDecision(trigger = "auto", text = "") {
   if (game.agentBusy || game.state !== "playing" || game.tutorial) return;
+  const signal = battleRun.signal;
+  const wave = game.wave;
   game.agentBusy = true;
   if (ui.agentLed) ui.agentLed.classList.add("thinking");
   spawnShockRing3D(CORE_POS, 0x38bdf8, 3.6, 0.32);
@@ -4716,6 +4887,7 @@ async function requestAgentDecision(trigger = "auto", text = "") {
   try {
     const resp = await fetch("/api/agent/decide", {
       method: "POST",
+      signal,
       headers: getApiHeaders(true),
       body: JSON.stringify({
         trigger,
@@ -4727,6 +4899,7 @@ async function requestAgentDecision(trigger = "auto", text = "") {
       }),
     });
     const data = await resp.json();
+    if (signal.aborted || wave !== game.wave || game.state !== "playing") return;
     recordApiTelemetry("decide", data, Math.round(performance.now() - t0));
     const calls = Array.isArray(data.tool_calls) ? data.tool_calls : [];
     const feedbackParts = [];
@@ -4754,7 +4927,7 @@ async function requestAgentDecision(trigger = "auto", text = "") {
     }
     appendAgentLog(`🧠 Fairy：${data.thought || "战术支援已执行"}`, "tool", calls);
   } catch (_) {
-    if (game.state !== "playing") return;
+    if (signal.aborted || wave !== game.wave || game.state !== "playing") return;
     const fallbackCall = game.mp < 40 ? { name: "supply_mp", args: { amount: 38 } } : { name: "overclock_sp", args: { amount: 30 } };
     const fbTxt = executeAgentTool(fallbackCall);
     game.runAgentCalls += 1;
@@ -4766,9 +4939,12 @@ async function requestAgentDecision(trigger = "auto", text = "") {
     showAgentActionToast(`🔵 Fairy：${fbTxt}`, 2.4);
     appendAgentLog("🧠 Fairy：已为你执行离线战术充能支援。", "tool", [fallbackCall]);
   } finally {
-    game.agentBusy = false;
-    if (ui.agentLed) ui.agentLed.classList.remove("thinking");
-    game.nextAgentTickAt = performance.now() * 0.001 + 9.5;
+    if (!signal.aborted) {
+      game.agentBusy = false;
+      ui.agentLed?.classList.remove("thinking");
+      const t = game.state === "paused" ? game.pauseStartNow : performance.now() * 0.001;
+      game.nextAgentTickAt = t + 9.5;
+    }
   }
 }
 
@@ -4890,11 +5066,13 @@ async function openForgeModal(nextPlan) {
     proceedAfterForgeOrContinue();
     return;
   }
+  const signal = battleRun.signal;
   game.state = "forging";
   game.pendingWavePlan = nextPlan;
   try {
     const resp = await fetch("/api/agent/forge_options", {
       method: "POST",
+      signal,
       headers: getApiHeaders(true),
       body: JSON.stringify({
         upgrades_used: game.upgradesUsed,
@@ -4906,6 +5084,7 @@ async function openForgeModal(nextPlan) {
       }),
     });
     const data = await resp.json();
+    if (signal.aborted || game.state !== "forging") return;
     recordApiTelemetry("forge", data);
     if (!data.allowed || !Array.isArray(data.options) || data.options.length === 0) {
       ui.forgeScreen.classList.add("hidden");
@@ -4930,6 +5109,7 @@ async function openForgeModal(nextPlan) {
     ui.forgeScreen.classList.remove("hidden");
     playBattleVoice("fairy_forge_open.mp3");
   } catch (_) {
+    if (signal.aborted || game.state !== "forging") return;
     ui.forgeScreen.classList.add("hidden");
     proceedAfterForgeOrContinue();
   }
@@ -4951,7 +5131,9 @@ async function advanceWaveWithDirector() {
     if (stageCfg.bossKind !== "boss") handleStageClear(game.stage);
     return;
   }
-  game.director.busy = true;
+  const signal = battleRun.signal;
+  const director = game.director;
+  director.busy = true;
   const nextWave = clearedWave + 1;
   const nowSec = performance.now() * 0.001;
   const waveDur = Math.round(nowSec - game.telemetry.waveStartAt);
@@ -4989,12 +5171,15 @@ async function advanceWaveWithDirector() {
     const t0 = performance.now();
     const resp = await fetch("/api/agent/enemy_director", {
       method: "POST",
+      signal,
       headers: getApiHeaders(true),
       body: JSON.stringify(tele),
     });
     plan = await resp.json();
+    if (signal.aborted) return;
     recordApiTelemetry("director", plan, Math.round(performance.now() - t0));
   } catch (_) {
+    if (signal.aborted) return;
     plan = {
       next_wave: nextWave,
       has_boss: Boolean(stageCfg.bossKind && nextWave >= stageCfg.waves),
@@ -5011,9 +5196,12 @@ async function advanceWaveWithDirector() {
       blue_counter: "Fairy：已侦测新编队，中路引力做球配合你清场！",
       fairy_plan: "中路引力聚怪并保留 MP 应对突发波次",
     };
-  } finally {
-    game.director.busy = false;
   }
+
+  // 网络回包可以先到，但画面时停期间不能换波或弹出锻造。
+  if (!(await battleRun.whenRunning(signal)) || signal.aborted) return;
+  director.busy = false;
+  if (game.state !== "playing" || game.wave !== clearedWave) return;
 
   // 按关卡配置波间触发蓝方受限技能锻造（整局上限 3 次）
   if (stageCfg.forgeAfterWaves.includes(clearedWave) && game.upgradesUsed < 3) {
@@ -5417,6 +5605,7 @@ function findDebateReplyClip(role, text) {
 
 async function submitYoukaiDebate(userText, choiceIntent = null) {
   if (zzz.busy || !userText.trim()) return;
+  const signal = battleRun.signal;
   zzz.busy = true;
   ui.zzzInteract.classList.add("hidden");
   showZzzLine({ speaker: "绳匠（你）", role: "proxy", mood: "smug", text: userText });
@@ -5425,6 +5614,7 @@ async function submitYoukaiDebate(userText, choiceIntent = null) {
   try {
     const resp = await fetch("/api/youkai/debate", {
       method: "POST",
+      signal,
       headers: getApiHeaders(true),
       body: JSON.stringify({
         text: userText,
@@ -5437,6 +5627,7 @@ async function submitYoukaiDebate(userText, choiceIntent = null) {
       }),
     });
     const data = await resp.json();
+    if (signal.aborted || game.state !== "dialogue") return;
     recordApiTelemetry("debate", data);
     if (!data.ok) throw new Error("debate rejected");
     zzz.broken = Array.isArray(data.broken) ? data.broken : zzz.broken;
@@ -5480,12 +5671,17 @@ async function submitYoukaiDebate(userText, choiceIntent = null) {
       }
     });
   } catch (_) {
+    if (signal.aborted) return;
     zzz.busy = false;
     startYoukaiBossFight();
   }
 }
 
 function startYoukaiBossFightImmediate() {
+  // Local scheduled cues share run cancellation and pause, including the optional voice.
+  const setTimeout = (fn, ms) => battleRun.after(ms, () => {
+    if (game.state === "playing" && hasYoukaiBoss()) fn();
+  });
   stopAllDialogueAudio();
   pylonStripMat.color.setHex(0x38bdf8);
   bgm.play("boss", { ducked: false, fadeMs: 650 });
@@ -5529,12 +5725,14 @@ function startYoukaiBossFightImmediate() {
   spawnEnemy("insulator");
   spawnEnemy("disruptor");
   showBanner("【第 3 关终局决战 · YOUKAI 降临】", "半血展开 3 步 90% 盾 · 与 Fairy 金色 QTE 协同破防 · 命中可打断虹吸！", 3.2);
-  setTimeout(() => playBattleVoice("youkai_boss_arrive.mp3"), 260);
+  battleRun.after(260, () => {
+    if (game.state === "playing" && hasYoukaiBoss()) playBattleVoice("youkai_boss_arrive.mp3");
+  });
   if (game.symbiosisSeedReady) setTimeout(() => playBattleVoice("p_b_fairy_door.mp3"), 2100);
-  setTimeout(() => {
+  battleRun.after(1600, () => {
     // 开场演示 1 次协同 QTE（计入本场上限）
     if (game.state === "playing" && hasYoukaiBoss() && !game.gravityWell.active) rollBossQte(performance.now() * 0.001, true);
-  }, 1600);
+  });
 }
 
 function startYoukaiBossFight() {
@@ -5837,6 +6035,7 @@ function updateYoukaiBossSkills(boss, now, dt) {
 }
 
 function showBlackScreenEpilogue(text, onDone) {
+  detachCaptionInput?.();
   stopAllDialogueAudio();
   const tok = game.cinematicToken;
   const fadeEl = ui.cinematicFade;
@@ -5852,8 +6051,7 @@ function showBlackScreenEpilogue(text, onDone) {
   const finish = () => {
     if (finished || tok !== game.cinematicToken) return;
     finished = true;
-    window.removeEventListener("keydown", onKey);
-    capEl.removeEventListener("click", onClick);
+    detachCaptionInput?.();
     capEl.classList.remove("show");
     setTimeout(() => {
       if (tok !== game.cinematicToken) return;
@@ -5895,6 +6093,11 @@ function showBlackScreenEpilogue(text, onDone) {
     capEl.classList.add("show");
     capEl.addEventListener("click", onClick);
     window.addEventListener("keydown", onKey);
+    detachCaptionInput = () => {
+      window.removeEventListener("keydown", onKey);
+      capEl.removeEventListener("click", onClick);
+      detachCaptionInput = null;
+    };
     setTimeout(() => { armed = true; }, 850);
     setTimeout(() => finish(), 3800);
   }, 680);
@@ -5984,11 +6187,13 @@ function playYoukaiEndingCutscene(endingKey) {
 
 async function requestPostRunReflection(outcome, targetEl) {
   if (!targetEl) return;
+  const signal = battleRun.signal;
   targetEl.textContent = "Fairy 正在汇总本局真实战绩并生成跨局复盘…";
   try {
     const t0 = performance.now();
     const resp = await fetch("/api/agent/reflect", {
       method: "POST",
+      signal,
       headers: getApiHeaders(true),
       body: JSON.stringify({
         outcome,
@@ -6007,6 +6212,7 @@ async function requestPostRunReflection(outcome, targetEl) {
       }),
     });
     const data = await resp.json();
+    if (signal.aborted) return;
     recordApiTelemetry("reflect", data, Math.round(performance.now() - t0));
     if (data.memory_tag) {
       game.playerProfile = String(data.memory_tag).trim();
@@ -6136,6 +6342,7 @@ function toggleVoiceControl(enable) {
       if (ui.chkSetVoice) ui.chkSetVoice.checked = true;
       appendAgentLog("🎤 语音控制 Agent 已开启！可直接说“帮我清怪 / 补蓝 / 冰冻 / 撕裂空间开大”。", "voice");
     } catch (_) {
+    if (signal.aborted) return;
       appendAgentLog("麦克风权限未授予，已保持无语音 Agent 模式。", "sys");
     }
   } else {
@@ -6217,6 +6424,76 @@ perfProbe = createPerfProbe({ renderer, getStatus: perfStatus });
 window.__FAIRY_3D__.phase2Cutscene = phase2Cutscene;
 window.__FAIRY_3D__.tutorial = tutorial;
 
+function updateBattleHud(now) {
+  setText(ui.hpVal, `${Math.ceil(game.hp)} / ${game.maxHp}` + (game.shield > 0.5 ? ` (+${Math.ceil(game.shield)}盾)` : ""));
+  setMeterPct(ui.hpFill, (game.hp / game.maxHp) * 100);
+  setMeterPct(ui.shieldFill, Math.min(100, (game.shield / 80) * 100));
+  setText(ui.mpVal, `${Math.floor(game.mp)} / ${game.maxMp}`);
+  setMeterPct(ui.mpFill, (game.mp / game.maxMp) * 100);
+  setText(ui.spVal, `${Math.floor(game.sp)}%`);
+  setMeterPct(ui.spFill, (game.sp / game.maxSp) * 100);
+  const spMax = game.sp >= game.maxSp;
+  const lowHpActive = game.hp < game.maxHp * 0.5 && game.state === "playing";
+  if (ui.overdrivePill) ui.overdrivePill.classList.toggle("hidden", !lowHpActive);
+  if (ui.panelBars) ui.panelBars.classList.toggle("low-hp-boost", lowHpActive);
+  ui.spRow.classList.toggle("sp-max", spMax);
+  ui.cardUlt.classList.toggle("ready", spMax);
+  ui.spReadyBanner.classList.toggle("hidden", !(spMax && game.state === "playing"));
+
+  const stageHudCfg = getStageConfig(game.stage);
+  setText(ui.waveVal, game.tutorial ? "S1 · W1/1" : `S${stageHudCfg.id} · W${game.wave}/${stageHudCfg.waves}`);
+  setText(ui.scoreVal, String(game.score));
+  setText(ui.comboVal, now < game.comboUntil && game.combo >= 2 ? `x${game.combo}` : "");
+  if (ui.remainVal) setText(ui.remainVal, `剩余 ${Math.max(0, game.waveNeed - game.waveKills)}`);
+  if (now > game.bannerUntil) ui.spellBanner.classList.add("hidden");
+  if (ui.agentActionToast && now > game.agentActionToastUntil) ui.agentActionToast.classList.add("hidden");
+
+  for (const { glyph, card, costEl } of skillHud) {
+    if (!card) continue;
+    const lockUntil = game.lockedSkills[glyph] || 0;
+    const isHacked = now < lockUntil;
+    card.classList.toggle("hacked", isHacked);
+    const mp = getEffectiveMp(glyph);
+    card.classList.toggle("low-mp", !isHacked && game.mp < mp);
+    if (costEl) {
+      if (isHacked) {
+        setText(costEl, `🔒 ${Math.ceil(lockUntil - now)}s`);
+      } else {
+        const isForged = game.forgedSkills.includes(glyph);
+        setText(costEl, `${mp} MP${isForged ? " · 锻" : ""}`);
+      }
+    }
+  }
+}
+
+function renderMenuArt(now, rawDt) {
+  // 渲染 60FPS 开始界面、三斜栏选关界面与三者对话界面的动态视觉
+  if (titleFairyEye && titleYoukaiEye && ui.titleScreen && !ui.titleScreen.classList.contains("hidden")) {
+    const fairyBreath = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(now * 2.1));
+    const youkaiBreath = 0.20 + 0.18 * (0.5 + 0.5 * Math.sin(now * 2.1 + 1.8));
+    const youkaiCycle = (now % 9.5) > 5.8 ? "smirk" : "intrigued";
+    titleFairyEye.setState({
+      speaking: false,
+      mood: "smug",
+      idlePulse: fairyBreath,
+      gazeX: menuPointer.x,
+      gazeY: menuPointer.y,
+    });
+    titleYoukaiEye.setState({
+      speaking: false,
+      mood: youkaiCycle,
+      idlePulse: youkaiBreath,
+      gazeX: menuPointer.x,
+      gazeY: menuPointer.y,
+    });
+    titleFairyEye.render(now, rawDt);
+    titleYoukaiEye.render(now, rawDt);
+  }
+  if (ui.stageSelectScreen && !ui.stageSelectScreen.classList.contains("hidden")) {
+    stageArt.render(now, rawDt, hoveredStage, menuPointer);
+  }
+}
+
 // ==================== 主循环（60 FPS Three.js + 2D 笔迹） ====================
 let lastTs = performance.now();
 let lastRenderedW = 0;
@@ -6227,13 +6504,20 @@ function animate(ts) {
   const rawDt = Math.min(0.05, frameDt);
   lastTs = ts;
   const now = ts * 0.001;
+  if (Math.min(window.devicePixelRatio || 1, 2) !== viewportDpr) resizeAll();
+  renderer.info.reset();
+
+  // 漫画有不透明全屏背景，且拥有自己的动画和音频时钟。
+  if (prologue.isActive()) {
+    if (perfProbe) perfProbe.frame(frameDt);
+    return;
+  }
 
   // 设置时停：画面完全定格（不推进动画、粒子、计时与战斗），仅重绘当前帧
   // 画面不再重绘：WebGL 画布保留最后一帧，省掉时停期间整条后处理链和毛玻璃重算
   if (game.state === "paused") {
     // 时停期间窗口尺寸变化会清空画布，此时补画一帧
     if (renderer.domElement.width !== lastRenderedW || renderer.domElement.height !== lastRenderedH) {
-      renderer.info.reset();
       composer.render();
       lastRenderedW = renderer.domElement.width;
       lastRenderedH = renderer.domElement.height;
@@ -6242,6 +6526,11 @@ function animate(ts) {
     return;
   }
 
+  if (game.state === "title" || game.state === "stage_select") {
+    renderMenuArt(now, rawDt);
+    if (perfProbe) perfProbe.frame(frameDt);
+    return;
+  }
   riftUniforms.uTime.value = now;
 
   // 顿帧处理（空间裂隙爆发瞬间 0.16s 冻结时间提升打击感）
@@ -6318,7 +6607,8 @@ function animate(ts) {
 
   // 3D 护盾穹顶可视化
   const shieldTargetOp = game.shield > 0.5 ? 0.34 : 0.0;
-  shieldDome.material.opacity += (shieldTargetOp - shieldDome.material.opacity) * 0.15;
+  shieldDome.material.opacity += (shieldTargetOp - shieldDome.material.opacity) * (1 - Math.pow(0.85, rawDt * 60));
+  shieldDome.visible = shieldTargetOp > 0 || shieldDome.material.opacity > 0.002;
   shieldDome.rotation.y = now * 0.5;
   shieldDome.rotation.x = now * 0.3;
 
@@ -6326,7 +6616,7 @@ function animate(ts) {
   game.cursor.speed = Math.hypot(game.cursor.x - game.cursor.prevX, game.cursor.y - game.cursor.prevY) / Math.max(0.005, rawDt);
   game.cursor.prevX = game.cursor.x;
   game.cursor.prevY = game.cursor.y;
-  const cur3D = screenToWorld(game.cursor.x, game.cursor.y);
+  const cur3D = screenToWorld(game.cursor.x, game.cursor.y, cursorWorld);
   const showFieldCursor = game.state === "playing" && (
     game.fullscreenDraw ||
     game.handState === HAND_STATE.ATTACK ||
@@ -6351,10 +6641,13 @@ function animate(ts) {
   // 3D 粒子与特效更新
   {
     let n = 0;
-    const alive = [];
-    for (const p of game.particles3d) {
+    const particles = game.particles3d;
+    for (const p of particles) {
       p.life -= dt;
-      if (p.life <= 0) continue;
+      if (p.life <= 0) {
+        particlesPool.release(p);
+        continue;
+      }
       if (p.gravity) p.vel.y -= p.gravity * dt;
       p.pos.addScaledVector(p.vel, dt);
       if (p.floorY !== undefined && p.pos.y <= p.floorY) {
@@ -6373,14 +6666,18 @@ function animate(ts) {
       _pMat.compose(p.pos, _pQuat, _pScale);
       particleMesh.setMatrixAt(n, _pMat);
       particleMesh.setColorAt(n, _pCol.copy(p.col).multiplyScalar(fade));
-      n += 1;
-      alive.push(p);
+      particles[n++] = p;
     }
-    game.particles3d = alive;
+    particles.length = n;
     particleMesh.count = n;
     if (n > 0) {
-      particleMesh.instanceMatrix.needsUpdate = true;
-      particleMesh.instanceColor.needsUpdate = true;
+      const { instanceMatrix, instanceColor } = particleMesh;
+      instanceMatrix.clearUpdateRanges();
+      instanceColor.clearUpdateRanges();
+      instanceMatrix.addUpdateRange(0, n * instanceMatrix.itemSize);
+      instanceColor.addUpdateRange(0, n * instanceColor.itemSize);
+      instanceMatrix.needsUpdate = true;
+      instanceColor.needsUpdate = true;
     }
   }
   for (let i = game.vfx3d.length - 1; i >= 0; i--) {
@@ -6402,7 +6699,7 @@ function animate(ts) {
       v.mesh.material.opacity = Math.max(0, 1 - prog);
       if (v.kind === "beam") {
         const s = 1 + prog * 0.45;
-        v.mesh.scale.set(s, 1, s);
+        v.mesh.scale.set(v.radius * s, v.len, v.radius * s);
       }
     } else if (v.kind === "projectile") {
       const eased = prog * prog * 0.35 + prog * 0.65;
@@ -6476,7 +6773,7 @@ function animate(ts) {
     // 3. 在地上不断冒出火星与微弱电火花声
     if (bd.t >= bd.nextSparkAt) {
       bd.nextSparkAt = bd.t + 0.08;
-      spawnGroundSparks3D(new THREE.Vector3(boss.mesh.position.x, 0.28, boss.mesh.position.z), 8);
+      spawnGroundSparks3D(frameFxPos.set(boss.mesh.position.x, 0.28, boss.mesh.position.z), 8);
       if (Math.random() < 0.45) audio.playGroundSpark();
     }
 
@@ -6599,7 +6896,7 @@ function animate(ts) {
       if (lineInfo) {
         const dCore = Math.hypot(game.cursor.x - lineInfo.gwScr.x, game.cursor.y - lineInfo.gwScr.y);
         const canPoint = game.controlMode === "mouse" || game.handState === HAND_STATE.ATTACK || game.handState === HAND_STATE.SEAL;
-        if (dCore <= qteHoverRadius() && canPoint) {
+        if (dCore <= 38 && canPoint) {
           game.gravityWell.hoverCharge = Math.min(1.0, (game.gravityWell.hoverCharge || 0) + dt * 1.85);
           if (game.gravityWell.hoverCharge >= 1.0) {
             triggerCoopQte("core");
@@ -6717,7 +7014,7 @@ function animate(ts) {
         const stepIdx = Math.floor(tAnim * 1.35);
         if (!isFrozen && stepIdx !== e.lastStepIdx) {
           e.lastStepIdx = stepIdx;
-          spawnParticles3D(new THREE.Vector3(e.mesh.position.x, 0.12, e.mesh.position.z), 0xfb923c, 3, 2.4, 0.45);
+          spawnParticles3D(frameFxPos.set(e.mesh.position.x, 0.12, e.mesh.position.z), 0xfb923c, 3, 2.4, 0.45);
         }
         bobY = cycle >= 0.62 ? -0.08 * Math.max(0, 1 - (cycle - 0.62) / 0.22) : 0;
       } else if (e.kind === "glitch" || e.kind === "mini_glitch") {
@@ -6765,6 +7062,32 @@ function animate(ts) {
         }
       } else {
         bobY = Math.sin(tAnim * 1.4) * 0.14;
+      }
+
+      // Art-only motion in the sprite plane: preserve the collision center, travel speed and telegraphs.
+      if (!isBossEntity) {
+        const entrance = Math.max(0, 1 - spawnAge / 0.34);
+        localY += entrance * entrance * 0.16;
+        if (e.kind === "tank") {
+          const stomp = Math.max(0, 1 - Math.abs((tAnim * 1.35) % 1 - 0.62) / 0.14);
+          scaleY *= 1 - 0.08 * stomp;
+          scaleX *= 1 + 0.045 * stomp;
+        } else if (e.kind === "glitch" || e.kind === "mini_glitch") {
+          const dash = Math.max(0, (tAnim * 0.95) % 1 - 0.72) / 0.28;
+          scaleX *= 1 + 0.10 * dash;
+          scaleY *= 1 - 0.06 * dash;
+        } else if (e.kind === "insulator") {
+          localY += Math.sin(tAnim * 2.0) * (e.armorBroken ? 0.065 : 0.030);
+        } else if (e.kind === "splitter") {
+          const wobble = Math.sin(tAnim * 3.3);
+          scaleX *= 1 + 0.045 * wobble;
+          scaleY *= 1 - 0.045 * wobble;
+        } else if (e.kind === "disruptor") {
+          const wave = (1 + Math.sin(tAnim * 4.6)) * 0.5;
+          scaleY *= 1 + 0.037 * wave;
+        } else if (e.kind === "phase" && !isFrozen) {
+          localY += Math.cos(tAnim * 2.1) * 0.07;
+        }
       }
 
       if (dist < 5.2 && !isBossEntity && !isFrozen) {
@@ -6904,9 +7227,8 @@ function animate(ts) {
         updateYoukaiBossSkills(bossRef, now, dt);
       }
       ui.bossWrap.classList.remove("hidden");
-      const titleEl = ui.bossWrap.querySelector(".boss-title");
-      if (titleEl) {
-        setText(titleEl, bossRef.kind === "mid_boss"
+      if (bossTitleEl) {
+        setText(bossTitleEl, bossRef.kind === "mid_boss"
           ? "OVERLORD · 机械领主（第 2 关首领 · 2 步破盾）"
           : "YOUKAI · 高阶入侵智能体（第 3 关终局 · 3 步破盾）");
       }
@@ -6933,7 +7255,7 @@ function animate(ts) {
           if (ui.bossUltStatus) {
             setText(
               ui.bossUltStatus,
-              inCooldown ? "冷却中" : (rush ? "高危蓄力" : (pending ? "准备迎击" : `${Math.floor(ultPct)}%`))
+              inCooldown ? "冷却中" : (rush ? "高危蓄力" : (pending ? "准备迎击" : "蓄力中"))
             );
           }
         }
@@ -6986,14 +7308,14 @@ function animate(ts) {
     const bd = game.bossDeath;
     const bPos = bd.boss.mesh.position;
     const pushFrac = Math.min(1, bd.t / 1.5);
-    const desiredPos = new THREE.Vector3(bPos.x * 0.45, 4.35, Math.min(13.2, bPos.z + 11.2));
+    const desiredPos = bossCamPos.set(bPos.x * 0.45, 4.35, Math.min(13.2, bPos.z + 11.2));
     camera.position.lerpVectors(BASE_CAM_POS, desiredPos, pushFrac);
     if (game.shake > 0.01) {
       camera.position.x += (Math.random() - 0.5) * game.shake;
       camera.position.y += (Math.random() - 0.5) * game.shake * 0.7;
-      game.shake *= 0.86;
+      game.shake *= Math.pow(0.86, rawDt * 60);
     }
-    const lookTarget = new THREE.Vector3().lerpVectors(BASE_CAM_LOOK, bPos, pushFrac * 0.75);
+    const lookTarget = bossCamLook.lerpVectors(BASE_CAM_LOOK, bPos, pushFrac * 0.75);
     camera.lookAt(lookTarget);
   } else if (game.shake > 0.01) {
     camera.position.set(
@@ -7001,101 +7323,29 @@ function animate(ts) {
       BASE_CAM_POS.y + (Math.random() - 0.5) * game.shake * 0.7,
       BASE_CAM_POS.z
     );
-    game.shake *= 0.86;
+    game.shake *= Math.pow(0.86, rawDt * 60);
     camera.lookAt(BASE_CAM_LOOK);
   } else {
     camera.position.copy(BASE_CAM_POS);
     camera.lookAt(BASE_CAM_LOOK);
   }
 
-  // 更新 HUD DOM
-  setText(ui.hpVal, `${Math.ceil(game.hp)} / ${game.maxHp}` + (game.shield > 0.5 ? ` (+${Math.ceil(game.shield)}盾)` : ""));
-  setWidthPct(ui.hpFill, (game.hp / game.maxHp) * 100);
-  setWidthPct(ui.shieldFill, Math.min(100, (game.shield / 80) * 100));
-  setText(ui.mpVal, `${Math.floor(game.mp)} / ${game.maxMp}`);
-  setWidthPct(ui.mpFill, (game.mp / game.maxMp) * 100);
-  setText(ui.spVal, `${Math.floor(game.sp)}%`);
-  setWidthPct(ui.spFill, (game.sp / game.maxSp) * 100);
-  const spMax = game.sp >= game.maxSp;
-  const lowHpActive = game.hp < game.maxHp * 0.5 && game.state === "playing";
-  if (ui.overdrivePill) ui.overdrivePill.classList.toggle("hidden", !lowHpActive);
-  if (ui.panelBars) ui.panelBars.classList.toggle("low-hp-boost", lowHpActive);
-  ui.spRow.classList.toggle("sp-max", spMax);
-  ui.cardUlt.classList.toggle("ready", spMax);
-  ui.spReadyBanner.classList.toggle("hidden", !(spMax && game.state === "playing"));
+  updateBattleHud(now);
 
-  const stageHudCfg = getStageConfig(game.stage);
-  setText(ui.waveVal, game.tutorial ? "S1 · W1/1" : `S${stageHudCfg.id} · W${game.wave}/${stageHudCfg.waves}`);
-  setText(ui.scoreVal, String(game.score));
-  setText(ui.comboVal, now < game.comboUntil && game.combo >= 2 ? `x${game.combo}` : "");
-  if (ui.remainVal) setText(ui.remainVal, `剩余 ${Math.max(0, game.waveNeed - game.waveKills)}`);
-  if (now > game.bannerUntil) ui.spellBanner.classList.add("hidden");
-  if (ui.agentActionToast && now > game.agentActionToastUntil) ui.agentActionToast.classList.add("hidden");
-
-  for (const glyph of ["V", "Z", "W", "O"]) {
-    const card = $(`card-${glyph}`);
-    if (!card) continue;
-    const lockUntil = game.lockedSkills[glyph] || 0;
-    const isHacked = now < lockUntil;
-    card.classList.toggle("hacked", isHacked);
-    card.classList.toggle("low-mp", !isHacked && game.mp < getEffectiveMp(glyph));
-    const costEl = card.querySelector(".sk-cost");
-    if (costEl) {
-      if (isHacked) {
-        setText(costEl, `🔒 ${Math.ceil(lockUntil - now)}s`);
-      } else {
-        const isForged = game.forgedSkills.includes(glyph);
-        setText(costEl, `${getEffectiveMp(glyph)} MP${isForged ? " · 锻" : ""}`);
-      }
-    }
-  }
-
-  // 渲染 60FPS 开始界面、三斜栏选关界面与三者对话界面的动态视觉
-  if (titleFairyEye && titleYoukaiEye && ui.titleScreen && !ui.titleScreen.classList.contains("hidden")) {
-    const fairyBreath = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(now * 2.1));
-    const youkaiBreath = 0.20 + 0.18 * (0.5 + 0.5 * Math.sin(now * 2.1 + 1.8));
-    const youkaiCycle = (now % 9.5) > 5.8 ? "smirk" : "intrigued";
-    titleFairyEye.setState({
-      speaking: false,
-      mood: "smug",
-      idlePulse: fairyBreath,
-      gazeX: menuPointer.x,
-      gazeY: menuPointer.y,
-    });
-    titleYoukaiEye.setState({
-      speaking: false,
-      mood: youkaiCycle,
-      idlePulse: youkaiBreath,
-      gazeX: menuPointer.x,
-      gazeY: menuPointer.y,
-    });
-    titleFairyEye.render(now, rawDt);
-    titleYoukaiEye.render(now, rawDt);
-  }
-  if (ui.stageSelectScreen && !ui.stageSelectScreen.classList.contains("hidden")) {
-    stageArt.render(now, rawDt, hoveredStage, menuPointer);
-  }
   if (ui.zzzDialogue && !ui.zzzDialogue.classList.contains("hidden")) {
     youkaiDlgEye.render(now, rawDt);
     fairyDlgEye.render(now, rawDt);
   }
 
-  // 全屏开始/选关界面遮蔽时跳过 3D 主场景与战斗 HUD 绘制，确保菜单 60FPS 顺滑
-  const inFullscreenMenu = game.state === "title" || game.state === "stage_select";
-  if (!inFullscreenMenu) {
-    // 渲染 3D 场景（含 UnrealBloom 泛光）
-    renderer.info.reset();
-    composer.render();
-    lastRenderedW = renderer.domElement.width;
-    lastRenderedH = renderer.domElement.height;
+  // 与着色器的 discard 阈值一致，完全不可见时不提交全屏绘制。
+  riftPlane.visible = Math.max(riftUniforms.uOpen.value, riftUniforms.uCharge.value) >= 0.01;
+  composer.render();
+  lastRenderedW = renderer.domElement.width;
+  lastRenderedH = renderer.domElement.height;
 
-    // 渲染 60FPS 右上精致 AIR CANVAS · 隔空画符区（手骨 + 鼠标映射 + 发光符文）；过场期间面板隐藏，跳过绘制
-    if (game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") renderAirCanvas(now, rawDt);
-
-    // 绘制 2D 叠加层：满 SP 裂隙、协同线、Agent 锁定框、漂浮数字（以及可选全屏画符轨迹）
-    drawOverlay2D(rawDt, now);
-    if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
-  }
+  if (game.state !== "boss_phase2_cutscene" && game.state !== "boss_ult_cutscene") renderAirCanvas(now, rawDt);
+  drawOverlay2D(rawDt, now);
+  if (game.tutorial) tutorial.drawOverlay(oCtx, ui.overlay.width, ui.overlay.height, now);
   if (perfProbe) perfProbe.frame(frameDt);
 }
 
@@ -7594,6 +7844,7 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
   ctx.lineWidth = 8 * openRatio;
   ctx.stroke();
   ctx.globalAlpha = 1.0;
+  ctx.shadowBlur = 0;
 
   // 4. 漆黑宇宙深空虚空内部（裁剪后绘制星云与璀璨星辰）
   buildPath(1.0);
@@ -7616,7 +7867,7 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
     const by = s0.y + (s1.y - s0.y) * st.u;
     const sx = bx + nrmX * st.v * maxHalfW * 0.72;
     const sy = by + nrmY * st.v * maxHalfW * 0.72;
-    const alpha = (0.45 + 0.55 * Math.sin(now * 10 + st.twinkle)) * openRatio;
+    const alpha = Math.max(0, Math.min(1, (0.45 + 0.55 * Math.sin(now * 10 + st.twinkle)) * openRatio));
     ctx.fillStyle = st.col;
     ctx.globalAlpha = alpha;
     ctx.beginPath();
@@ -7632,6 +7883,7 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = Math.max(1.5, 3.2 * openRatio);
   ctx.stroke();
+  ctx.shadowBlur = 0;
 
   // 6. 爆发瞬间（0..0.24）贯穿全屏的极亮一闪白金斩击刀光
   if (u < 0.24) {
@@ -7653,18 +7905,18 @@ function drawSpatialRift2D(ra, ctx, w, h, dt, now, dimBg = true) {
   ctx.shadowColor = "#67e8f9";
   ctx.shadowBlur = 12;
   ctx.lineCap = "round";
+  ctx.strokeStyle = `rgba(240, 171, 252, ${0.78 * openRatio})`;
+  ctx.lineWidth = 2.0 * openRatio;
+  ctx.beginPath();
   for (const br of branches) {
-    ctx.strokeStyle = `rgba(240, 171, 252, ${0.78 * openRatio})`;
-    ctx.lineWidth = 2.0 * openRatio;
-    ctx.beginPath();
     for (let i = 0; i < br.pts.length; i++) {
       const p = br.pts[i];
       const jx = (i === 0 ? 0 : Math.sin(now * 45 + i * 3 + br.u * 20) * 3.5);
       const jy = (i === 0 ? 0 : Math.cos(now * 42 + i * 2 + br.u * 17) * 3.5);
       if (i === 0) ctx.moveTo(p.x + jx, p.y + jy); else ctx.lineTo(p.x + jx, p.y + jy);
     }
-    ctx.stroke();
   }
+  ctx.stroke(); // One blur/composite for all disconnected branches.
   ctx.restore();
 
   // 8. 28 块从空间裂口崩飞旋转的菱形玻璃碎片

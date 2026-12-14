@@ -234,6 +234,9 @@ export function createPrologue(ctx) {
     typeTimer: null,
     activeSfx: [],
     currentPageEl: null,
+    outgoingPage: null,
+    retireTimer: null,
+    nextPanelImage: null,
     currentBubbleEl: null,
     bubbleShown: false,
     typingDone: true,
@@ -328,6 +331,22 @@ export function createPrologue(ctx) {
     return pageEl;
   }
 
+  // 整页退出跨越当前节拍：连点追加分格时，不应连同文字计时器一起取消回收。
+  function retirePage() {
+    if (state.retireTimer !== null) clearTimeout(state.retireTimer);
+    state.retireTimer = null;
+    state.outgoingPage?.remove();
+    state.outgoingPage = null;
+  }
+
+  function createPanelImage(beat) {
+    const img = document.createElement("img");
+    img.src = beat.img;
+    img.alt = beat.id;
+    img.draggable = false;
+    return img;
+  }
+
   function appendPanel(pageEl, beat) {
     const isDiagonal = beat.layout.startsWith("append-") || beat.layout === "sliver-tr-18";
     const panel = document.createElement("div");
@@ -338,12 +357,10 @@ export function createPrologue(ctx) {
     inner.className = "prologue-panel-inner";
     inner.style.background = beat.bg || "#030714";
 
-    const img = document.createElement("img");
+    const img = state.nextPanelImage || createPanelImage(beat);
+    state.nextPanelImage = null;
     img.className = `prologue-img${beat.featherX ? " edge-feather-x" : ""}`;
     if (beat.fitPos) img.style.objectPosition = beat.fitPos;
-    img.src = beat.img;
-    img.alt = beat.id;
-    img.draggable = false;
     inner.appendChild(img);
 
     const vignette = document.createElement("div");
@@ -457,16 +474,22 @@ export function createPrologue(ctx) {
       requestAnimationFrame(() => nextPage.classList.add("page-entered"));
 
       if (oldPage) {
-        const rmId = setTimeout(() => {
-          if (oldPage.parentNode) oldPage.parentNode.removeChild(oldPage);
-        }, 420);
-        state.beatTimers.push(rmId);
+        retirePage();
+        state.outgoingPage = oldPage;
+        state.retireTimer = setTimeout(retirePage, 420);
       }
     } else {
       appendPanel(state.currentPageEl, beat);
     }
 
     triggerBeatAudio(beat, tok);
+
+    // 仅提前解码下一格，直接复用该图片节点。失败时仍由浏览器正常加载，绝不阻塞推进。
+    const next = BEATS[idx + 1];
+    if (next) {
+      state.nextPanelImage = createPanelImage(next);
+      state.nextPanelImage.decode?.().catch(() => {});
+    }
 
     state.bubbleTimer = setTimeout(() => {
       if (!state.active || state.token !== tok) return;
@@ -485,8 +508,12 @@ export function createPrologue(ctx) {
     clearBeatTimers();
     stopActiveSfx();
     if (stopAllDialogueAudio) stopAllDialogueAudio();
+    retirePage();
     state.currentPageEl = null;
     state.currentBubbleEl = null;
+    state.nextPanelImage = null;
+    state.typingTextEl = null;
+    state.onDone = null;
     if (dom.stage) dom.stage.innerHTML = "";
     if (dom.progress) dom.progress.style.width = "0%";
     if (dom.overlay) dom.overlay.classList.add("hidden");
@@ -507,7 +534,9 @@ export function createPrologue(ctx) {
       return;
     }
 
+    const tok = state.token;
     runBlackFadeTransition(350, 80, 350, () => {
+      if (state.token !== tok || !state.closing) return;
       cleanup();
       if (typeof onDone === "function") onDone();
     });

@@ -137,7 +137,11 @@ const P2_HALO_FRAG = `
     float outer = 1.0 - smoothstep(4.9, 5.8, r);
     vec3 col = mix(uColorA, uColorB, n);
     col = mix(col, uGold, uGoldMix);
-    float a = clamp(glow * inner * outer, 0.0, 1.0) * uOpacity * (1.0 - uDeadDim * 0.9);
+    // A finely etched rim on the halo plane, always outside the pupil.
+    float rim = 1.0 - smoothstep(0.018, 0.048 + fwidth(r), abs(r - 3.35));
+    float glint = rim * (0.55 + 0.45 * sin(3.0 * th - uTime * 1.8));
+    col = mix(col, uGold, glint * 0.65);
+    float a = clamp((glow + glint * 0.55) * inner * outer, 0.0, 1.0) * uOpacity * (1.0 - uDeadDim * 0.9);
     gl_FragColor = vec4(col * (0.5 + uRage * 0.3), a * 0.75);
   }
 `;
@@ -169,7 +173,7 @@ const P2_DOME_FRAG = `
     float h = (vLocal.y + uRadius) / (2.0 * uRadius);
     if (h > uProgress + 0.001) discard;
     float front = 1.0 - smoothstep(0.0, 0.07, uProgress - h);
-    float fres = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 2.6);
+    float fres = pow(max(0.0, 1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir)))), 2.6);
     float stripe = 0.5 + 0.5 * sin(uTime * 8.0 + vLocal.x * 4.0 + vLocal.y * 1.5);
     vec3 col = mix(uGold, uRed, 0.25 + 0.25 * sin(uTime * 3.0 + vLocal.y));
     col = col * (0.22 + fres * 0.8 + stripe * 0.2) + vec3(1.0, 0.97, 0.85) * front * 0.8;
@@ -241,21 +245,36 @@ const P2_GRADE_SHADER = {
       }
       vec2 dir = uv - uCenter;
       vec2 off = dir * uChroma * 2.0;
-      vec3 acc = vec3(0.0);
-      float wsum = 0.0;
-      for (int i = 0; i < 10; i++) {
-        float k = float(i) / 9.0;
-        vec2 suv = uv - dir * uRadial * k * 0.22;
-        float w = 1.0 - k * 0.6;
-        acc.r += texture2D(tDiffuse, suv + off).r * w;
-        acc.g += texture2D(tDiffuse, suv).g * w;
-        acc.b += texture2D(tDiffuse, suv - off).b * w;
-        wsum += w;
+      vec3 col;
+      // Outside radial impulses, all ten taps have identical coordinates.
+      if (uRadial == 0.0) {
+        col = texture2D(tDiffuse, uv).rgb;
+        if (uChroma != 0.0) {
+          col.r = texture2D(tDiffuse, uv + off).r;
+          col.b = texture2D(tDiffuse, uv - off).b;
+        }
+      } else {
+        vec3 acc = vec3(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 10; i++) {
+          float k = float(i) / 9.0;
+          vec2 suv = uv - dir * uRadial * k * 0.22;
+          float w = 1.0 - k * 0.6;
+          acc.r += texture2D(tDiffuse, suv + off).r * w;
+          acc.g += texture2D(tDiffuse, suv).g * w;
+          acc.b += texture2D(tDiffuse, suv - off).b * w;
+          wsum += w;
+        }
+        col = acc / wsum;
       }
-      vec3 col = acc / wsum;
       float vig = 1.0 - smoothstep(0.22, 0.92, length(dir * vec2(1.0, 0.82)));
       col *= mix(1.0, vig, uVignette);
-      col = mix(col, vec3(1.0, 0.96, 0.92), clamp(uFlash * 0.5, 0.0, 0.5));
+      // Local warm kick, not a wash of white across the whole frame.
+      col = mix(col, vec3(1.0, 0.82, 0.72), clamp(uFlash * 0.44, 0.0, 0.10) * vig);
+      // Hue-preserving shoulder after additive bloom. Pass midtones through unchanged.
+      float peak = max(col.r, max(col.g, col.b));
+      float over = max(0.0, peak - 0.78);
+      col *= (0.78 + 0.20 * over / (0.20 + over)) / max(peak, 0.78);
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -414,11 +433,6 @@ export function createPhase2Cutscene(ctx) {
   const wingEmRed = new THREE.Color(0xff2a6d);
   const wingEmGold = new THREE.Color(0xfde047);
 
-  const tiltRingMat = new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xff2a6d, emissiveIntensity: 1.1, metalness: 0.85, roughness: 0.15 });
-  const tiltRing = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.055, 10, 64), tiltRingMat);
-  tiltRing.name = "p2TiltRing";
-  rigInner.add(tiltRing);
-
   const DOME_R = 3.85;
   const domeUniforms = {
     uTime: { value: 0 },
@@ -484,13 +498,41 @@ export function createPhase2Cutscene(ctx) {
     new THREE.CylinderGeometry(1.35, 1.35, ultBeamLen, 24, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
   );
-  const ultSlashMatA = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  const ultSlashMatB = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  const ultSlashPlaneA = new THREE.Mesh(new THREE.PlaneGeometry(5.2, ultBeamLen), ultSlashMatA);
-  const ultSlashPlaneB = new THREE.Mesh(new THREE.PlaneGeometry(4.4, ultBeamLen), ultSlashMatB);
+  // 两片固定轴向羽光：只有边线能量和横截面变化，不做 UV 弯曲或绕轴旋转。
+  const beamStrike = { value: 0 };
+  function beamRibbon(width, color, gain) {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uTint: { value: new THREE.Color(color) }, uGain: { value: gain }, uStrike: beamStrike },
+      vertexShader: P2_SPRITE_VERT,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform vec3 uTint;
+        uniform float uGain;
+        uniform float uStrike;
+        void main() {
+          float d = abs(vUv.x * 2.0 - 1.0);
+          float edge = 1.0 - smoothstep(0.02, 0.98, d);
+          float rail = 1.0 - smoothstep(0.012, 0.035 + fwidth(d), abs(d - 0.68));
+          float cap = smoothstep(0.0, 0.04, min(vUv.y, 1.0 - vUv.y));
+          float energy = 0.66 * edge + (0.22 + 0.38 * uStrike) * rail;
+          gl_FragColor = vec4(uTint, uGain * cap * energy);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      side: THREE.DoubleSide, forceSinglePass: true,
+    });
+    return new THREE.Mesh(new THREE.PlaneGeometry(width, ultBeamLen), mat);
+  }
+  const ultSlashPlaneA = beamRibbon(5.2, 0xf43f5e, 0.52);
+  const ultSlashPlaneB = beamRibbon(4.4, 0xfde047, 0.45);
   ultSlashPlaneB.rotation.y = Math.PI / 2;
   ultBeamGroup.add(ultBeamCore, ultBeamOuter, ultSlashPlaneA, ultSlashPlaneB);
   scene.add(ultBeamGroup);
+
+  // 加色叠加不依赖前后排序，关闭透明双面物体的二次提交。
+  ultBeamCore.material.forceSinglePass = true;
+  ultBeamOuter.material.forceSinglePass = true;
+  haloRing.material.forceSinglePass = true;
 
   // ---------- 粒子系统（单个 Points，峰值 260 枚 = 1 个 Draw Call） ----------
   const PMAX = 260;
@@ -524,9 +566,10 @@ export function createPhase2Cutscene(ctx) {
   const colB2 = new THREE.Color(0xfde047);
   const tmpC = new THREE.Color();
 
+  let particleSpan = 0; // 最高活动槽位 + 1；空镜不扫描或提交整个池
   function allocParticle() {
-    for (let i = 0; i < PMAX; i++) if (pMode[i] === 0) return i;
-    return -1;
+    for (let i = 0; i < particleSpan; i++) if (pMode[i] === 0) return i;
+    return particleSpan < PMAX ? particleSpan++ : -1;
   }
   function emitBurstA(center, count) {
     for (let n = 0; n < count; n++) {
@@ -554,16 +597,18 @@ export function createPhase2Cutscene(ctx) {
     }
   }
   function updateParticles(dt, bossPos) {
-    let any = false;
-    for (let i = 0; i < PMAX; i++) {
-      if (pMode[i] === 0) { pAlpha[i] = 0; pSize[i] = 0; continue; }
+    if (particleSpan === 0) return;
+    const drag = Math.pow(0.985, dt * 60);
+    let activeEnd = 0;
+    for (let i = 0; i < particleSpan; i++) {
+      if (pMode[i] === 0) continue;
       pLife[i] -= dt;
       if (pLife[i] <= 0) { pMode[i] = 0; pAlpha[i] = 0; pSize[i] = 0; continue; }
-      any = true;
+      activeEnd = i + 1;
       const k = 1 - pLife[i] / pMax[i];
       if (pMode[i] === 1) {
         pVel[i * 3 + 1] -= 3.2 * dt;
-        pVel[i * 3] *= 0.985; pVel[i * 3 + 1] *= 0.985; pVel[i * 3 + 2] *= 0.985;
+        pVel[i * 3] *= drag; pVel[i * 3 + 1] *= drag; pVel[i * 3 + 2] *= drag;
         pPos[i * 3] += pVel[i * 3] * dt;
         pPos[i * 3 + 1] += pVel[i * 3 + 1] * dt;
         pPos[i * 3 + 2] += pVel[i * 3 + 2] * dt;
@@ -583,13 +628,20 @@ export function createPhase2Cutscene(ctx) {
       }
       pCol[i * 3] = tmpC.r; pCol[i * 3 + 1] = tmpC.g; pCol[i * 3 + 2] = tmpC.b;
     }
+    particleSpan = activeEnd;
+    points.visible = particleSpan > 0;
+    pGeo.setDrawRange(0, particleSpan);
+    if (!points.visible) return;
+    const height = composer.readBuffer?.height || window.innerHeight * Math.min(window.devicePixelRatio || 1, 2);
+    pUniforms.uScale.value = 0.5 * height * camera.projectionMatrix.elements[5];
     pGeo.attributes.position.needsUpdate = true;
     pGeo.attributes.aColor.needsUpdate = true;
     pGeo.attributes.aSize.needsUpdate = true;
     pGeo.attributes.aAlpha.needsUpdate = true;
-    points.visible = any;
   }
   function clearParticles() {
+    particleSpan = 0;
+    pGeo.setDrawRange(0, 0);
     pMode.fill(0); pAlpha.fill(0); pSize.fill(0);
     pGeo.attributes.aAlpha.needsUpdate = true;
     pGeo.attributes.aSize.needsUpdate = true;
@@ -604,7 +656,7 @@ export function createPhase2Cutscene(ctx) {
   let moodT0 = 0;
   let moodName = "phase2_combat";
   let eyeMoodOverride = null;
-  const rigState = { gearOuterA: 0, gearInnerA: 0, cageA: 0, tiltA: 0, popT: 1, dieT: 0 };
+  const rigState = { gearOuterA: 0, gearInnerA: 0, cageA: 0, popT: 1, dieT: 0 };
 
   function setMood(name, now, instant = false) {
     const target = MOODS[name];
@@ -633,7 +685,6 @@ export function createPhase2Cutscene(ctx) {
     rigState.gearOuterA += cur.gearOuter * dt;
     rigState.gearInnerA += cur.gearInner * dt;
     rigState.cageA += cur.cageSpin * dt;
-    rigState.tiltA += (0.6 + Math.abs(cur.gearOuter) * 0.15) * dt;
     rigState.popT = Math.min(1, rigState.popT + dt / 0.35);
 
     const pop = EASE.outBack(rigState.popT);
@@ -651,9 +702,6 @@ export function createPhase2Cutscene(ctx) {
     cage.rotation.y = rigState.cageA;
     cage.rotation.x = rigState.cageA * 0.37;
     cageMat.opacity = cur.cageOpacity * (1 - rigState.dieT * 0.85);
-
-    tiltRing.rotation.set(0.58 + Math.sin(rigState.tiltA) * 0.18, 0.42 + rigState.tiltA * 0.8, rigState.gearOuterA * 0.5);
-    tiltRingMat.emissiveIntensity = (cur.emissive * 1.15) * (1 - rigState.dieT * 0.9);
 
     // 翼刃：上下各 3 枚扇形分布（上组中心 90°，下组中心 270°）
     const spread = cur.spread * DEG;
@@ -720,7 +768,6 @@ export function createPhase2Cutscene(ctx) {
     rigState.gearOuterA = 0;
     rigState.gearInnerA = 0;
     rigState.cageA = 0;
-    rigState.tiltA = 0;
     rigState.popT = 1;
     rigState.dieT = 0;
     eyeUniforms.uGlitch.value = 0;
@@ -740,7 +787,7 @@ export function createPhase2Cutscene(ctx) {
 
   // ---------- 关键帧轨道（docs §5 表演时间轴） ----------
   const T = {
-    // 亮度上限：bloom ≤ 0.98、阈值 ≥ 0.30（战斗基准 0.76 / 0.25），避免整屏泛白
+    // 保留战斗基准 0.76 / 0.25；镜头内降强度、升阈值，末端由调色 pass 控制高光。
     bloomS: makeTrack([[0, BASE.bloom.s], [0.25, 0.58, "outQuad"], [0.85, 0.52], [5.6, 0.52], [5.9, 0.64, "outQuad"], [10.5, 0.64], [10.9, 0.52], [14.2, 0.52], [14.6, 0.58], [17.5, 0.58], [17.8, 0.62, "outQuad"], [20.0, BASE.bloom.s]]),
     bloomR: makeTrack([[0, BASE.bloom.r], [0.25, 0.36], [17.5, 0.36], [20.0, BASE.bloom.r]]),
     bloomT: makeTrack([[0, BASE.bloom.t], [0.25, 0.48], [17.5, 0.48], [20.0, BASE.bloom.t]]),
@@ -821,49 +868,89 @@ export function createPhase2Cutscene(ctx) {
   // ---------- 镜头表（docs §4，S1–S7） ----------
   const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 48 };
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  function arcPos(center, from, to, u, out) {
+  // 轨道向量只在初始化时建立。中段偏移的两端位置与斜率均为零，不移动切镜锚点。
+  function rail(from, to, x = 0, y = 0, z = 0) {
+    return (u, out) => {
+      out.lerpVectors(from, to, u);
+      const bow = 16 * u * u * (1 - u) * (1 - u);
+      out.x += x * bow;
+      out.y += y * bow;
+      out.z += z * bow;
+      return out;
+    };
+  }
+
+  function orbit(center, from, to) {
     const a0 = Math.atan2(from.z - center.z, from.x - center.x);
     const a1 = Math.atan2(to.z - center.z, to.x - center.x);
     const r0 = Math.hypot(from.x - center.x, from.z - center.z);
     const r1 = Math.hypot(to.x - center.x, to.z - center.z);
-    const a = a0 + (a1 - a0) * u;
-    const r = r0 + (r1 - r0) * u;
-    out.set(center.x + Math.cos(a) * r, from.y + (to.y - from.y) * u, center.z + Math.sin(a) * r);
-    return out;
+    return (u, out) => {
+      const a = a0 + (a1 - a0) * u;
+      const r = r0 + (r1 - r0) * u;
+      return out.set(center.x + Math.cos(a) * r, from.y + (to.y - from.y) * u, center.z + Math.sin(a) * r);
+    };
   }
+
+  const camIn = V(0, 5.6, 4.0);
+  const camLeft = V(-9.86, 3.4, -4.96);
+  const camHit = V(0, 4.4, 1.5);
+  const camOut = V(0, 4.8, 7.5);
+  const ultPush = rail(BASE_CAM_POS, V(0, 5.1, -6.5), 0.36, -0.14);
+  const ultAim = rail(V(4.6, 3.6, -24), V(2.2, 4.4, -22.2), 0, -0.18);
+  const ultWide = V(9.2, 9.6, 9.5);
+  const ultLook = V(0, 2.2, -4.5);
+  const ultSweep = rail(V(13.5, 12.2, 4.5), ultWide, -0.36, 0.28);
+
   // 取景原则：YouKai 本体（翼刃 + 光环半径约 5~7）占画面高度 50%~70%；唯一近景 S4 只框到光瞳，约占画面高度一半
   const SHOTS = [
     { id: "S1", t0: 0.0, t1: 2.4, fov: [48, 44], ease: "outCubic", shake: [0.12, 0.02], hz: 18,
-      pos: (u, o) => o.lerpVectors(BASE_CAM_POS, V(0, 5.6, 4.0), u),
+      pos: rail(BASE_CAM_POS, camIn, -0.40, -0.12),
       look: (u, o, bp) => o.lerpVectors(BASE_CAM_LOOK, bp, EASE.outCubic(u)) },
     { id: "S2", t0: 2.4, t1: 5.6, fov: [44, 40], ease: "inOutQuad", shake: [0.02, 0.02], hz: 6,
-      pos: (u, o) => arcPos(V(0, 4.4, -23.5), V(0, 5.6, 4.0), V(-9.86, 3.4, -4.96), u, o),
+      pos: orbit(V(0, 4.4, -23.5), camIn, camLeft),
       look: (u, o, bp) => o.copy(bp).add(_lookOff.set(0, 0.2 * u, 0)) },
     { id: "S3", t0: 5.6, t1: 10.5, fov: [40, 50], ease: "outQuart", shake: [0.07, 0.07], hz: 22,
-      pos: (u, o) => arcPos(V(0, 5.5, -24.5), V(-9.86, 3.4, -4.96), V(10.5, 4.2, -5.2), u, o),
+      pos: orbit(V(0, 5.5, -24.5), camLeft, V(10.5, 4.2, -5.2)),
       look: (u, o, bp) => o.copy(bp) },
     { id: "S4", cut: true, t0: 10.5, t1: 14.2, fov: [36, 32], ease: "inOutCubic", shake: [0.012, 0.012], hz: 28,
-      pos: (u, o) => o.lerpVectors(V(0.9, 6.6, -5.5), V(0.3, 6.5, -8.0), u),
+      pos: rail(V(0.9, 6.6, -5.5), V(0.3, 6.5, -8.0), 0.16, 0, -0.24),
       look: (u, o, bp) => o.copy(bp) },
     { id: "S5", cut: true, t0: 14.2, t1: 17.5, fov: [46, 50], ease: "outCubic", shake: [0.03, 0.03], hz: 10,
-      pos: (u, o) => o.lerpVectors(V(0, 4.6, -2.0), V(0, 5.6, 4.0), u),
-      look: (u, o) => o.lerpVectors(V(0, 6.4, -25.8), V(0, 5.2, -24.0), u) },
+      pos: rail(V(0, 4.6, -2.0), camIn, 0.42, 0.12),
+      look: rail(P_RISE, V(0, 5.2, -24.0)) },
     { id: "S6", t0: 17.5, t1: 20.0, fov: [50, 54], ease: "linear", shake: [0.04, 0.04], hz: 18,
       // 17.5–18.1 随 Boss 压前跟进，18.1 护盾爆开后被冲击波反推（easeOutBack）
       pos: (u, o) => {
         const ct = 17.5 + u * 2.5;
-        if (ct <= 18.1) return o.lerpVectors(V(0, 5.6, 4.0), V(0, 4.4, 1.5), EASE.inQuad((ct - 17.5) / 0.6));
-        return o.lerpVectors(V(0, 4.4, 1.5), V(0, 4.8, 7.5), EASE.outBack(clamp01((ct - 18.1) / 1.9)));
+        if (ct <= 18.1) return o.lerpVectors(camIn, camHit, EASE.inQuad((ct - 17.5) / 0.6));
+        return o.lerpVectors(camHit, camOut, EASE.outBack(clamp01((ct - 18.1) / 1.9)));
       },
       look: (u, o, bp) => o.copy(bp) },
     { id: "S7", t0: 20.0, t1: 22.0, fov: [54, 48], ease: "inOutCubic", shake: [0, 0], hz: 1,
-      pos: (u, o) => o.lerpVectors(V(0, 4.8, 7.5), BASE_CAM_POS, u),
-      look: (u, o) => o.lerpVectors(V(0, 4.4, -22.5), BASE_CAM_LOOK, u) },
+      pos: rail(camOut, BASE_CAM_POS),
+      look: rail(P_FINAL, BASE_CAM_LOOK) },
   ];
   const _lookOff = new THREE.Vector3();
   const _drift = new THREE.Vector3();
 
-  function evalCamera(ct, bp, now) {
+  function commitCamera(now, rawDt) {
+    // 冲击余振按秒衰减，保留原 60 Hz 的包络；相邻帧采样同一条轨迹。
+    if (S.shake > 0.01) {
+      const t = (now - S.startNow) * Math.PI * 2;
+      cam.pos.x += S.shake * (0.32 * Math.sin(12 * t) + 0.14 * Math.cos(7 * t));
+      cam.pos.y += S.shake * (0.22 * Math.cos(10 * t) + 0.10 * Math.sin(6 * t));
+      S.shake *= Math.pow(0.86, rawDt * 60);
+    }
+    camera.position.copy(cam.pos);
+    camera.lookAt(cam.look);
+    if (Math.abs(camera.fov - cam.fov) > 0.01) {
+      camera.fov = cam.fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function evalCamera(ct, bp, now, rawDt) {
     let shot = SHOTS[SHOTS.length - 1];
     for (const s of SHOTS) { if (ct < s.t1) { shot = s; break; } }
     if (shot !== S.lastShot) {
@@ -893,17 +980,7 @@ export function createPhase2Cutscene(ctx) {
       cam.pos.x += (Math.sin(now * w) + 0.5 * Math.sin(now * w * 1.7 + 1.3)) * 0.66 * amp;
       cam.pos.y += (Math.cos(now * w * 1.13) + 0.5 * Math.sin(now * w * 0.61 + 2.4)) * 0.66 * amp;
     }
-    if (S.shake > 0.01) {
-      cam.pos.x += (Math.random() - 0.5) * S.shake;
-      cam.pos.y += (Math.random() - 0.5) * S.shake * 0.7;
-      S.shake *= 0.86;
-    }
-    camera.position.copy(cam.pos);
-    camera.lookAt(cam.look);
-    if (Math.abs(camera.fov - cam.fov) > 0.01) {
-      camera.fov = cam.fov;
-      camera.updateProjectionMatrix();
-    }
+    commitCamera(now, rawDt);
   }
 
   // ---------- DOM（字幕 / 黑边 / 跳过键），全部判空 ----------
@@ -1149,9 +1226,38 @@ export function createPhase2Cutscene(ctx) {
     camera.lookAt(BASE_CAM_LOOK);
   }
 
+  // 只给高清光瞳的 Canvas 绘制和纹理上传限频。镜头、粒子和语音仍逐帧更新。
+  const EYE_INTERVAL = 1 / 30;
+  let eyeElapsed = 0;
+  let eyePhase = 0;
+  let lastEyeMood = null;
+  let lastEyeSpeaking = false;
+
+  function resetEyeClock() {
+    eyeElapsed = eyePhase = 0;
+    lastEyeMood = null; // 每次入场首帧必须刷新，包括跳过后直接重播
+  }
+
+  function updateCutsceneEye(now, rawDt, speaking, mood) {
+    const changed = mood !== lastEyeMood || speaking !== lastEyeSpeaking;
+    eyeElapsed += rawDt;
+    eyePhase += rawDt;
+    if (!changed && eyePhase + 1e-6 < EYE_INTERVAL) return;
+
+    youkaiBossEye.setState({ speaking, mood, hitFlash: 0, frozen: false });
+    youkaiBossEye.render(now, eyeElapsed);
+    youkaiBossTex.needsUpdate = true;
+    lastEyeMood = mood;
+    lastEyeSpeaking = speaking;
+    eyeElapsed = 0;
+    // 保留不足一个周期的余量，避免 48 Hz 下退化为 24 Hz；卡顿时不补绘旧帧。
+    eyePhase = changed ? 0 : Math.max(0, eyePhase - EYE_INTERVAL) % EYE_INTERVAL;
+  }
+
   // ---------- 公开接口 ----------
   function start(boss) {
     if (S.active || !boss) return false;
+    resetEyeClock();
     const now = performance.now() * 0.001;
     S.mode = "phase2";
     S.active = true;
@@ -1244,49 +1350,40 @@ export function createPhase2Cutscene(ctx) {
     pylonStripMat.color.setHex(ct < 3.3 ? 0xff1e56 : BASE.pylon);
   }
 
-  function evalUltCamera(ct, bp, now) {
+  function evalUltCamera(ct, bp, now, rawDt) {
     let shotId = "U4";
     if (ct < 0.9) {
       shotId = "U1";
       const u = EASE.outCubic(clamp01(ct / 0.9));
-      cam.pos.lerpVectors(BASE_CAM_POS, V(0, 5.1, -6.5), u);
+      ultPush(u, cam.pos);
       cam.look.lerpVectors(BASE_CAM_LOOK, bp, u);
       cam.fov = 48 + (34 - 48) * u;
     } else if (ct < 2.1) {
       shotId = "U2";
       const u = EASE.inOutCubic(clamp01((ct - 0.9) / 1.2));
-      cam.pos.lerpVectors(V(4.6, 3.6, -24.0), V(2.2, 4.4, -22.2), u);
+      ultAim(u, cam.pos);
       cam.look.set(CORE_POS.x, CORE_POS.y + 0.15, CORE_POS.z);
       cam.fov = 44 + (38 - 44) * u;
     } else if (ct < 3.15) {
       shotId = "U3";
       const u = EASE.outCubic(clamp01((ct - 2.1) / 1.05));
-      cam.pos.lerpVectors(V(13.5, 12.2, 4.5), V(9.2, 9.6, 9.5), u);
-      cam.look.set(0, 2.2, -4.5);
+      ultSweep(u, cam.pos);
+      cam.look.copy(ultLook);
       cam.fov = 54 + (58 - 54) * u;
     } else {
       shotId = "U4";
       const u = EASE.inOutCubic(clamp01((ct - 3.15) / 0.85));
-      cam.pos.lerpVectors(V(9.2, 9.6, 9.5), BASE_CAM_POS, u);
-      cam.look.lerpVectors(V(0, 2.2, -4.5), BASE_CAM_LOOK, u);
+      cam.pos.lerpVectors(ultWide, BASE_CAM_POS, u);
+      cam.look.lerpVectors(ultLook, BASE_CAM_LOOK, u);
       cam.fov = 58 + (48 - 58) * u;
     }
     S.ultShot = shotId;
-    if (S.shake > 0.01) {
-      cam.pos.x += (Math.random() - 0.5) * S.shake;
-      cam.pos.y += (Math.random() - 0.5) * S.shake * 0.7;
-      S.shake *= 0.86;
-    }
-    camera.position.copy(cam.pos);
-    camera.lookAt(cam.look);
-    if (Math.abs(camera.fov - cam.fov) > 0.01) {
-      camera.fov = cam.fov;
-      camera.updateProjectionMatrix();
-    }
+    commitCamera(now, rawDt);
   }
 
   function startUltimate(boss, opts = {}) {
     if (S.active || !boss || !boss.mesh) return false;
+    resetEyeClock();
     const now = performance.now() * 0.001;
     S.mode = "ult";
     S.active = true;
@@ -1427,7 +1524,6 @@ export function createPhase2Cutscene(ctx) {
       fx.spawnShockRing3D(CORE_POS, 0xff2a6d, 13.0, 0.72);
       fx.spawnShockRing3D(CORE_POS, 0xfde047, 8.5, 0.52);
       fx.spawnParticles3D(CORE_POS, 0xff2a6d, 46, 13.5, 1.2);
-      fx.spawnLightning3D(ULT_BOSS_POS.clone(), CORE_POS.clone(), 0xe879f9, 0.65, 0.22);
       impulse("flash", 0.14, 0.28);
       impulse("radial", 0.34, 0.38);
       S.shake = 0.55;
@@ -1437,14 +1533,11 @@ export function createPhase2Cutscene(ctx) {
     }
     if (S.ct >= 2.12 && S.ct < 3.45) {
       ultBeamGroup.visible = true;
-      let bw = 1.1;
-      if (S.ct < 2.28) {
-        bw = 0.3 + 0.95 * EASE.outCubic((S.ct - 2.12) / 0.16);
-      } else if (S.ct < 3.15) {
-        bw = 1.05 + Math.sin(now * 42) * 0.14;
-      } else {
-        bw = 1.1 * (1 - EASE.inCubic((S.ct - 3.15) / 0.30));
-      }
+      beamStrike.value = 1 - clamp01((S.ct - 2.12) / 0.65);
+      const attack = EASE.outCubic(clamp01((S.ct - 2.12) / 0.16));
+      const release = 1 - EASE.inCubic(clamp01((S.ct - 3.15) / 0.30));
+      const width = 1.05 + Math.sin(now * 42) * 0.14;
+      const bw = (0.3 + (width - 0.3) * attack) * release;
       ultBeamGroup.scale.set(Math.max(0.02, bw), 1, Math.max(0.02, bw));
       ultBeamCore.material.opacity = 0.78 + Math.sin(now * 36) * 0.1;
       ultBeamOuter.material.opacity = 0.34 + Math.sin(now * 24) * 0.06;
@@ -1452,21 +1545,19 @@ export function createPhase2Cutscene(ctx) {
       ultBeamGroup.visible = false;
     }
 
+    // 先完成本帧镜头，再让光瞳朝向它；反打切镜时不沿用上一帧的朝向。
+    evalUltCamera(S.ct, _bp, now, rawDt);
     updateRig(boss, now, rawDt);
-    youkaiBossEye.setState({ speaking: true, mood: S.ct >= 2.12 ? "smirk" : "furious", hitFlash: 0, frozen: false });
-    youkaiBossEye.render(now, rawDt);
-    youkaiBossTex.needsUpdate = true;
+    updateCutsceneEye(now, rawDt, true, S.ct >= 2.12 ? "smirk" : "furious");
 
     if (S.emitB && S.ct < 2.05) {
       S.emitAcc += rawDt * 70;
       const n = Math.floor(S.emitAcc);
       if (n > 0) { emitSpiralB(n); S.emitAcc -= n; }
     }
-    pUniforms.uScale.value = (window.innerHeight * Math.min(window.devicePixelRatio || 1, 2)) / (2 * Math.tan((camera.fov * DEG) / 2));
     updateParticles(rawDt, _bp);
 
     evalUltLook(S.ct, now);
-    evalUltCamera(S.ct, _bp, now);
 
     if (S.ct >= ULT_TOTAL_SEC - 1e-3) finishUltimate(false);
     return true;
@@ -1522,6 +1613,7 @@ export function createPhase2Cutscene(ctx) {
     bossPosAt(S.ct, _bp);
     boss.mesh.position.copy(_bp);
     bossLight.position.set(_bp.x, _bp.y + 1.2, _bp.z + 3.2);
+    evalCamera(S.ct, _bp, now, rawDt);
     if (rig.visible) updateRig(boss, now, rawDt);
     else if (boss.visualRoot) {
       boss.visualRoot.lookAt(camera.position);
@@ -1533,9 +1625,7 @@ export function createPhase2Cutscene(ctx) {
     if (dome.visible) domeUniforms.uProgress.value = clamp01((S.ct - 17.5) / 0.9);
 
     const speakingYoukai = Boolean(S.voiceLine && S.voiceLine.role === "youkai" && S.voice && !S.voice.done);
-    youkaiBossEye.setState({ speaking: speakingYoukai, mood: eyeMoodOverride || "smirk", hitFlash: 0, frozen: false });
-    youkaiBossEye.render(now, rawDt);
-    youkaiBossTex.needsUpdate = true;
+    updateCutsceneEye(now, rawDt, speakingYoukai, eyeMoodOverride || "smirk");
 
     // 5. 粒子
     if (S.emitB) {
@@ -1543,12 +1633,10 @@ export function createPhase2Cutscene(ctx) {
       const n = Math.floor(S.emitAcc);
       if (n > 0) { emitSpiralB(n); S.emitAcc -= n; }
     }
-    pUniforms.uScale.value = (window.innerHeight * Math.min(window.devicePixelRatio || 1, 2)) / (2 * Math.tan((camera.fov * DEG) / 2));
     updateParticles(rawDt, _bp);
 
-    // 6. 画面与镜头
+    // 6. 灯光与后处理
     applyLook(S.ct, now);
-    evalCamera(S.ct, _bp, now);
 
     if (S.ct >= TOTAL_SEC - 1e-3) finish(false);
     return true;
