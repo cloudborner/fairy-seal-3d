@@ -30,6 +30,7 @@ async function createAppWindow() {
     icon: path.join(__dirname, "icon.ico"),
     title: "FAIRY 结印防线 · 3D",
     webPreferences: {
+      autoplayPolicy: "no-user-gesture-required",
       contextIsolation: true,
       nodeIntegration: false,
     },

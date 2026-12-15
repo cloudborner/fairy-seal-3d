@@ -148,7 +148,28 @@ vm.runInContext(section("const BGM_PLAYLISTS", "const bgm = new BgmManager();") 
 vm.runInContext(section("const STAGE_CONFIG", "function loadClearedStages"), music);
 vm.runInContext(section("function applyWavePlan(", "function proceedAfterForgeOrContinue"), music);
 const bgm = music.bgm;
+music.game.state = "title";
+bgm.play("menu");
+const night = bgm.audio;
+assert.equal(night.src, "./assets/music/bgm_night.mp3");
+assert(night.loop);
+night.currentTime = 37;
+music.game.state = "stage_select";
+bgm.play("menu");
+assert.equal(bgm.audio, night);
+assert.equal(bgm.audio.currentTime, 37);
+for (const state of ["stage_select", "title"]) {
+  music.game.state = state;
+  bgm.setEnabled(false);
+  bgm.play("menu");
+  assert.equal(bgm.audio, null);
+  bgm.setEnabled(true);
+  assert.equal(bgm.audio.src, "./assets/music/bgm_night.mp3");
+}
+const lastMenuAudio = bgm.audio;
+music.game.state = "playing";
 bgm.play("normal");
+assert(lastMenuAudio.paused);
 const old = bgm.audio;
 assert.equal(old.src, "./assets/music/bgm_normal.mp3");
 music.applyWavePlan({ next_wave: 3, has_boss: true });

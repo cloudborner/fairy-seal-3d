@@ -1150,8 +1150,9 @@ function perfMark(name, data = null) {
   if (perfProbe) perfProbe.mark(name, data);
 }
 
-// 普通波次和中段首领共用连续歌单，只有 YouKai 决战切换战斗曲。
+// 菜单单曲循环，不推进战斗歌单。普通波次和中段首领共用歌单，只有 YouKai 决战切换战斗曲。
 const BGM_PLAYLISTS = {
+  menu: ["./assets/music/bgm_night.mp3"],
   normal: [
     "./assets/music/bgm_normal.mp3",
     "./assets/music/bgm_youkai_boss.mp3",
@@ -1171,7 +1172,7 @@ class BgmManager {
     this.baseVolume = Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : 0.30;
     this.ducked = false;
     this.currentKey = null;
-    this.trackIdx = { normal: 0, boss: 0 };
+    this.trackIdx = { menu: 0, normal: 0, boss: 0 };
     this.audio = null;
     this.opToken = 0;
     this.rafId = 0;
@@ -1306,6 +1307,8 @@ class BgmManager {
     if (!this.enabled) {
       this.opToken += 1;
       this._stopAudioImmediate();
+    } else if (game.state === "title" || game.state === "stage_select") {
+      this.play("menu", { fadeMs: 450 });
     } else {
       const key = this.currentKey || (game.isFinalBossFight ? "boss" : "normal");
       if (game.state === "playing" || game.state === "dialogue" || game.state === "forging") {
@@ -1573,7 +1576,7 @@ function resetGame(startNow = true, opts = {}) {
     if (!opts.skipStartVoice) battleRun.after(380, () => {
       if (game.state === "playing") playBattleVoice("fairy_battle_start.mp3");
     });
-  } else {
+  } else if (!opts.keepMenu) {
     bgm.fadeOutStop(300);
   }
 
@@ -4403,7 +4406,17 @@ window.addEventListener("keydown", (e) => {
 // ==================== 独立开始界面 / 三关选关界面 / 教程模式弹窗 & 开局流程 ====================
 function setMenuMode(on) {
   document.body.classList.toggle("menu-mode", Boolean(on));
+  if (on) bgm.play("menu", { fadeMs: 550 });
 }
+
+// 浏览器可能拦截首次自动播放。用户首次点击或按键时重试，沿用同一个音频对象。
+function resumeMenuMusic() {
+  if (bgm.currentKey === "menu" && bgm.enabled && bgm.audio?.paused && !viewSuspended()) {
+    bgm.play("menu", { fadeMs: 350 });
+  }
+}
+window.addEventListener("click", resumeMenuMusic, { capture: true, once: true });
+window.addEventListener("keydown", resumeMenuMusic, { capture: true, once: true });
 
 function hideAllMenuScreens() {
   setMenuMode(false);
