@@ -333,6 +333,62 @@ for (const scenario of ["permission", "inference", "cancel"]) {
 }
 console.log("PASS: first-wave input hold, empty detection, initial timeout, late results and manual override");
 
+// Settings suppresses inference, so its time must not spend the startup budget.
+const startupTimers = new Map();
+context.setTimeout = (fn, delay) => { startupTimers.set(fn, delay); return fn; };
+context.clearTimeout = id => startupTimers.delete(id);
+setMode("gesture");
+context.holdForHands();
+const waiting = stream();
+pendingPermission.resolve(waiting);
+await settle();
+const requestsBeforeSettings = requestCount;
+const beforeSettings = game.nextSpawnAt;
+ms += 2000;
+context.openSettingsModal();
+assert.equal(startupTimers.size, 0, "startup timeout still running in settings");
+ms += 16000;
+onResults(hand);
+inferences.at(-1).resolve();
+await settle();
+assert(runPaused && !waiting.track.ended && game.controlMode === "gesture");
+context.closeSettingsModal();
+assert.deepEqual([...startupTimers.values()], [13000]);
+assert.equal(requestCount, requestsBeforeSettings);
+assert(runPaused, "wait for a fresh result before resuming");
+webcamFrame(ms, {mediaTime: 18});
+onResults({});
+inferences.at(-1).resolve();
+await settle();
+assert(!runPaused && game.state === "playing" && game.controlMode === "gesture");
+assert.equal(game.nextSpawnAt, beforeSettings + 18);
+context.openSettingsModal();
+context.closeSettingsModal();
+assert.equal(startupTimers.size, 0, "a ready camera must stay ready");
+setMode("mouse");
+
+// Repeated pauses during the permission prompt must not reset or defeat timeout.
+setMode("gesture");
+context.holdForHands();
+for (const remaining of [9000, 3000]) {
+  ms += 6000;
+  context.openSettingsModal();
+  ms += 20000;
+  assert.equal(startupTimers.size, 0);
+  context.closeSettingsModal();
+  assert.deepEqual([...startupTimers.values()], [remaining]);
+}
+ms += 3000;
+startupTimers.keys().next().value();
+assert(!runPaused && game.controlMode === "mouse" && game.state === "playing");
+const timedOut = stream();
+pendingPermission.resolve(timedOut);
+await settle();
+assert(timedOut.track.ended && !game.camActive && !startupTimers.size);
+context.setTimeout = setTimeout;
+context.clearTimeout = clearTimeout;
+console.log("PASS: settings pauses gesture startup, preserves remaining timeout and waits for fresh input");
+
 // Worker transfer has a single slot. Release a pending request immediately on exit.
 let worker;
 context.OffscreenCanvas = function () {};

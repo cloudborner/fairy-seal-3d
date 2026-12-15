@@ -3575,6 +3575,29 @@ function holdForHands() {
   pauseBattle();
 }
 
+// Settings blocks inference. Count permission, video and first-frame waits only
+// while the player is outside the modal, including the automatic battle hold.
+function syncHandStartupTimer() {
+  const session = webcamSession;
+  if (!session || session.ready) return;
+  if (!ui.settingsScreen.classList.contains("hidden")) {
+    if (session.startTimeout != null) {
+      clearTimeout(session.startTimeout);
+      session.startTimeout = null;
+      session.startRemainingMs = Math.max(0, session.startDeadline - performance.now());
+    }
+    return;
+  }
+  if (session.startTimeout != null) return;
+  session.startDeadline = performance.now() + session.startRemainingMs;
+  const timer = setTimeout(() => {
+    if (webcamSession !== session || session.ready || session.startTimeout !== timer) return;
+    appendAgentLog("手势识别启动超时，已切回鼠标。", "sys");
+    setControlMode("mouse", false);
+  }, session.startRemainingMs);
+  session.startTimeout = timer;
+}
+
 async function startWebcamHands() {
   if (viewSuspended()) {
     resumeWebcam = true;
@@ -3587,16 +3610,11 @@ async function startWebcamHands() {
     return;
   }
   const session = { stream: null, hands: null, cancelFrame: null, sending: false, lastVideoTime: -1,
-    markAt: 0, frames: 0, totalMs: 0, maxMs: 0, idleSince: null };
+    markAt: 0, frames: 0, totalMs: 0, maxMs: 0, idleSince: null, startRemainingMs: 15000 };
   perfMark("camera_session", { state: "request" });
   webcamSession = session;
   setText(ui.camLabel, resumeWebcam ? "正在恢复手势…" : "正在启动识别…");
-  // Covers the permission prompt, video.play(), model loading and first frame.
-  session.startTimeout = setTimeout(() => {
-    if (webcamSession !== session || session.ready) return;
-    appendAgentLog("手势识别启动超时，已切回鼠标。", "sys");
-    setControlMode("mouse", false);
-  }, 15000);
+  syncHandStartupTimer();
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, frameRate: { ideal: 30 }, facingMode: "user" }, audio: false });
     if (webcamSession !== session) {
@@ -4593,12 +4611,14 @@ function openSettingsModal() {
   syncByokInputs();
   pauseBattle();
   ui.settingsScreen.classList.remove("hidden");
+  syncHandStartupTimer();
 }
 
 function closeSettingsModal({ leavingBattle = false } = {}) {
   if (!ui.settingsScreen) return;
   if (leavingBattle) resumeWebcam = false;
   ui.settingsScreen.classList.add("hidden");
+  if (!leavingBattle) syncHandStartupTimer();
   resumeBattle();
 }
 
