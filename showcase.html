@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D — 投影全景展演</title>
   <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg?v=20261215" />
-  <link rel="stylesheet" href="./showcase.css?v=20261215_sc2" />
+  <link rel="stylesheet" href="./showcase.css?v=20261215_sc3" />
 </head>
 <body>
   <!-- 实时 3D 纵深走廊与星空视差背景 -->
@@ -67,57 +67,204 @@
       </div>
     </section>
 
-    <!-- Stage 03: Agent 架构优势与 AI-Native 核心壁垒 -->
+    <!-- Stage 03: 核心 Agent 六维放射架构图 -->
     <section class="sc-stage stage-agent-arch" data-title="Agent 架构优势" data-accent="dual">
       <div class="stage-head">
         <div class="sc-eyebrow">AGENTIC ARCHITECTURE × AI-NATIVE GAMEPLAY</div>
-        <h2>完整 Agent 六维闭环 · 重新定义 AI 原生 3D 游戏</h2>
+        <h2>核心 Agent 六维放射架构</h2>
       </div>
-      <div class="agent-arch-grid">
-        <article class="arch-card cyan">
-          <div class="arch-tag">01 · FOUNDATION MODEL</div>
-          <h3>大模型推理与 Function Calling</h3>
-          <p>DeepSeek 结构化工具决策与双后端同源 Deterministic Policy 离线策略引擎协同，在线离线零断点。</p>
-        </article>
-        <article class="arch-card blue">
-          <div class="arch-tag">02 · PERCEPTION &amp; GROUNDING</div>
-          <h3>实时战局感知与状态锚定</h3>
-          <p>持续编码 3D Telemetry 快照，实时读取 HP / MP / SP、6 类构装体态势、Boss 护盾与操作画像。</p>
-        </article>
-        <article class="arch-card cyan">
-          <div class="arch-tag">03 · STRUCTURED TOOL USE</div>
-          <h3>统一 Schema 契约与执行权</h3>
-          <p>基于 <code>agent_tools.json</code> 暴露 <b>9 大可执行游戏工具</b>，引力聚怪、破甲与空间裂隙直接改写战局。</p>
-        </article>
-        <article class="arch-card gold">
-          <div class="arch-tag">04 · CONTEXT MEMORY</div>
-          <h3>长短时记忆与叙事状态机</h3>
-          <p>跨波次玩家行为画像记忆、动态技能锻造词条记忆与 5 轮辩论状态机驱动，全程上下文连贯。</p>
-        </article>
-        <article class="arch-card crimson">
-          <div class="arch-tag">05 · PLANNING &amp; MULTI-AGENT</div>
-          <h3>自主规划与红蓝双智能体博弈</h3>
-          <p>蓝方 Fairy 自主巡检协同 QTE 对抗红方 Overlord 动态反制配兵，构建 Dual-Agent Adversarial Loop。</p>
-        </article>
-        <article class="arch-card gold">
-          <div class="arch-tag">06 · AGENTIC HARNESS</div>
-          <h3>工程级执行底座与护栏评测</h3>
-          <p><code>agent_runtime.mjs</code> 战前 Schema 校验、优先级抢占队列、Bounded Self-Correction 纠偏与独立 <b>Agent Lab</b> 评测矩阵。</p>
-        </article>
-      </div>
-      <div class="agent-edge-strip">
-        <div class="edge-card cyan">
-          <h4>告别写死刷怪表 → 红蓝双 Agent 实时博弈</h4>
-          <p>普通游戏靠静态脚本堆砌；本项目敌我双 AI 随玩家打法实时演化，每局都是活战局。</p>
-        </div>
-        <div class="edge-card gold">
-          <h4>告别“陪聊外壳” → 真工具执行与人机协同</h4>
-          <p>并非问答挂件，Fairy 掌握游戏内执行权限，听懂自然语言、主动做球 QTE 并可量化验真。</p>
-        </div>
-        <div class="edge-card crimson">
-          <h4>告别单线数值通关 → 多模态 × 涌现式多结局</h4>
-          <p>将 3D 体感结印、AI 战术协同与开放式叙事辩论融为一体，打造真正的 AI-Native 游戏范式。</p>
-        </div>
+      <div class="radial-stage">
+        <svg id="agent-radial-svg" class="agent-radial-svg" viewBox="0 0 1320 620" role="img" aria-label="核心 Agent 六维放射架构图">
+          <defs>
+            <radialGradient id="rg-core" cx="50%" cy="45%" r="60%">
+              <stop offset="0%" stop-color="#1e3a8a" />
+              <stop offset="70%" stop-color="#0b1736" />
+              <stop offset="100%" stop-color="#04091a" />
+            </radialGradient>
+            <radialGradient id="rg-cyan" cx="50%" cy="40%" r="65%">
+              <stop offset="0%" stop-color="#0e4a6b" />
+              <stop offset="100%" stop-color="#061228" />
+            </radialGradient>
+            <radialGradient id="rg-blue" cx="50%" cy="40%" r="65%">
+              <stop offset="0%" stop-color="#1e3a78" />
+              <stop offset="100%" stop-color="#061228" />
+            </radialGradient>
+            <radialGradient id="rg-teal" cx="50%" cy="40%" r="65%">
+              <stop offset="0%" stop-color="#0f4d4b" />
+              <stop offset="100%" stop-color="#061228" />
+            </radialGradient>
+            <radialGradient id="rg-gold" cx="50%" cy="40%" r="65%">
+              <stop offset="0%" stop-color="#4d3b0b" />
+              <stop offset="100%" stop-color="#0b1020" />
+            </radialGradient>
+            <radialGradient id="rg-crimson" cx="50%" cy="40%" r="65%">
+              <stop offset="0%" stop-color="#5c122a" />
+              <stop offset="100%" stop-color="#0d0919" />
+            </radialGradient>
+            <radialGradient id="rg-violet" cx="50%" cy="40%" r="65%">
+              <stop offset="0%" stop-color="#35206b" />
+              <stop offset="100%" stop-color="#090d22" />
+            </radialGradient>
+            <filter id="node-glow" x="-35%" y="-35%" width="170%" height="170%">
+              <feGaussianBlur stdDeviation="5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- 连线层：二级子连线与一级主连线 -->
+          <g class="rad-links">
+            <!-- L2 子连线 -->
+            <line class="rad-link-l2" data-branch="model" x1="420" y1="140" x2="240" y2="62" stroke="#38bdf8" />
+            <line class="rad-link-l2" data-branch="model" x1="420" y1="140" x2="170" y2="154" stroke="#38bdf8" />
+            <line class="rad-link-l2" data-branch="perception" x1="365" y1="310" x2="120" y2="256" stroke="#60a5fa" />
+            <line class="rad-link-l2" data-branch="perception" x1="365" y1="310" x2="120" y2="364" stroke="#60a5fa" />
+            <line class="rad-link-l2" data-branch="tools" x1="420" y1="480" x2="170" y2="466" stroke="#2dd4bf" />
+            <line class="rad-link-l2" data-branch="tools" x1="420" y1="480" x2="240" y2="558" stroke="#2dd4bf" />
+            <line class="rad-link-l2" data-branch="memory" x1="900" y1="140" x2="1080" y2="62" stroke="#facc15" />
+            <line class="rad-link-l2" data-branch="memory" x1="900" y1="140" x2="1150" y2="154" stroke="#facc15" />
+            <line class="rad-link-l2" data-branch="planning" x1="955" y1="310" x2="1200" y2="256" stroke="#fb7185" />
+            <line class="rad-link-l2" data-branch="planning" x1="955" y1="310" x2="1200" y2="364" stroke="#fb7185" />
+            <line class="rad-link-l2" data-branch="harness" x1="900" y1="480" x2="1150" y2="466" stroke="#a78bfa" />
+            <line class="rad-link-l2" data-branch="harness" x1="900" y1="480" x2="1080" y2="558" stroke="#a78bfa" />
+
+            <!-- L1 主连线 + 能量流虚线 -->
+            <line class="rad-link-l1" data-branch="model" x1="660" y1="310" x2="420" y2="140" stroke="#38bdf8" />
+            <line class="rad-flow-l1" data-branch="model" x1="660" y1="310" x2="420" y2="140" stroke="#bae6fd" />
+            <line class="rad-link-l1" data-branch="perception" x1="660" y1="310" x2="365" y2="310" stroke="#60a5fa" />
+            <line class="rad-flow-l1" data-branch="perception" x1="660" y1="310" x2="365" y2="310" stroke="#bfdbfe" />
+            <line class="rad-link-l1" data-branch="tools" x1="660" y1="310" x2="420" y2="480" stroke="#2dd4bf" />
+            <line class="rad-flow-l1" data-branch="tools" x1="660" y1="310" x2="420" y2="480" stroke="#99f6e4" />
+            <line class="rad-link-l1" data-branch="memory" x1="660" y1="310" x2="900" y2="140" stroke="#facc15" />
+            <line class="rad-flow-l1" data-branch="memory" x1="660" y1="310" x2="900" y2="140" stroke="#fef08a" />
+            <line class="rad-link-l1" data-branch="planning" x1="660" y1="310" x2="955" y2="310" stroke="#fb7185" />
+            <line class="rad-flow-l1" data-branch="planning" x1="660" y1="310" x2="955" y2="310" stroke="#fecdd3" />
+            <line class="rad-link-l1" data-branch="harness" x1="660" y1="310" x2="900" y2="480" stroke="#a78bfa" />
+            <line class="rad-flow-l1" data-branch="harness" x1="660" y1="310" x2="900" y2="480" stroke="#ddd6fe" />
+          </g>
+
+          <!-- 二级子圆 (12个) -->
+          <g class="rad-nodes-l2">
+            <g class="rad-node l2" data-branch="model" transform="translate(240,62)">
+              <circle r="41" fill="url(#rg-cyan)" stroke="#38bdf8" stroke-width="2" />
+              <text class="rn-title" y="-4">DeepSeek</text>
+              <text class="rn-sub" y="15" fill="#7dd3fc">Func Call</text>
+            </g>
+            <g class="rad-node l2" data-branch="model" transform="translate(170,154)">
+              <circle r="41" fill="url(#rg-cyan)" stroke="#38bdf8" stroke-width="2" />
+              <text class="rn-title" y="-4">离线同源</text>
+              <text class="rn-sub" y="15" fill="#7dd3fc">双端零断点</text>
+            </g>
+
+            <g class="rad-node l2" data-branch="perception" transform="translate(120,256)">
+              <circle r="41" fill="url(#rg-blue)" stroke="#60a5fa" stroke-width="2" />
+              <text class="rn-title" y="-4">战局快照</text>
+              <text class="rn-sub" y="15" fill="#93c5fd">Telemetry</text>
+            </g>
+            <g class="rad-node l2" data-branch="perception" transform="translate(120,364)">
+              <circle r="41" fill="url(#rg-blue)" stroke="#60a5fa" stroke-width="2" />
+              <text class="rn-title" y="-4">行为画像</text>
+              <text class="rn-sub" y="15" fill="#93c5fd">招式遥测</text>
+            </g>
+
+            <g class="rad-node l2" data-branch="tools" transform="translate(170,466)">
+              <circle r="41" fill="url(#rg-teal)" stroke="#2dd4bf" stroke-width="2" />
+              <text class="rn-title" y="-4">9 大工具</text>
+              <text class="rn-sub" y="15" fill="#5eead4">Schema</text>
+            </g>
+            <g class="rad-node l2" data-branch="tools" transform="translate(240,558)">
+              <circle r="41" fill="url(#rg-teal)" stroke="#2dd4bf" stroke-width="2" />
+              <text class="rn-title" y="-4">协同破盾</text>
+              <text class="rn-sub" y="15" fill="#5eead4">引力 QTE</text>
+            </g>
+
+            <g class="rad-node l2" data-branch="memory" transform="translate(1080,62)">
+              <circle r="41" fill="url(#rg-gold)" stroke="#facc15" stroke-width="2" />
+              <text class="rn-title" y="-4">跨波记忆</text>
+              <text class="rn-sub" y="15" fill="#fde047">技能锻造</text>
+            </g>
+            <g class="rad-node l2" data-branch="memory" transform="translate(1150,154)">
+              <circle r="41" fill="url(#rg-gold)" stroke="#facc15" stroke-width="2" />
+              <text class="rn-title" y="-4">五轮辩论</text>
+              <text class="rn-sub" y="15" fill="#fde047">三大结局</text>
+            </g>
+
+            <g class="rad-node l2" data-branch="planning" transform="translate(1200,256)">
+              <circle r="41" fill="url(#rg-crimson)" stroke="#fb7185" stroke-width="2" />
+              <text class="rn-title" y="-4">红蓝对抗</text>
+              <text class="rn-sub" y="15" fill="#fda4af">双智博弈</text>
+            </g>
+            <g class="rad-node l2" data-branch="planning" transform="translate(1200,364)">
+              <circle r="41" fill="url(#rg-crimson)" stroke="#fb7185" stroke-width="2" />
+              <text class="rn-title" y="-4">动态反制</text>
+              <text class="rn-sub" y="15" fill="#fda4af">非死脚本</text>
+            </g>
+
+            <g class="rad-node l2" data-branch="harness" transform="translate(1150,466)">
+              <circle r="41" fill="url(#rg-violet)" stroke="#a78bfa" stroke-width="2" />
+              <text class="rn-title" y="-4">校验纠偏</text>
+              <text class="rn-sub" y="15" fill="#c4b5fd">抢占队列</text>
+            </g>
+            <g class="rad-node l2" data-branch="harness" transform="translate(1080,558)">
+              <circle r="41" fill="url(#rg-violet)" stroke="#a78bfa" stroke-width="2" />
+              <text class="rn-title" y="-4">评测矩阵</text>
+              <text class="rn-sub" y="15" fill="#c4b5fd">Agent Lab</text>
+            </g>
+          </g>
+
+          <!-- 一级子圆 (6个) -->
+          <g class="rad-nodes-l1">
+            <g class="rad-node l1" data-branch="model" transform="translate(420,140)">
+              <circle r="54" fill="url(#rg-cyan)" stroke="#38bdf8" stroke-width="2.8" filter="url(#node-glow)" />
+              <text class="rn-en" y="-18" fill="#67e8f9">MODEL</text>
+              <text class="rn-zh" y="4">推理大脑</text>
+              <text class="rn-tag" y="24" fill="#bae6fd">Function Call</text>
+            </g>
+            <g class="rad-node l1" data-branch="perception" transform="translate(365,310)">
+              <circle r="54" fill="url(#rg-blue)" stroke="#60a5fa" stroke-width="2.8" filter="url(#node-glow)" />
+              <text class="rn-en" y="-18" fill="#93c5fd">PERCEPTION</text>
+              <text class="rn-zh" y="4">实时感知</text>
+              <text class="rn-tag" y="24" fill="#bfdbfe">Telemetry</text>
+            </g>
+            <g class="rad-node l1" data-branch="tools" transform="translate(420,480)">
+              <circle r="54" fill="url(#rg-teal)" stroke="#2dd4bf" stroke-width="2.8" filter="url(#node-glow)" />
+              <text class="rn-en" y="-18" fill="#5eead4">TOOLS</text>
+              <text class="rn-zh" y="4">工具执行</text>
+              <text class="rn-tag" y="24" fill="#99f6e4">9 Actions</text>
+            </g>
+            <g class="rad-node l1" data-branch="memory" transform="translate(900,140)">
+              <circle r="54" fill="url(#rg-gold)" stroke="#facc15" stroke-width="2.8" filter="url(#node-glow)" />
+              <text class="rn-en" y="-18" fill="#fde047">MEMORY</text>
+              <text class="rn-zh" y="4">记忆状态</text>
+              <text class="rn-tag" y="24" fill="#fef08a">State Machine</text>
+            </g>
+            <g class="rad-node l1" data-branch="planning" transform="translate(955,310)">
+              <circle r="54" fill="url(#rg-crimson)" stroke="#fb7185" stroke-width="2.8" filter="url(#node-glow)" />
+              <text class="rn-en" y="-18" fill="#fda4af">PLANNING</text>
+              <text class="rn-zh" y="4">博弈规划</text>
+              <text class="rn-tag" y="24" fill="#fecdd3">Multi-Agent</text>
+            </g>
+            <g class="rad-node l1" data-branch="harness" transform="translate(900,480)">
+              <circle r="54" fill="url(#rg-violet)" stroke="#a78bfa" stroke-width="2.8" filter="url(#node-glow)" />
+              <text class="rn-en" y="-18" fill="#c4b5fd">HARNESS</text>
+              <text class="rn-zh" y="4">工程护栏</text>
+              <text class="rn-tag" y="24" fill="#ddd6fe">Guardrails</text>
+            </g>
+          </g>
+
+          <!-- 中心核心 Agent 圆 -->
+          <g id="rad-core-node" class="rad-core-node" transform="translate(660,310)">
+            <circle class="rad-core-orbit" r="90" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="10 8" opacity="0.55" />
+            <circle r="78" fill="none" stroke="#fb7185" stroke-width="1.5" opacity="0.45" />
+            <circle r="72" fill="url(#rg-core)" stroke="#67e8f9" stroke-width="3.2" filter="url(#node-glow)" />
+            <text class="rc-title" y="-6">核心 AGENT</text>
+            <text class="rc-sub" y="16">FAIRY × OVERLORD</text>
+            <text class="rc-tag" y="34">AI-NATIVE CORE</text>
+          </g>
+        </svg>
+        <div id="radial-caption" class="radial-caption">悬停或点击任意分支 · 一眼看懂 AI-Native 实战优势（告别静态脚本与陪聊外壳）</div>
       </div>
     </section>
 
@@ -347,6 +494,6 @@
     </section>
   </main>
 
-  <script type="module" src="./showcase.js?v=20261215_sc2"></script>
+  <script type="module" src="./showcase.js?v=20261215_sc3"></script>
 </body>
 </html>

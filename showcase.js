@@ -160,6 +160,49 @@ btnBgm.addEventListener("click", () => {
   }
 });
 
+// ==================== Stage 03 核心 Agent 放射图交互 ====================
+const radialSvg = document.getElementById("agent-radial-svg");
+const radialCaption = document.getElementById("radial-caption");
+const radialCore = document.getElementById("rad-core-node");
+if (radialSvg && radialCaption) {
+  const DEFAULT_RADIAL_CAPTION = radialCaption.textContent;
+  const RADIAL_CAPTIONS = {
+    model: "Model 推理大脑：DeepSeek Function Calling + 双端同源离线策略，在线离线零断点",
+    perception: "Perception 实时感知：持续打包 3D 战局 Telemetry 快照与玩家操作画像",
+    tools: "Tools 行动执行：Schema 契约开放 9 大游戏工具，主动做球 QTE 与破盾真改战局",
+    memory: "Memory 记忆状态：跨波次行为记忆、动态技能锻造与 5 轮辩论叙事状态机",
+    planning: "Planning 多智博弈：蓝方协同对抗红方动态反制配兵，彻底告别写死刷怪表",
+    harness: "Harness 工程护栏：战前校验、紧急抢占队列、自动纠偏与独立 Agent Lab 评测矩阵",
+  };
+  let lockedBranch = null;
+  const radialItems = Array.from(radialSvg.querySelectorAll("[data-branch]"));
+  const setBranchFocus = (branch) => {
+    radialSvg.classList.toggle("has-focus", Boolean(branch));
+    for (const el of radialItems) {
+      el.classList.toggle("is-active", el.dataset.branch === branch);
+    }
+    radialCaption.textContent = (branch && RADIAL_CAPTIONS[branch]) || DEFAULT_RADIAL_CAPTION;
+  };
+  for (const node of radialSvg.querySelectorAll(".rad-node[data-branch]")) {
+    const branch = node.dataset.branch;
+    node.addEventListener("mouseenter", () => {
+      if (!lockedBranch) setBranchFocus(branch);
+    });
+    node.addEventListener("click", (e) => {
+      e.stopPropagation();
+      lockedBranch = lockedBranch === branch ? null : branch;
+      setBranchFocus(lockedBranch);
+    });
+  }
+  radialSvg.addEventListener("mouseleave", () => {
+    if (!lockedBranch) setBranchFocus(null);
+  });
+  radialCore?.addEventListener("click", () => {
+    lockedBranch = null;
+    setBranchFocus(null);
+  });
+}
+
 // ==================== Stage 04 游戏 Agent 闭环点击切换 ====================
 const FLOW_INFO = {
   sense: {

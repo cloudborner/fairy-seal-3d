@@ -368,102 +368,170 @@ body.video-stage-active .sc-rail:hover {
   background: #000000;
 }
 
-/* Stage 03: Agent 六维闭环与核心优势 */
+/* Stage 03: 核心 Agent 六维放射架构图 */
 .stage-agent-arch .stage-head {
-  margin-bottom: 16px;
+  margin-bottom: 6px;
 }
 
-.agent-arch-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-  max-width: 1380px;
-  margin: 0 auto 14px;
+.radial-stage {
   width: 100%;
-}
-
-.arch-card {
-  background: rgba(6, 12, 26, 0.92);
-  border: 2px solid rgba(56, 189, 248, 0.45);
-  border-radius: 16px;
-  padding: 16px 20px;
+  max-width: 1360px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
 }
 
-.arch-card.blue { border-color: rgba(96, 165, 250, 0.58); }
-.arch-card.gold { border-color: rgba(250, 204, 21, 0.58); }
-.arch-card.crimson { border-color: rgba(244, 63, 94, 0.62); }
-
-.arch-tag {
-  font-family: Consolas, monospace;
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 1.4px;
-  color: #67e8f9;
-}
-
-.arch-card.blue .arch-tag { color: #93c5fd; }
-.arch-card.gold .arch-tag { color: #fde047; }
-.arch-card.crimson .arch-tag { color: #fda4af; }
-
-.arch-card h3 {
-  font-size: clamp(19px, 1.55vw, 23px);
-  font-weight: 900;
-  color: #ffffff;
-}
-
-.arch-card p {
-  font-size: clamp(14px, 1.12vw, 17px);
-  line-height: 1.5;
-  color: #cbd5e1;
-}
-
-.arch-card code {
-  font-family: Consolas, monospace;
-  font-size: 0.92em;
-  color: #67e8f9;
-}
-
-.arch-card b {
-  color: #f8fafc;
-}
-
-.agent-edge-strip {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-  max-width: 1380px;
-  margin: 0 auto;
+.agent-radial-svg {
   width: 100%;
+  max-height: 68vh;
+  height: auto;
+  overflow: visible;
+  display: block;
 }
 
-.edge-card {
-  background: rgba(8, 16, 34, 0.94);
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-left: 5px solid #38bdf8;
-  border-radius: 14px;
-  padding: 14px 18px;
+.rad-link-l1 {
+  stroke-width: 2.6;
+  stroke-opacity: 0.72;
+  transition: opacity 0.22s ease, stroke-width 0.22s ease, stroke-opacity 0.22s ease;
 }
 
-.edge-card.gold { border-left-color: #facc15; }
-.edge-card.crimson { border-left-color: #f43f5e; }
+.rad-flow-l1 {
+  stroke-width: 2;
+  stroke-dasharray: 8 12;
+  stroke-opacity: 0.85;
+  animation: radDashFlow 2.4s linear infinite;
+  transition: opacity 0.22s ease;
+}
 
-.edge-card h4 {
-  font-size: clamp(16px, 1.25vw, 19px);
+.rad-link-l2 {
+  stroke-width: 2;
+  stroke-opacity: 0.52;
+  stroke-dasharray: 4 4;
+  transition: opacity 0.22s ease, stroke-width 0.22s ease, stroke-opacity 0.22s ease;
+}
+
+@keyframes radDashFlow {
+  to { stroke-dashoffset: -40; }
+}
+
+.rad-core-node {
+  cursor: pointer;
+}
+
+.rad-core-orbit {
+  transform-origin: 0 0;
+  animation: radCoreSpin 18s linear infinite;
+}
+
+@keyframes radCoreSpin {
+  to { transform: rotate(360deg); }
+}
+
+.rad-node {
+  cursor: pointer;
+  transition: opacity 0.22s ease, filter 0.22s ease;
+}
+
+.agent-radial-svg text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.rc-title {
+  font-size: 22px;
   font-weight: 900;
-  color: #67e8f9;
-  margin-bottom: 5px;
+  fill: #ffffff;
+  letter-spacing: 1px;
 }
 
-.edge-card.gold h4 { color: #fde047; }
-.edge-card.crimson h4 { color: #fda4af; }
+.rc-sub {
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  fill: #67e8f9;
+  letter-spacing: 1.2px;
+}
 
-.edge-card p {
-  font-size: clamp(13.5px, 1.05vw, 15.5px);
-  line-height: 1.48;
-  color: #e2e8f0;
+.rc-tag {
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  fill: #cbd5e1;
+  letter-spacing: 1.4px;
+}
+
+.rn-en {
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 1.1px;
+}
+
+.rn-zh {
+  font-size: 18px;
+  font-weight: 900;
+  fill: #ffffff;
+}
+
+.rn-tag {
+  font-family: Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: 0.92;
+}
+
+.rn-title {
+  font-size: 15px;
+  font-weight: 900;
+  fill: #ffffff;
+}
+
+.rn-sub {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.agent-radial-svg.has-focus .rad-node,
+.agent-radial-svg.has-focus .rad-link-l1,
+.agent-radial-svg.has-focus .rad-flow-l1,
+.agent-radial-svg.has-focus .rad-link-l2 {
+  opacity: 0.20;
+}
+
+.agent-radial-svg.has-focus .rad-node.is-active,
+.agent-radial-svg.has-focus .rad-link-l1.is-active,
+.agent-radial-svg.has-focus .rad-flow-l1.is-active,
+.agent-radial-svg.has-focus .rad-link-l2.is-active {
+  opacity: 1;
+}
+
+.agent-radial-svg.has-focus .rad-link-l1.is-active {
+  stroke-width: 3.6;
+  stroke-opacity: 1;
+}
+
+.agent-radial-svg.has-focus .rad-link-l2.is-active {
+  stroke-width: 2.8;
+  stroke-opacity: 0.95;
+}
+
+.radial-caption {
+  padding: 10px 26px;
+  border-radius: 99px;
+  background: rgba(6, 14, 30, 0.92);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+  font-size: clamp(15px, 1.25vw, 19px);
+  font-weight: 800;
+  text-align: center;
+  max-width: 96%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Stage 03: 三大 AI 支柱 */
@@ -963,7 +1031,7 @@ body.video-stage-active .sc-rail:hover {
   .sc-viewport { inset-inline: 28px; }
   .hero-layout { grid-template-columns: 1fr; }
   .hero-eye-col { display: none; }
-  .agent-arch-grid, .agent-edge-strip, .pillars-3, .duo-cards, .zzz-proj-grid, .lab-grid, .showcase-triad, .mob-gallery-4 {
+  .pillars-3, .duo-cards, .zzz-proj-grid, .lab-grid, .showcase-triad, .mob-gallery-4 {
     grid-template-columns: 1fr;
   }
   .agent-flow { grid-template-columns: 1fr; }
