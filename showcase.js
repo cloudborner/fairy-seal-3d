@@ -3,14 +3,12 @@ import { recognizeGlyph } from "./recognizer.js?v=20261209_v12";
 
 const stages = Array.from(document.querySelectorAll(".sc-stage"));
 const rail = document.getElementById("sc-rail");
-const chapterPill = document.getElementById("sc-chapter-pill");
-const btnPrev = document.getElementById("sc-prev");
-const btnNext = document.getElementById("sc-next");
 const btnFs = document.getElementById("sc-btn-fs");
 const btnBgm = document.getElementById("sc-btn-bgm");
 const pvVideo = document.getElementById("pv-video");
 const scDrawer = document.getElementById("sc-drawer");
 const scDrawerToggle = document.getElementById("sc-drawer-toggle");
+const scViewport = document.getElementById("sc-viewport");
 
 if (scDrawer && scDrawerToggle) {
   scDrawerToggle.addEventListener("click", () => {
@@ -43,26 +41,32 @@ function pauseVideoIfPlaying() {
   }
 }
 
+function applyViewportZoom() {
+  if (!scViewport) return;
+  if (curIdx === 1 || innerWidth <= 680) {
+    scViewport.style.zoom = "";
+    return;
+  }
+  const scale = Math.min(1, innerWidth / 1280, innerHeight / 780);
+  scViewport.style.zoom = String(scale);
+}
+
 function goStage(idx) {
   const next = Math.max(0, Math.min(stages.length - 1, idx));
   if (next !== 1) pauseVideoIfPlaying();
-  if (curIdx === 6 && next !== 6) auditionAudio?.pause();
+  if (curIdx === 7 && next !== 7) auditionAudio?.pause();
   curIdx = next;
   stages.forEach((s, i) => {
     s.classList.toggle("active", i === curIdx);
     s.inert = i !== curIdx;
   });
   railDots.forEach((d, i) => d.classList.toggle("active", i === curIdx));
-  const title = stages[curIdx].dataset.title || "";
-  chapterPill.textContent = `${String(curIdx + 1).padStart(2, "0")} / ${String(stages.length).padStart(2, "0")} · ${title}`;
-  btnPrev.disabled = curIdx === 0;
-  btnNext.disabled = curIdx === stages.length - 1;
+  document.body.classList.toggle("video-stage-active", curIdx === 1);
+  applyViewportZoom();
 }
 
-goStage(location.hash === "#agent" ? 3 : 0);
+goStage(location.hash === "#agent" ? 4 : 0);
 
-btnPrev.addEventListener("click", () => goStage(curIdx - 1));
-btnNext.addEventListener("click", () => goStage(curIdx + 1));
 const startTourBtn = document.getElementById("sc-start-tour");
 if (startTourBtn) {
   startTourBtn.addEventListener("click", () => {
@@ -123,6 +127,8 @@ window.addEventListener("keydown", (e) => {
     goStage(Number(e.key) - 1);
   } else if (e.key === "0") {
     goStage(9);
+  } else if (e.key === "-") {
+    goStage(10);
   }
 });
 
@@ -346,9 +352,7 @@ window.addEventListener("mousemove", (e) => {
 function resizeBg() {
   bgCanvas.width = window.innerWidth;
   bgCanvas.height = window.innerHeight;
-  // Keep the landscape slide and experiment link inside the projection area.
-  const scale = Math.min(1, innerWidth / 1280, innerHeight / 780);
-  document.getElementById("sc-viewport").style.zoom = innerWidth > 680 ? String(scale) : "";
+  applyViewportZoom();
 }
 window.addEventListener("resize", resizeBg);
 resizeBg();
@@ -381,7 +385,7 @@ function renderLoop(ts) {
     eyeYoukaiHero.setState({ speaking: false, mood: "smirk" });
     eyeFairyHero.render(now, dt);
     eyeYoukaiHero.render(now, dt);
-  } else if (curIdx === 6) {
+  } else if (curIdx === 7) {
     eyeFairyStage.setState({ speaking: false, mood: stageMood === "dying" ? "shaken" : "smug" });
     eyeYoukaiStage.setState({ speaking: stageMood !== "dying", mood: stageMood });
     eyeFairyStage.render(now, dt);

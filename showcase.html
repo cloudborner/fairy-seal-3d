@@ -5,28 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D — 投影全景展演</title>
   <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg?v=20261215" />
-  <link rel="stylesheet" href="./showcase.css?v=20261215_lab1" />
+  <link rel="stylesheet" href="./showcase.css?v=20261215_sc2" />
 </head>
 <body>
   <!-- 实时 3D 纵深走廊与星空视差背景 -->
   <canvas id="showcase-canvas"></canvas>
   <div class="ambient-vignette"></div>
 
-  <!-- 极简顶部左侧页码 + 右侧可收起控制抽屉（默认收起仅露向内箭头 ◀） -->
-  <header class="sc-topbar">
-    <div class="sc-brand">
-      <span class="sc-pulse-dot"></span>
-      <span id="sc-chapter-pill" class="sc-chapter-pill">01 / 10 · 序幕封面</span>
-    </div>
-  </header>
-
+  <!-- 右上可收起控制抽屉（默认收起仅露向内箭头 ◀） -->
   <div id="sc-drawer" class="sc-drawer collapsed">
     <button id="sc-drawer-toggle" class="sc-drawer-tab" type="button" title="展开/收起演示控制栏" aria-expanded="false">◀</button>
     <div class="sc-drawer-body">
       <button id="sc-btn-bgm" class="sc-btn" type="button">🎵 BGM: 关</button>
       <button id="sc-btn-fs" class="sc-btn primary" type="button">⛶ 全屏展示 (F)</button>
       <a class="sc-btn primary" href="./agent_lab.html">Agent 实验室 ↗</a>
-      <a class="sc-btn accent" href="./?v=20261209_v11">▶ 进入实机游戏</a>
+      <a class="sc-btn accent" href="./">▶ 进入实机游戏</a>
     </div>
   </div>
 
@@ -74,7 +67,61 @@
       </div>
     </section>
 
-    <!-- Stage 03: AI 在项目中的三大核心角色 -->
+    <!-- Stage 03: Agent 架构优势与 AI-Native 核心壁垒 -->
+    <section class="sc-stage stage-agent-arch" data-title="Agent 架构优势" data-accent="dual">
+      <div class="stage-head">
+        <div class="sc-eyebrow">AGENTIC ARCHITECTURE × AI-NATIVE GAMEPLAY</div>
+        <h2>完整 Agent 六维闭环 · 重新定义 AI 原生 3D 游戏</h2>
+      </div>
+      <div class="agent-arch-grid">
+        <article class="arch-card cyan">
+          <div class="arch-tag">01 · FOUNDATION MODEL</div>
+          <h3>大模型推理与 Function Calling</h3>
+          <p>DeepSeek 结构化工具决策与双后端同源 Deterministic Policy 离线策略引擎协同，在线离线零断点。</p>
+        </article>
+        <article class="arch-card blue">
+          <div class="arch-tag">02 · PERCEPTION &amp; GROUNDING</div>
+          <h3>实时战局感知与状态锚定</h3>
+          <p>持续编码 3D Telemetry 快照，实时读取 HP / MP / SP、6 类构装体态势、Boss 护盾与操作画像。</p>
+        </article>
+        <article class="arch-card cyan">
+          <div class="arch-tag">03 · STRUCTURED TOOL USE</div>
+          <h3>统一 Schema 契约与执行权</h3>
+          <p>基于 <code>agent_tools.json</code> 暴露 <b>9 大可执行游戏工具</b>，引力聚怪、破甲与空间裂隙直接改写战局。</p>
+        </article>
+        <article class="arch-card gold">
+          <div class="arch-tag">04 · CONTEXT MEMORY</div>
+          <h3>长短时记忆与叙事状态机</h3>
+          <p>跨波次玩家行为画像记忆、动态技能锻造词条记忆与 5 轮辩论状态机驱动，全程上下文连贯。</p>
+        </article>
+        <article class="arch-card crimson">
+          <div class="arch-tag">05 · PLANNING &amp; MULTI-AGENT</div>
+          <h3>自主规划与红蓝双智能体博弈</h3>
+          <p>蓝方 Fairy 自主巡检协同 QTE 对抗红方 Overlord 动态反制配兵，构建 Dual-Agent Adversarial Loop。</p>
+        </article>
+        <article class="arch-card gold">
+          <div class="arch-tag">06 · AGENTIC HARNESS</div>
+          <h3>工程级执行底座与护栏评测</h3>
+          <p><code>agent_runtime.mjs</code> 战前 Schema 校验、优先级抢占队列、Bounded Self-Correction 纠偏与独立 <b>Agent Lab</b> 评测矩阵。</p>
+        </article>
+      </div>
+      <div class="agent-edge-strip">
+        <div class="edge-card cyan">
+          <h4>告别写死刷怪表 → 红蓝双 Agent 实时博弈</h4>
+          <p>普通游戏靠静态脚本堆砌；本项目敌我双 AI 随玩家打法实时演化，每局都是活战局。</p>
+        </div>
+        <div class="edge-card gold">
+          <h4>告别“陪聊外壳” → 真工具执行与人机协同</h4>
+          <p>并非问答挂件，Fairy 掌握游戏内执行权限，听懂自然语言、主动做球 QTE 并可量化验真。</p>
+        </div>
+        <div class="edge-card crimson">
+          <h4>告别单线数值通关 → 多模态 × 涌现式多结局</h4>
+          <p>将 3D 体感结印、AI 战术协同与开放式叙事辩论融为一体，打造真正的 AI-Native 游戏范式。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stage 04: AI 在项目中的三大核心角色 -->
     <section class="sc-stage" data-title="AI 三大核心角色" data-accent="cyan">
       <div class="stage-head">
         <div class="sc-eyebrow">WHAT AI DOES IN THIS PROJECT</div>
@@ -94,7 +141,7 @@
         <div class="pillar-card gold">
           <div class="p-num">03 · 叙事与生成 AI</div>
           <h3>对话、语音与美术</h3>
-          <p>DeepSeek 开放式辩论决定结局；豆包 Seed-TTS 克隆配音；Nano Banana 绘制怪群。</p>
+          <p>DeepSeek 开放式辩论决定结局；豆包 Seed-TTS 克隆配音；GPT Image 2.6 绘制怪群与开场漫画。</p>
         </div>
       </div>
     </section>
@@ -150,9 +197,9 @@
           <p>Fairy 主动投下引力黑洞并标出金色协同线；玩家指向核心或贴线划过，立刻触发 <b>双子 X 空间裂隙</b> 并返还 SP！</p>
         </div>
         <div class="duo-card gold">
-          <div class="duo-tag">Boss ≤ 50% 血量触发</div>
-          <h3>90% 免伤盾 + AI 破译密码</h3>
-          <p>YouKai 半血展开 <b>90% 绝对减伤盾</b>；Fairy 破译出 <b>3 步符文序列</b>，玩家按序结印碎盾打出 <b>2.0×</b> 易伤！</p>
+          <div class="duo-tag">三关首领递进破译机制</div>
+          <h3>加密护盾 × AI 实时破译序列</h3>
+          <p>第 2 关机械领主展开 <b>2 步加密盾</b>、第 3 关 YouKai 半血展开 <b>90% 减伤与 3 步加密盾</b>；Fairy 实时破译符文序列，按序结印碎盾打出 <b>2.0×</b> 易伤！</p>
         </div>
       </div>
     </section>
@@ -206,7 +253,8 @@
             </div>
           </div>
           <div class="proj-btn-row">
-            <button class="sc-btn mood-btn active" data-mood="smirk" type="button">傲慢</button>
+            <button class="sc-btn mood-btn" data-mood="smug" type="button">常态</button>
+            <button class="sc-btn mood-btn active" data-mood="smirk" type="button">恶意</button>
             <button class="sc-btn mood-btn" data-mood="furious" type="button">暴怒</button>
             <button class="sc-btn mood-btn" data-mood="dying" type="button">熄灭</button>
           </div>
@@ -221,7 +269,7 @@
           <div class="et-head">三大分支结局 · 静待探索</div>
           <div class="et-item blue">ENDING 01 · 逻辑悖论：零度臣服</div>
           <div class="et-item red">ENDING 02 · 次元斩灭：静默协议</div>
-          <div class="et-item gold">HIDDEN ENDING 03 · 双生观测者</div>
+          <div class="et-item gold">ENDING 03 · 双生观测矩阵</div>
         </div>
       </div>
     </section>
@@ -258,11 +306,11 @@
       </div>
     </section>
 
-    <!-- Stage 09: 三档技能分化 & Nano Banana 原画怪群 -->
+    <!-- Stage 10: 三档技能分化 & GPT Image 2.6 原画怪群 -->
     <section class="sc-stage" data-title="技能分化与怪群" data-accent="amber">
       <div class="stage-head">
         <div class="sc-eyebrow">SKILL TRIAD &amp; AI ARTWORK</div>
-        <h2>三技能明确互补 · Nano Banana 生成怪群</h2>
+        <h2>三技能明确互补 · GPT Image 2.6 生成怪群</h2>
       </div>
       <div class="showcase-triad">
         <div class="tri-card v">
@@ -282,30 +330,23 @@
         <div class="mg-card"><img src="./assets/svg/enemy_tank.svg?v=20261215" alt="熔岩重甲" /><span>熔岩重甲巨蟹</span></div>
         <div class="mg-card"><img src="./assets/svg/enemy_insulator.svg?v=20261215" alt="绝缘甲虫" /><span>绝缘晶甲圣甲虫</span></div>
         <div class="mg-card"><img src="./assets/svg/enemy_splitter.svg?v=20261215" alt="裂变晶核" /><span>裂变双核魔偶</span></div>
-        <div class="mg-card"><img src="./assets/svg/enemy_boss.svg?v=20261215" alt="机械领主" /><span>第 3 波机械领主</span></div>
+        <div class="mg-card"><img src="./assets/svg/enemy_boss.svg?v=20261215" alt="机械领主" /><span>第 2 关首领 · 机械领主</span></div>
       </div>
     </section>
 
-    <!-- Stage 10: 实机体验启动页（极简无热键卡片） -->
+    <!-- Stage 11: 实机体验启动页（极简无热键卡片） -->
     <section class="sc-stage" data-title="现场实机体验" data-accent="dual">
       <div class="launchpad-wrap">
         <div class="sc-eyebrow">LIVE DEMO READY</div>
         <h2 class="launch-title">现在进入 3D 实机对战演示</h2>
         <div class="launch-cta">
-          <a class="sc-btn accent xl" href="./?v=20261209_v11">▶ 立即启动实机 3D 游戏</a>
+          <a class="sc-btn accent xl" href="./">▶ 立即启动实机 3D 游戏</a>
           <button class="sc-btn xl" data-jump="0" type="button">↺ 回到第一页</button>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- 底部大按钮翻页 -->
-  <footer class="sc-bottom">
-    <button id="sc-prev" class="sc-nav-btn" type="button">← 上一页</button>
-    <div id="sc-hint" class="sc-hint">← / → 翻页 · 滚轮切换 · F 全屏</div>
-    <button id="sc-next" class="sc-nav-btn" type="button">下一页 →</button>
-  </footer>
-
-  <script type="module" src="./showcase.js?v=20261215_lab1"></script>
+  <script type="module" src="./showcase.js?v=20261215_sc2"></script>
 </body>
 </html>

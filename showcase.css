@@ -32,19 +32,7 @@ html, body {
     linear-gradient(180deg, rgba(2, 5, 14, 0.72) 0%, rgba(2, 5, 14, 0.06) 18%, rgba(2, 5, 14, 0.06) 82%, rgba(2, 5, 14, 0.78) 100%);
 }
 
-/* 顶部极简演示栏 + 右上可收起控制抽屉（默认收起到最右侧仅露向内箭头 ◀） */
-.sc-topbar {
-  position: fixed;
-  top: 18px;
-  left: 28px;
-  z-index: 20;
-  pointer-events: none;
-}
-
-.sc-topbar .sc-brand {
-  pointer-events: auto;
-}
-
+/* 右上可收起控制抽屉（默认收起到最右侧仅露向内箭头 ◀） */
 .sc-drawer {
   position: fixed;
   top: 18px;
@@ -91,37 +79,6 @@ html, body {
   border: 2px solid rgba(56, 189, 248, 0.48);
   border-right: none;
   backdrop-filter: blur(10px);
-}
-
-.sc-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: rgba(6, 12, 26, 0.88);
-  border: 2px solid rgba(56, 189, 248, 0.45);
-  border-radius: 99px;
-  padding: 9px 20px;
-}
-
-.sc-pulse-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #38bdf8;
-  box-shadow: 0 0 12px #38bdf8;
-  animation: scPulse 1.4s infinite alternate;
-}
-
-@keyframes scPulse {
-  from { opacity: 0.5; transform: scale(0.88); }
-  to { opacity: 1; transform: scale(1.22); }
-}
-
-.sc-chapter-pill {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-  color: #f8fafc;
 }
 
 .sc-actions {
@@ -228,7 +185,7 @@ html, body {
 /* 主舞台容器 */
 .sc-viewport {
   position: fixed;
-  inset: 82px 64px 76px 64px;
+  inset: 34px 56px 34px 56px;
   z-index: 10;
   display: flex;
   align-items: center;
@@ -278,7 +235,7 @@ html, body {
 .sc-stage:first-child::before {
   content: "";
   position: absolute;
-  inset: -82px -64px -76px;
+  inset: -34px -56px -34px;
   z-index: -1;
   background: url("./assets/svg/title_plate.svg") center / cover no-repeat;
   opacity: .48;
@@ -364,21 +321,43 @@ html, body {
   gap: 16px;
 }
 
-/* Stage 02: 满屏纯享宣传片（无多余标题与按钮） */
+/* Stage 02: 满屏纯享宣传片（彻底铺满视口，无边框留白） */
 .stage-video {
   align-items: center;
   justify-content: center;
 }
 
 .video-theater-full {
-  width: 94vw;
-  max-width: 1700px;
-  height: 82vh;
-  border-radius: 16px;
-  overflow: hidden;
-  border: 3px solid rgba(244, 63, 94, 0.72);
+  width: 100%;
+  height: 100%;
   background: #000000;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85), 0 0 46px rgba(244, 63, 94, 0.25);
+}
+
+body.video-stage-active .ambient-vignette {
+  opacity: 0;
+}
+
+body.video-stage-active .sc-viewport {
+  inset: 0;
+  z-index: 15;
+}
+
+body.video-stage-active .video-theater-full {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+
+body.video-stage-active .sc-rail {
+  opacity: 0.22;
+  transition: opacity 0.2s ease;
+}
+
+body.video-stage-active .sc-rail:hover {
+  opacity: 1;
 }
 
 #pv-video {
@@ -387,6 +366,104 @@ html, body {
   display: block;
   object-fit: contain;
   background: #000000;
+}
+
+/* Stage 03: Agent 六维闭环与核心优势 */
+.stage-agent-arch .stage-head {
+  margin-bottom: 16px;
+}
+
+.agent-arch-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  max-width: 1380px;
+  margin: 0 auto 14px;
+  width: 100%;
+}
+
+.arch-card {
+  background: rgba(6, 12, 26, 0.92);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  border-radius: 16px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arch-card.blue { border-color: rgba(96, 165, 250, 0.58); }
+.arch-card.gold { border-color: rgba(250, 204, 21, 0.58); }
+.arch-card.crimson { border-color: rgba(244, 63, 94, 0.62); }
+
+.arch-tag {
+  font-family: Consolas, monospace;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  color: #67e8f9;
+}
+
+.arch-card.blue .arch-tag { color: #93c5fd; }
+.arch-card.gold .arch-tag { color: #fde047; }
+.arch-card.crimson .arch-tag { color: #fda4af; }
+
+.arch-card h3 {
+  font-size: clamp(19px, 1.55vw, 23px);
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.arch-card p {
+  font-size: clamp(14px, 1.12vw, 17px);
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.arch-card code {
+  font-family: Consolas, monospace;
+  font-size: 0.92em;
+  color: #67e8f9;
+}
+
+.arch-card b {
+  color: #f8fafc;
+}
+
+.agent-edge-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  max-width: 1380px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.edge-card {
+  background: rgba(8, 16, 34, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-left: 5px solid #38bdf8;
+  border-radius: 14px;
+  padding: 14px 18px;
+}
+
+.edge-card.gold { border-left-color: #facc15; }
+.edge-card.crimson { border-left-color: #f43f5e; }
+
+.edge-card h4 {
+  font-size: clamp(16px, 1.25vw, 19px);
+  font-weight: 900;
+  color: #67e8f9;
+  margin-bottom: 5px;
+}
+
+.edge-card.gold h4 { color: #fde047; }
+.edge-card.crimson h4 { color: #fda4af; }
+
+.edge-card p {
+  font-size: clamp(13.5px, 1.05vw, 15.5px);
+  line-height: 1.48;
+  color: #e2e8f0;
 }
 
 /* Stage 03: 三大 AI 支柱 */
@@ -881,43 +958,12 @@ html, body {
   gap: 18px;
 }
 
-/* 底部翻页 */
-.sc-bottom {
-  position: fixed;
-  bottom: 16px;
-  left: 28px;
-  right: 28px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sc-nav-btn {
-  padding: 10px 22px;
-  border-radius: 99px;
-  border: 2px solid rgba(56, 189, 248, 0.55);
-  background: rgba(6, 12, 26, 0.90);
-  color: #ffffff;
-  font-size: 17px;
-  font-weight: 800;
-  cursor: pointer;
-}
-.sc-nav-btn:hover { border-color: #38bdf8; }
-.sc-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-
-.sc-hint {
-  font-size: 16px;
-  font-weight: 700;
-  color: #cbd5e1;
-}
-
 @media (max-width: 680px) {
   .sc-stage { overflow-y: auto; justify-content: safe center; }
   .sc-viewport { inset-inline: 28px; }
   .hero-layout { grid-template-columns: 1fr; }
   .hero-eye-col { display: none; }
-  .pillars-3, .duo-cards, .zzz-proj-grid, .lab-grid, .showcase-triad, .mob-gallery-4 {
+  .agent-arch-grid, .agent-edge-strip, .pillars-3, .duo-cards, .zzz-proj-grid, .lab-grid, .showcase-triad, .mob-gallery-4 {
     grid-template-columns: 1fr;
   }
   .agent-flow { grid-template-columns: 1fr; }
