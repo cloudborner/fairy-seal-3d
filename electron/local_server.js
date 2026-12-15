@@ -179,6 +179,10 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
   const strat = ["balanced", "defend", "overdrive", "snipe"].includes(strategy) ? strategy : "balanced";
 
   if (t) {
+    // Keep explicit requests separate from automatic tactics, as in server.py.
+    if (/不要|不用|不许|不准|不想|不需要|不放|不开|禁止|停止|暂停|取消|别|暂缓|先不|关闭|保留|停下|住手|留着|[?？]|能否|怎么办|多少|怎么|是否|吗|\b(?:stop|cancel|don't|do not|never)\b/.test(t)) {
+      return {source:"local", no_action:true, thought:"未确认执行意图，本次不调用工具。", tool_calls:[]};
+    }
     if (/(引力|聚怪|做球|划线|连携|配合)/.test(t)) {
       return {
         source: "local",
@@ -217,14 +221,14 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         tool_calls: [{ name: "tactical_freeze", args: { duration: 3.5 } }],
       };
     }
-    if (/(陨星|火|爆|轰|z)/.test(t)) {
+    if (/(陨星|火球|烈焰|轰炸|\bz\b)/.test(t)) {
       return {
         source: "local",
         thought: "按指令尝试施放烈焰火球。",
         tool_calls: [{ name: "cast_spell", args: { glyph: "Z" } }],
       };
     }
-    if (/(雷|电|w)/.test(t)) {
+    if (/(雷|闪电|\bw\b)/.test(t)) {
       return {
         source: "local",
         thought: "按指令尝试施放连锁雷暴。",
@@ -259,7 +263,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         ],
       };
     }
-    if (/(清|打|杀|炮|掩护|浮游)/.test(t)) {
+    if (/(清怪|清理|清场|打击|攻击|击杀|点杀|炮|掩护|浮游)/.test(t)) {
       const tk = kinds.has("disruptor") ? "disruptor" : "nearest";
       return {
         source: "local",
@@ -267,6 +271,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         tool_calls: [{ name: "deploy_drone_strike", args: { target_kind: tk, count: 3 } }],
       };
     }
+    return {source:"local", no_action:true, thought:"未识别战术指令，请说明要执行的动作。", tool_calls:[]};
   }
 
   if (strat === "defend") {

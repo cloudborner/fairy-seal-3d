@@ -17,9 +17,9 @@ let busy = false;
 const history = [];
 const eye = new DynamicAiEye(el("eye"), "fairy");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-let time = 0;
+let time = 0, eyeVisible = false;
 function animate(ts) {
-  if (el("simulator").hidden || document.hidden) return;
+  if (!eyeVisible || el("simulator").hidden || document.hidden) return;
   if (ts - time >= (busy ? 33 : 65) || !time) {
     eye.setState({speaking:busy, mood:"smug"});
     eye.render(ts / 1000, Math.min(.08, (ts - time) / 1000));
@@ -35,7 +35,11 @@ function resume() {
 }
 document.addEventListener("visibilitychange", resume);
 reduced.addEventListener("change", resume);
-resume();
+// A closed presentation dialog hides its iframe without firing visibilitychange.
+new IntersectionObserver(([entry]) => {
+  eyeVisible = entry.isIntersecting;
+  resume();
+}).observe(el("eye"));
 
 for (const [key, caption, tone, max] of [["hp","HP","#ff8699",100],["shield","护盾","#70ebe9",80],["mp","MP","#72afff",100],["sp","SP","#c3a0ff",100]]) {
   const row = node("label","","meter");
@@ -93,7 +97,8 @@ function preview() {
 }
 el("strategy").onchange = el("command").oninput = preview;
 el("reset").onclick = () => load(initial);
-load(initial);
+// Preserve input entered while the module and its imports were loading.
+load({...initial, text:el("command").value, strategy:el("strategy").value});
 
 async function simulate(s) {
   const state = {...s, enemy_count:s.kinds.length, enemy_kinds:s.kinds, wave:1, boss_alive:false,
@@ -107,7 +112,9 @@ async function simulate(s) {
       body:JSON.stringify({local_only:true, trigger:s.text ? "command" : "auto", state, text:s.text, strategy:s.strategy}),
       signal:controller.signal});
     d = await res.json();
-    if (!res.ok || !d.ok || d.source !== "local" || !d.tool_calls?.length) throw Error("decision");
+    if (!res.ok || !d.ok || d.source !== "local" || !Array.isArray(d.tool_calls) || (!d.no_action && !d.tool_calls.length)) throw Error("decision");
+    if (d.no_action) return {s, results:[], state, thought:d.thought, ms:Math.round(performance.now()-start),
+      actions:"未调用工具", feedback:"战局未变化"};
   } finally { clearTimeout(timer); }
   const results = resolveActions(d.tool_calls, () => state, call => {
     const support = applySupport(call,state);
@@ -170,6 +177,8 @@ el("order").onsubmit = async e => {
     trace(s,"本地服务不可用，请检查展演服务后重试。","未调用","未写入记录");
   } finally { lock(false); }
 };
+
+el("run").disabled = false;
 
 function showSuite(on) {
   el("matrix").hidden = !on;

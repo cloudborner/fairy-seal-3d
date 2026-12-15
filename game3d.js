@@ -5213,7 +5213,7 @@ async function runAgentOrder({trigger, text, wave, run, at}, signal) {
           memory:game.agentMemory.slice(-6), prev_profile:game.playerProfile, state:snap}),
       });
       data = await resp.json();
-      if (!resp.ok || !data?.ok || !["local", "llm"].includes(data.source) || !Array.isArray(data.tool_calls) || !data.tool_calls.length) data = null;
+      if (!resp.ok || !data?.ok || !["local", "llm"].includes(data.source) || !Array.isArray(data.tool_calls) || (!data.tool_calls.length && !data.no_action)) data = null;
     } catch { data = null; }
     if (!current()) {
       if (!signal.aborted && text && game.state === "playing") appendAgentLog("战况已变化，旧指令已撤销", "sys");
@@ -5221,6 +5221,12 @@ async function runAgentOrder({trigger, text, wave, run, at}, signal) {
     }
     const source = data?.source || "client";
     recordApiTelemetry("decide", data || {source}, Math.round(performance.now() - t0));
+    if (data?.no_action) {
+      game.lastTrace = {source, sense:senseTxt, thought:data.thought, tools:"无", feedback:"未执行"};
+      renderAgentInspector();
+      appendAgentLog(data.thought, "sys");
+      return;
+    }
     const results = resolveActions(data?.tool_calls || [], buildBattleSnapshot, performAgentAction, current, !data);
     game.runAgentCalls++;
     for (const r of results) {
@@ -8347,4 +8353,5 @@ function drawRiftDebris(ctx, ra, dt, now, u, openRatio, cheapGlow) {
 
 }
 
+if (location.hash === "#stages") openStageSelect();
 requestAnimationFrame(animate);

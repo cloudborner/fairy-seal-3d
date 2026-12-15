@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D — 投影全景展演</title>
   <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg?v=20261215" />
-  <link rel="stylesheet" href="./showcase.css?v=20261215_sc6" />
+  <link rel="stylesheet" href="./showcase.css?v=20261215_stage7" />
 </head>
 <body>
   <!-- 实时 3D 纵深走廊与星空视差背景 -->
@@ -23,10 +23,10 @@
     </div>
   </div>
 
-  <!-- 右侧 10 幕导览点 -->
+  <!-- 右侧 11 幕导览点 -->
   <nav id="sc-rail" class="sc-rail" aria-label="展演章节导航"></nav>
 
-  <!-- 10 幕投影大字展演舞台 -->
+  <!-- 11 幕投影大字展演舞台 -->
   <main id="sc-viewport" class="sc-viewport">
     <!-- Stage 01: 剧场封面 -->
     <section class="sc-stage active" data-title="序幕封面" data-accent="dual">
@@ -39,13 +39,11 @@
         </div>
 
         <div class="hero-core">
-          <div class="sc-eyebrow">SKYDESK · 3D GESTURE × DUAL AI GAME</div>
+          <div class="sc-eyebrow">人工智能导论　/　项目答辩</div>
           <h1 class="hero-title">FAIRY 结印防线 <span class="g-3d">3D</span></h1>
-          <p class="hero-lead">隔空单手结印 × 双智能体协同与战术博弈</p>
-          <div class="hero-tags">
-            <span>🎮 游戏 Agent 协同</span>
-            <span>🧠 玩家行为分析</span>
-            <span>🎙 叙事辩论与克隆语音</span>
+          <p class="hero-lead">隔空结印，和 AI 副官一起守住核心</p>
+          <div class="hero-cta">
+            <button id="sc-start-tour" class="sc-btn primary" type="button">播放宣传片　▶</button>
           </div>
         </div>
 
@@ -64,16 +62,17 @@
         <video id="pv-video" controls playsinline preload="metadata">
           <source src="./assets/video/pv_final_1080p.mp4" type="video/mp4" />
         </video>
+        <button class="sc-btn primary" type="button" id="pv-next" data-jump="2" hidden>继续展演 →</button>
       </div>
     </section>
 
-    <!-- Stage 03: 核心 Agent 六维放射架构图 -->
-    <section class="sc-stage stage-agent-arch" data-title="Agent 架构优势" data-accent="dual">
+    <!-- Stage 03: 游戏智能体的六个模块图 -->
+    <section class="sc-stage stage-agent-arch" data-title="智能体架构" data-accent="dual">
       <div class="stage-head">
-        <h2>核心 Agent 六维放射架构</h2>
+        <h2>游戏智能体的六个模块</h2>
       </div>
       <div class="radial-stage">
-        <svg id="agent-radial-svg" class="agent-radial-svg" viewBox="0 0 1240 660" role="img" aria-label="核心 Agent 六维放射架构图">
+        <svg id="agent-radial-svg" class="agent-radial-svg" viewBox="0 0 1240 660" role="img" aria-label="游戏智能体的六个模块图">
           <defs>
             <radialGradient id="rg-core" cx="50%" cy="45%" r="65%">
               <stop offset="0%" stop-color="#0d224a" />
@@ -148,67 +147,67 @@
             <g class="rad-node l2" data-branch="model" transform="translate(198,62)">
               <circle r="57" fill="url(#rg-cyan)" stroke="#38bdf8" stroke-width="3" />
               <text class="rn-title" y="-12">DeepSeek</text>
-              <text class="rn-sub" y="18" fill="#bae6fd">FuncCall</text>
+              <text class="rn-sub" y="18" fill="#bae6fd">工具调用</text>
             </g>
             <g class="rad-node l2" data-branch="model" transform="translate(120,158)">
               <circle r="57" fill="url(#rg-cyan)" stroke="#38bdf8" stroke-width="3" />
-              <text class="rn-title" y="-12">双端离线</text>
-              <text class="rn-sub" y="18" fill="#bae6fd">零断点</text>
+              <text class="rn-title" y="-12">本地策略</text>
+              <text class="rn-sub" y="18" fill="#bae6fd">离线回退</text>
             </g>
 
             <g class="rad-node l2" data-branch="perception" transform="translate(64,268)">
               <circle r="57" fill="url(#rg-blue)" stroke="#60a5fa" stroke-width="3" />
               <text class="rn-title" y="-12">战局快照</text>
-              <text class="rn-sub" y="18" fill="#dbeafe">遥测感知</text>
+              <text class="rn-sub" y="18" fill="#dbeafe">血量资源</text>
             </g>
             <g class="rad-node l2" data-branch="perception" transform="translate(64,392)">
               <circle r="57" fill="url(#rg-blue)" stroke="#60a5fa" stroke-width="3" />
               <text class="rn-title" y="-12">行为画像</text>
-              <text class="rn-sub" y="18" fill="#dbeafe">招式学习</text>
+              <text class="rn-sub" y="18" fill="#dbeafe">技能偏好</text>
             </g>
 
             <g class="rad-node l2" data-branch="tools" transform="translate(120,502)">
               <circle r="57" fill="url(#rg-teal)" stroke="#2dd4bf" stroke-width="3" />
-              <text class="rn-title" y="-12">9 大工具</text>
-              <text class="rn-sub" y="18" fill="#ccfbf1">Schema</text>
+              <text class="rn-title" y="-12">九种工具</text>
+              <text class="rn-sub" y="18" fill="#ccfbf1">参数约束</text>
             </g>
             <g class="rad-node l2" data-branch="tools" transform="translate(198,598)">
               <circle r="57" fill="url(#rg-teal)" stroke="#2dd4bf" stroke-width="3" />
-              <text class="rn-title" y="-12">协同破盾</text>
-              <text class="rn-sub" y="18" fill="#ccfbf1">引力QTE</text>
+              <text class="rn-title" y="-12">执行反馈</text>
+              <text class="rn-sub" y="18" fill="#ccfbf1">实际增益</text>
             </g>
 
             <g class="rad-node l2" data-branch="memory" transform="translate(1042,62)">
               <circle r="57" fill="url(#rg-gold)" stroke="#facc15" stroke-width="3" />
-              <text class="rn-title" y="-12">跨波记忆</text>
-              <text class="rn-sub" y="18" fill="#fef08a">技能锻造</text>
+              <text class="rn-title" y="-12">局内记忆</text>
+              <text class="rn-sub" y="18" fill="#fef08a">近期战果</text>
             </g>
             <g class="rad-node l2" data-branch="memory" transform="translate(1120,158)">
               <circle r="57" fill="url(#rg-gold)" stroke="#facc15" stroke-width="3" />
-              <text class="rn-title" y="-12">五轮辩论</text>
-              <text class="rn-sub" y="18" fill="#fef08a">三大结局</text>
+              <text class="rn-title" y="-12">跨局记忆</text>
+              <text class="rn-sub" y="18" fill="#fef08a">玩家画像</text>
             </g>
 
             <g class="rad-node l2" data-branch="planning" transform="translate(1176,268)">
               <circle r="57" fill="url(#rg-crimson)" stroke="#fb7185" stroke-width="3" />
-              <text class="rn-title" y="-12">红蓝对抗</text>
-              <text class="rn-sub" y="18" fill="#ffe4e6">双智博弈</text>
+              <text class="rn-title" y="-12">蓝方协同</text>
+              <text class="rn-sub" y="18" fill="#ffe4e6">战术选择</text>
             </g>
             <g class="rad-node l2" data-branch="planning" transform="translate(1176,392)">
               <circle r="57" fill="url(#rg-crimson)" stroke="#fb7185" stroke-width="3" />
-              <text class="rn-title" y="-12">动态反制</text>
-              <text class="rn-sub" y="18" fill="#ffe4e6">非死脚本</text>
+              <text class="rn-title" y="-12">红方反制</text>
+              <text class="rn-sub" y="18" fill="#ffe4e6">动态配兵</text>
             </g>
 
             <g class="rad-node l2" data-branch="harness" transform="translate(1120,502)">
               <circle r="57" fill="url(#rg-violet)" stroke="#a78bfa" stroke-width="3" />
-              <text class="rn-title" y="-12">校验纠偏</text>
-              <text class="rn-sub" y="18" fill="#ede9fe">抢占队列</text>
+              <text class="rn-title" y="-12">指令调度</text>
+              <text class="rn-sub" y="18" fill="#ede9fe">紧急优先</text>
             </g>
             <g class="rad-node l2" data-branch="harness" transform="translate(1042,598)">
               <circle r="57" fill="url(#rg-violet)" stroke="#a78bfa" stroke-width="3" />
-              <text class="rn-title" y="-12">评测矩阵</text>
-              <text class="rn-sub" y="18" fill="#ede9fe">AgentLab</text>
+              <text class="rn-title" y="-12">校验纠错</text>
+              <text class="rn-sub" y="18" fill="#ede9fe">失败补救</text>
             </g>
           </g>
 
@@ -217,12 +216,12 @@
             <g class="rad-node l1" data-branch="model" transform="translate(370,128)">
               <circle r="76" fill="url(#rg-cyan)" stroke="#38bdf8" stroke-width="3.8" filter="url(#node-glow)" />
               <text class="rn-en" y="-20" fill="#67e8f9">MODEL</text>
-              <text class="rn-zh" y="18">推理大脑</text>
+              <text class="rn-zh" y="18">模型推理</text>
             </g>
             <g class="rad-node l1" data-branch="perception" transform="translate(318,330)">
               <circle r="76" fill="url(#rg-blue)" stroke="#60a5fa" stroke-width="3.8" filter="url(#node-glow)" />
               <text class="rn-en" y="-20" fill="#93c5fd">PERCEPTION</text>
-              <text class="rn-zh" y="18">实时感知</text>
+              <text class="rn-zh" y="18">环境感知</text>
             </g>
             <g class="rad-node l1" data-branch="tools" transform="translate(370,532)">
               <circle r="76" fill="url(#rg-teal)" stroke="#2dd4bf" stroke-width="3.8" filter="url(#node-glow)" />
@@ -232,17 +231,17 @@
             <g class="rad-node l1" data-branch="memory" transform="translate(870,128)">
               <circle r="76" fill="url(#rg-gold)" stroke="#facc15" stroke-width="3.8" filter="url(#node-glow)" />
               <text class="rn-en" y="-20" fill="#fde047">MEMORY</text>
-              <text class="rn-zh" y="18">记忆状态</text>
+              <text class="rn-zh" y="18">战术记忆</text>
             </g>
             <g class="rad-node l1" data-branch="planning" transform="translate(922,330)">
               <circle r="76" fill="url(#rg-crimson)" stroke="#fb7185" stroke-width="3.8" filter="url(#node-glow)" />
               <text class="rn-en" y="-20" fill="#fda4af">PLANNING</text>
-              <text class="rn-zh" y="18">博弈规划</text>
+              <text class="rn-zh" y="18">战术规划</text>
             </g>
             <g class="rad-node l1" data-branch="harness" transform="translate(870,532)">
               <circle r="76" fill="url(#rg-violet)" stroke="#a78bfa" stroke-width="3.8" filter="url(#node-glow)" />
               <text class="rn-en" y="-20" fill="#c4b5fd">HARNESS</text>
-              <text class="rn-zh" y="18">工程护栏</text>
+              <text class="rn-zh" y="18">运行框架</text>
             </g>
           </g>
 
@@ -250,132 +249,113 @@
           <g id="rad-core-node" class="rad-core-node" transform="translate(620,330)">
             <circle class="rad-core-orbit" r="112" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-dasharray="12 10" opacity="0.7" />
             <circle r="98" fill="url(#rg-core)" stroke="#67e8f9" stroke-width="4.2" filter="url(#node-glow)" />
-            <text class="rc-title" y="-16">核心 AGENT</text>
-            <text class="rc-sub" y="24">AI-NATIVE 双核</text>
+            <foreignObject x="-82" y="-82" width="164" height="164">
+              <canvas xmlns="http://www.w3.org/1999/xhtml" id="core-eye" width="360" height="360"></canvas>
+            </foreignObject>
           </g>
         </svg>
-        <div id="radial-caption" class="radial-caption">悬停或点击任意分支 · 一眼看懂 AI-Native 实战优势（告别静态脚本与陪聊外壳）</div>
+        <div class="radial-foot">
+          <div id="radial-caption" class="radial-caption" aria-live="polite">点选分支查看职责，点击蓝瞳回到总览</div>
+          <button type="button" class="sc-btn primary" id="play-cycle">演示一次决策 ▶</button>
+        </div>
       </div>
     </section>
 
-    <!-- Stage 04: AI 在项目中的三大核心角色 -->
-    <section class="sc-stage" data-title="AI 三大核心角色" data-accent="cyan">
-      <div class="stage-head">
-        <div class="sc-eyebrow">WHAT AI DOES IN THIS PROJECT</div>
-        <h2>AI 不是装饰，而是驱动整个战局的三大引擎</h2>
-      </div>
+    <!-- Stage 04 -->
+    <section class="sc-stage" data-title="三位角色" data-accent="dual">
+      <div class="stage-head"><h2>同一场战斗，三种角色</h2></div>
       <div class="pillars-3">
         <div class="pillar-card blue">
-          <div class="p-num">01 · 游戏 Agent</div>
-          <h3>蓝方副官 Fairy</h3>
-          <p>实时读懂战局快照，从 <b>9 种战术工具</b> 中按需选择，聚怪、补给、保护核心。</p>
-        </div>
-        <div class="pillar-card red">
-          <div class="p-num">02 · 行为学习导演</div>
-          <h3>红方中枢 Overlord</h3>
-          <p>每波统计玩家画符与裂隙习惯，<b>学习弱点</b>并动态调整下一波怪群与强度。</p>
+          <canvas id="ally-portrait" width="320" height="320"></canvas>
+          <div class="p-num">蓝方副官</div><h3>Fairy</h3>
+          <p>根据核心血量和敌军阵容，从九种工具中选择支援行动。</p>
         </div>
         <div class="pillar-card gold">
-          <div class="p-num">03 · 叙事与生成 AI</div>
-          <h3>对话、语音与美术</h3>
-          <p>DeepSeek 开放式辩论决定结局；豆包 Seed-TTS 克隆配音；GPT Image 2.6 绘制怪群与开场漫画。</p>
+          <img src="./assets/svg/enemy_boss.svg" alt="机械领主">
+          <div class="p-num">敌军导演</div><h3>Overlord</h3>
+          <p>统计每波的技能使用次数，调整下一波的兵种和强度。</p>
+        </div>
+        <div class="pillar-card red">
+          <canvas id="rival-portrait" width="320" height="320"></canvas>
+          <div class="p-num">入侵者</div><h3>YouKai</h3>
+          <p>回应玩家的对话选择，<br>通过首领战考验人机配合。</p>
         </div>
       </div>
     </section>
 
-    <!-- Stage 04: 游戏 Agent 闭环（Fairy） -->
-    <section class="sc-stage" data-title="游戏 Agent 闭环" data-accent="cyan">
+    <!-- Stage 05 -->
+    <section class="sc-stage" data-title="Agent 决策闭环" data-accent="cyan">
       <div class="stage-head">
-        <div class="sc-eyebrow">AUTONOMOUS GAME AGENT · FAIRY</div>
-        <h2>游戏 Agent 工作闭环：感知战局 → 自主决策 → 调用游戏工具</h2>
+        <div class="sc-eyebrow">FAIRY　/　本地策略演示</div>
+        <h2>核心告急，Fairy 会先做什么？</h2>
       </div>
       <div class="agent-flow">
-        <button class="flow-step active" data-flow="sense" type="button">
-          <span class="f-idx">①</span>
-          <h3>战局感知</h3>
-          <p>读取 HP / MP / SP 与在场兵种</p>
-        </button>
+        <button class="flow-step" data-flow="sense"><span class="f-idx">01</span><h3>读取战况</h3><p>HP 40 · 护盾 0</p></button>
         <div class="flow-arrow">→</div>
-        <button class="flow-step" data-flow="think" type="button">
-          <span class="f-idx">②</span>
-          <h3>模型或本地策略</h3>
-          <p>Function Calling 选择战术工具</p>
-        </button>
+        <button class="flow-step" data-flow="think"><span class="f-idx">02</span><h3>判断优先级</h3><p>评估核心与敌军威胁</p></button>
         <div class="flow-arrow">→</div>
-        <button class="flow-step" data-flow="act" type="button">
-          <span class="f-idx">③</span>
-          <h3>工具执行</h3>
-          <p>9 项游戏内技能直接改变战局</p>
-        </button>
+        <button class="flow-step" data-flow="act"><span class="f-idx">03</span><h3>调用工具</h3><p>检查参数和执行条件</p></button>
         <div class="flow-arrow">→</div>
-        <button class="flow-step" data-flow="coop" type="button">
-          <span class="f-idx">④</span>
-          <h3>语音 / 指令交互</h3>
-          <p>自主巡检 + 玩家实时打字语音指挥</p>
-        </button>
+        <button class="flow-step" data-flow="verify"><span class="f-idx">04</span><h3>核对战果</h3><p>记录实际资源变化</p></button>
       </div>
       <div class="flow-spotlight" id="flow-spotlight">
+        <div><div class="sp-label" id="flow-sp-label"></div><div class="sp-text" id="flow-sp-text" aria-live="polite"></div></div>
         <a class="sc-btn primary lab-link" href="./agent_lab.html">打开 Agent 实验室 ↗</a>
-        <div class="sp-label" id="flow-sp-label">① 实时战局感知 · PERCEPTION</div>
-        <div class="sp-text" id="flow-sp-text">周期巡检或响应指令时打包快照：玩家血蓝 SP、在场怪群类型、最近威胁距离及 Boss 护盾状态。</div>
       </div>
     </section>
 
-    <!-- Stage 05: Agent × 人类 双向协同高光 -->
-    <section class="sc-stage" data-title="Agent × 人机协同" data-accent="dual">
-      <div class="stage-head">
-        <div class="sc-eyebrow">HUMAN × AGENT SYNERGY</div>
-        <h2>不是“替你打”，而是 Fairy 与玩家真正打配合</h2>
-      </div>
+    <!-- Stage 06 -->
+    <section class="sc-stage" data-title="人机协同" data-accent="dual">
+      <div class="stage-head"><div class="sc-eyebrow">战斗机制示意</div><h2>Fairy 提供线索，玩家完成关键一击</h2></div>
       <div class="duo-cards">
         <div class="duo-card cyan">
-          <div class="duo-tag">YouKai Boss 战专属</div>
-          <h3>引力聚怪做球 + 金色 QTE</h3>
-          <p>Fairy 主动投下引力黑洞并标出金色协同线；玩家指向核心或贴线划过，立刻触发 <b>双子 X 空间裂隙</b> 并返还 SP！</p>
+          <div class="duo-tag">YouKai 首领战</div>
+          <svg viewBox="0 0 520 190" class="battle-viz" aria-label="沿金色协同线划过，触发双裂隙">
+            <circle cx="260" cy="95" r="73" stroke="#67e8f9" stroke-dasharray="2 7" stroke-width="3" fill="#163057"/>
+            <circle cx="260" cy="95" r="43" stroke="#fbd778" fill="#442d53" stroke-width="3"/>
+            <path d="M68 161L452 29" stroke="#ffdd82" stroke-width="3" stroke-dasharray="9 5"/>
+            <circle class="cue-dot" cx="68" cy="161" r="8" fill="#fff3bd"/>
+            <path class="rift-demo" d="M68 161L452 29M68 29L452 161" stroke="#aafaff" stroke-width="6"/>
+          </svg>
+          <h3>与 Fairy 合击</h3>
+          <p>指向中心或沿金线划过，<br>触发 <b>双重裂隙</b> 并返还部分 SP。</p>
         </div>
         <div class="duo-card gold">
-          <div class="duo-tag">三关首领递进破译机制</div>
-          <h3>加密护盾 × AI 实时破译序列</h3>
-          <p>第 2 关机械领主展开 <b>2 步加密盾</b>、第 3 关 YouKai 半血展开 <b>90% 减伤与 3 步加密盾</b>；Fairy 实时破译符文序列，按序结印碎盾打出 <b>2.0×</b> 易伤！</p>
+          <div class="duo-tag">加密护盾</div>
+          <svg viewBox="0 0 520 190" class="battle-viz" aria-label="依次完成三个符文的破盾示例">
+            <path d="M40 95H480" stroke="#fed775" stroke-dasharray="3 6" stroke-width="2"/>
+            <g><circle cx="104" cy="95" r="55"/><path d="M78 70L104 120L130 70"/></g>
+            <g><circle cx="260" cy="95" r="55"/><path d="M226 70L242 120L260 86L278 120L294 70"/></g>
+            <g><circle cx="416" cy="95" r="55"/><path d="M393 70H439L393 120H439"/></g>
+          </svg>
+          <h3>按提示顺序结印</h3>
+          <p>机械领主两步，YouKai 三步。<br>破盾后可短时造成 <b>双倍伤害</b>。</p>
         </div>
       </div>
     </section>
 
-    <!-- Stage 06: 实时学习玩家行为与动态调优 -->
-    <section class="sc-stage" data-title="学习玩家行为" data-accent="amber">
-      <div class="stage-head">
-        <div class="sc-eyebrow">ADAPTIVE BEHAVIOR LEARNING</div>
-        <h2>红方 AI 分析玩家打法，动态调整怪物与战斗节奏</h2>
-      </div>
-      <div class="adapt-list">
-        <button class="adapt-row active" data-adapt="w" type="button">
-          <span class="ar-left">玩家频繁用 <b>W 雷暴</b> 清场</span>
-          <span class="ar-mid">→</span>
-          <span class="ar-right">派出 <b>绝缘甲虫</b>（抗雷 -40%，逼玩家用 V 寒冰碎甲）</span>
-        </button>
-        <button class="adapt-row" data-adapt="v" type="button">
-          <span class="ar-left">玩家频繁用 <b>V 寒冰</b> 控场</span>
-          <span class="ar-mid">→</span>
-          <span class="ar-right">派出 <b>相位幽灵</b>（高速闪烁，需要 Fairy 锁定瘫痪）</span>
-        </button>
-        <button class="adapt-row" data-adapt="ult" type="button">
-          <span class="ar-left">玩家频繁放 <b>空间裂隙大招</b></span>
-          <span class="ar-mid">→</span>
-          <span class="ar-right">派出 <b>SP 干扰塔</b>（在场压制 SP 充能，鼓励优先点杀）</span>
-        </button>
-        <button class="adapt-row" data-adapt="pace" type="button">
-          <span class="ar-left">速通连胜 <b>/</b> 残血危急时刻</span>
-          <span class="ar-mid">→</span>
-          <span class="ar-right">动态调整兵种强度上限；<b>HP &lt; 50%</b> 激活超频加速回蓝回 SP</span>
-        </button>
+    <!-- Stage 07 -->
+    <section class="sc-stage" data-title="动态配兵" data-accent="amber">
+      <div class="stage-head"><div class="sc-eyebrow">OVERLORD　/　本地配兵示例</div><h2>换一种打法，下一波会有什么变化？</h2></div>
+      <div class="counter-grid">
+        <div class="adapt-list">
+          <button class="adapt-row" data-adapt="w">主用雷暴</button>
+          <button class="adapt-row" data-adapt="v">主用寒冰</button>
+          <button class="adapt-row" data-adapt="ult">多次释放裂隙</button>
+        </div>
+        <div class="counter-plan" aria-live="polite">
+          <h3>本波技能使用次数</h3><div id="spell-bars"></div>
+          <h3>下一波阵容</h3><div id="roster"></div>
+          <p id="counter-tip"></p>
+        </div>
       </div>
     </section>
 
-    <!-- Stage 07: 双 AI 语音试听 & 三结局悬念标题（不剧透达成条件） -->
+    <!-- Stage 08: 角色语音与结局标题 -->
     <section class="sc-stage" data-title="双 AI 语音与多结局" data-accent="crimson">
       <div class="stage-head">
-        <div class="sc-eyebrow">DUAL AI DIALOGUE × SEED-TTS</div>
-        <h2>绝区零双 AI 对峙 · 豆包克隆语音与三大分支结局</h2>
+        <div class="sc-eyebrow">角色语音　/　豆包 Seed-TTS</div>
+        <h2>Fairy 与 YouKai 的对话</h2>
       </div>
       <div class="zzz-proj-grid">
         <div class="zzz-proj-left">
@@ -403,7 +383,7 @@
         </div>
 
         <div class="endings-titles-only">
-          <div class="et-head">三大分支结局 · 静待探索</div>
+          <div class="et-head">三种结局</div>
           <div class="et-item blue">ENDING 01 · 逻辑悖论：零度臣服</div>
           <div class="et-item red">ENDING 02 · 次元斩灭：静默协议</div>
           <div class="et-item gold">ENDING 03 · 双生观测矩阵</div>
@@ -411,28 +391,28 @@
       </div>
     </section>
 
-    <!-- Stage 08: 四态手势隔离 & 现场可画符沙盒 -->
+    <!-- Stage 09: 四态手势隔离 & 现场可画符沙盒 -->
     <section class="sc-stage" data-title="手势与画符体验" data-accent="cyan">
       <div class="stage-head">
-        <div class="sc-eyebrow">GESTURE ISOLATION × LIVE SANDBOX</div>
-        <h2>四态手势物理隔离（支持左手模式）· 右侧可现场画符</h2>
+        <div class="sc-eyebrow">单手识别　/　支持左手模式</div>
+        <h2>四种手势，四种操作</h2>
       </div>
       <div class="lab-grid">
         <div class="gesture-big-list">
-          <div class="gb-item"><span>☝ 单指</span><b>纯普通攻击（不触发画符）</b></div>
-          <div class="gb-item"><span>✌ 双指</span><b>进入结印 · 画 V / Z / W</b></div>
-          <div class="gb-item"><span>🖐 五指</span><b>直接展开六棱能量护盾</b></div>
-          <div class="gb-item"><span>🤏 捏指</span><b>满 SP 横拉撕开空间裂隙</b></div>
+          <div class="gb-item"><span>单指</span><b>指向目标，持续攻击</b></div>
+          <div class="gb-item"><span>双指</span><b>画出 V、Z 或 W</b></div>
+          <div class="gb-item"><span>五指</span><b>展开护盾并恢复生命</b></div>
+          <div class="gb-item"><span>捏指</span><b>SP 满时横拉释放裂隙</b></div>
         </div>
 
         <div class="rune-lab">
           <div class="rune-lab-head">
-            <span>REAL-TIME RECOGNIZER</span>
+            <span>轨迹识别 · 鼠标或触控</span>
             <button id="rune-clear" class="sc-btn" type="button">清空</button>
           </div>
           <canvas id="rune-lab-canvas" width="520" height="320"></canvas>
           <div class="rune-lab-foot">
-            <div id="rune-result" class="rune-result">在此手绘 <b>V / Z / W</b> 实时测试</div>
+            <div id="rune-result" class="rune-result">在画板上画符，或点选示例</div>
             <div class="rune-presets">
               <button class="sc-btn preset-btn" data-preset="V" type="button">V</button>
               <button class="sc-btn preset-btn" data-preset="Z" type="button">Z</button>
@@ -443,47 +423,51 @@
       </div>
     </section>
 
-    <!-- Stage 10: 三档技能分化 & GPT Image 2.6 原画怪群 -->
+    <!-- Stage 10: 符文与敌军 -->
     <section class="sc-stage" data-title="技能分化与怪群" data-accent="amber">
       <div class="stage-head">
-        <div class="sc-eyebrow">SKILL TRIAD &amp; AI ARTWORK</div>
-        <h2>三技能明确互补 · GPT Image 2.6 生成怪群</h2>
+        <div class="sc-eyebrow">手势施法消耗　/　鼠标施法额外消耗 4 MP</div>
+        <h2>根据敌军选择符文</h2>
       </div>
       <div class="showcase-triad">
         <div class="tri-card v">
           <h4>V · 寒冰（15 MP）</h4>
-          <p>低伤 · 小范围 · <b>彻底僵直 2s</b></p>
+          <p>小范围冻结 2 秒</p>
         </div>
         <div class="tri-card w">
           <h4>W · 雷暴（32 MP）</h4>
-          <p>中伤 · <b>大范围全圈群伤</b></p>
+          <p>连锁攻击多个目标</p>
         </div>
         <div class="tri-card z">
           <h4>Z · 火球（50 MP）</h4>
-          <p>高伤 · <b>单发巨型爆裂火球</b></p>
+          <p>单发高伤害</p>
         </div>
       </div>
       <div class="mob-gallery-4">
-        <div class="mg-card"><img src="./assets/svg/enemy_tank.svg?v=20261215" alt="熔岩重甲" /><span>熔岩重甲巨蟹</span></div>
-        <div class="mg-card"><img src="./assets/svg/enemy_insulator.svg?v=20261215" alt="绝缘甲虫" /><span>绝缘晶甲圣甲虫</span></div>
-        <div class="mg-card"><img src="./assets/svg/enemy_splitter.svg?v=20261215" alt="裂变晶核" /><span>裂变双核魔偶</span></div>
-        <div class="mg-card"><img src="./assets/svg/enemy_boss.svg?v=20261215" alt="机械领主" /><span>第 2 关首领 · 机械领主</span></div>
+        <button type="button" class="mg-card"><img src="./assets/svg/enemy_tank.svg?v=20261215" alt="熔岩重甲" /><span>熔岩重甲巨蟹</span></button>
+        <button type="button" class="mg-card"><img src="./assets/svg/enemy_insulator.svg?v=20261215" alt="绝缘甲虫" /><span>绝缘晶甲圣甲虫</span></button>
+        <button type="button" class="mg-card"><img src="./assets/svg/enemy_splitter.svg?v=20261215" alt="裂变晶核" /><span>裂变双核魔偶</span></button>
+        <button type="button" class="mg-card"><img src="./assets/svg/enemy_boss.svg?v=20261215" alt="机械领主" /><span>机械领主</span></button>
       </div>
+      <p id="mob-tip" aria-live="polite"></p>
     </section>
 
     <!-- Stage 11: 实机体验启动页（极简无热键卡片） -->
     <section class="sc-stage" data-title="现场实机体验" data-accent="dual">
       <div class="launchpad-wrap">
-        <div class="sc-eyebrow">LIVE DEMO READY</div>
-        <h2 class="launch-title">现在进入 3D 实机对战演示</h2>
+        <h2 class="launch-title">接下来，由你指挥 Fairy</h2>
         <div class="launch-cta">
-          <a class="sc-btn accent xl" href="./">▶ 立即启动实机 3D 游戏</a>
+          <a class="sc-btn accent xl" href="./">▶ 进入游戏</a>
+          <a class="sc-btn xl primary" href="./#stages">直接选关</a>
           <button class="sc-btn xl" data-jump="0" type="button">↺ 回到第一页</button>
         </div>
       </div>
     </section>
   </main>
+  <dialog id="lab-dialog" aria-label="Agent 实验室">
+    <iframe id="lab-frame" title="Agent 实验室"></iframe>
+  </dialog>
 
-  <script type="module" src="./showcase.js?v=20261215_sc6"></script>
+  <script type="module" src="./showcase.js?v=20261215_stage7"></script>
 </body>
 </html>

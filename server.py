@@ -204,6 +204,9 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
     strat = strategy if strategy in ("balanced", "defend", "overdrive", "snipe") else "balanced"
 
     if t:
+        # Explicit text must never fall through to an unrelated automatic action.
+        if re.search(r"不要|不用|不许|不准|不想|不需要|不放|不开|禁止|停止|暂停|取消|别|暂缓|先不|关闭|保留|停下|住手|留着|[?？]|能否|怎么办|多少|怎么|是否|吗|\b(?:stop|cancel|don't|do not|never)\b", t, re.ASCII):
+            return {"source": "local", "no_action": True, "thought": "未确认执行意图，本次不调用工具。", "tool_calls": []}
         if any(k in t for k in ("引力", "聚怪", "做球", "划线", "连携", "配合")):
             return {
                 "source": "local",
@@ -238,13 +241,13 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
                 "thought": "战术寒冰脉冲展开，击碎绝缘护甲！",
                 "tool_calls": [{"name": "tactical_freeze", "args": {"duration": 3.5}}],
             }
-        if any(k in t for k in ("陨星", "火", "爆", "轰", "z")):
+        if any(k in t for k in ("陨星", "火球", "烈焰", "轰炸")) or re.search(r"\bz\b", t, re.ASCII):
             return {
                 "source": "local",
                 "thought": "按指令尝试施放烈焰火球。",
                 "tool_calls": [{"name": "cast_spell", "args": {"glyph": "Z"}}],
             }
-        if any(k in t for k in ("雷", "电", "w")):
+        if any(k in t for k in ("雷", "闪电")) or re.search(r"\bw\b", t, re.ASCII):
             return {
                 "source": "local",
                 "thought": "按指令尝试施放连锁雷暴。",
@@ -275,13 +278,15 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
                     {"name": "deploy_drone_strike", "args": {"target_kind": tk, "count": 2}},
                 ],
             }
-        if any(k in t for k in ("清", "打", "杀", "炮", "掩护", "浮游")):
+        if any(k in t for k in ("清怪", "清理", "清场", "打击", "攻击", "击杀", "点杀", "炮", "掩护", "浮游")):
             tk = "disruptor" if "disruptor" in kinds else "nearest"
             return {
                 "source": "local",
                 "thought": "浮游炮编队出击，优先拔除关键节点！",
                 "tool_calls": [{"name": "deploy_drone_strike", "args": {"target_kind": tk, "count": 3}}],
             }
+
+        return {"source": "local", "no_action": True, "thought": "未识别战术指令，请说明要执行的动作。", "tool_calls": []}
 
     # 按玩家委派的战术方针执行自主闭环协同
     if strat == "defend":
