@@ -45,7 +45,7 @@ const game = { state: "playing", controlMode: "mouse", mouseLeftDown: false, mou
 const context = {
   game, setTimeout, clearTimeout,
   quality: { eco: true },
-  ui: { webcam, handCanvas: { getContext: () => ({}) }, btnMode: stubElement(), camLabel: stubElement(), settingsScreen: stubElement() },
+  ui: { webcam, handCanvas: { getContext: () => ({}) }, btnMode: stubElement(), camLabel: stubElement(), deviceNote: stubElement(), settingsScreen: stubElement() },
   window: {
     addEventListener: (key, fn) => listeners.set(key, fn), innerWidth: 1000, innerHeight: 600,
     Hands: function () { return handFactory(); },
@@ -403,6 +403,7 @@ const threaded = stream();
 pendingPermission.resolve(threaded);
 await settle();
 assert.equal(worker.messages[0].options.modelComplexity, 0);
+assert.equal(worker.messages[0].options.useCpuInference, true, "Hands worker must not use the empty GPU path");
 worker.onmessage({data:{ready:true}});
 await settle();
 assert(worker.messages[1].frame);
@@ -449,9 +450,33 @@ pendingPermission.resolve(oldCamera);
 await settle();
 assert(oldCamera.track.ended);
 
+// Replugging a USB camera can invalidate its origin-specific device ID.
+const remembered = new Map();
+context.localStorage.setItem = (key,value) => remembered.set(key,value);
+context.localStorage.removeItem = key => remembered.delete(key);
+remembered.set("fairy3d_camera","rear");
+setMode("gesture");
+pendingPermission.reject(Object.assign(new Error(), {name:"OverconstrainedError"}));
+await settle();
+assert.equal(lastConstraints.video.deviceId, undefined);
+const replacement = stream();
+pendingPermission.resolve(replacement);
+await settle();
+assert(game.camActive && !remembered.has("fairy3d_camera"));
+setMode("mouse");
+assert(replacement.track.ended);
+vm.runInContext('cameraInput.id = "rear"', context);
+setMode("gesture");
+const denied = pendingPermission;
+denied.reject(Object.assign(new Error(), {name:"NotAllowedError"}));
+await settle();
+assert.equal(denied, pendingPermission, "never retry permission denial");
+assert.equal(game.controlMode, "mouse");
+assert.equal(remembered.get("fairy3d_control_mode"), "gesture");
+console.log("PASS: stale camera fallback and temporary mouse mode on permission denial");
+
 const listened = [];
 context.ui.chkSetVoice = stubElement();
-context.ui.deviceNote = stubElement();
 context.window.SpeechRecognition = class {
   start(track) { listened.push(track); this.onstart(); }
   abort() { this.onend(); }

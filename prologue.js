@@ -19,8 +19,8 @@ const BEATS = [
     angle: 11,
     tone: "cyan",
     layout: "full-left",
+    panelWidth: "63%",
     bg: "#000000",
-    featherX: true,
     img: "./assets/prologue/p_panel_P1.png?v=20261215",
     role: "fairy",
     speaker: "Fairy · 外环第零节点",
@@ -42,7 +42,6 @@ const BEATS = [
     layout: "append-right-42",
     splitClass: "split-right-42",
     bg: "#020612",
-    featherX: true,
     img: "./assets/prologue/p_panel_P2.png?v=20261215",
     role: "fairy",
     speaker: "Fairy",
@@ -60,8 +59,8 @@ const BEATS = [
     angle: 13,
     tone: "cyan",
     layout: "full-left",
+    panelWidth: "61%",
     bg: "#000000",
-    featherX: true,
     img: "./assets/prologue/p_panel_P3.png?v=20261215",
     role: "fairy",
     speaker: "Fairy",
@@ -101,8 +100,8 @@ const BEATS = [
     angle: -12,
     tone: "crimson",
     layout: "full-left",
+    panelWidth: "65%",
     bg: "#040714",
-    featherX: true,
     img: "./assets/prologue/p_panel_P5.png?v=20261215",
     role: "fairy",
     speaker: "Fairy",
@@ -141,6 +140,7 @@ const BEATS = [
     angle: 14,
     tone: "cyan",
     layout: "full-left",
+    panelWidth: "100%",
     bg: "#000000",
     img: "./assets/prologue/p_panel_P7.png?v=20261215",
     role: "fairy",
@@ -178,6 +178,7 @@ const BEATS = [
     angle: 15,
     tone: "cyan",
     layout: "full-left",
+    panelWidth: "100%",
     bg: "#000000",
     img: "./assets/prologue/p_panel_P9.png?v=20261215",
     role: "fairy",
@@ -220,7 +221,6 @@ export function createPrologue(ctx) {
     stage: document.getElementById("prologue-stage"),
     skipBtn: document.getElementById("btn-prologue-skip"),
     progress: document.getElementById("prologue-progress-bar"),
-    hint: document.getElementById("prologue-hint"),
   };
 
   const state = {
@@ -238,6 +238,8 @@ export function createPrologue(ctx) {
     retireTimer: null,
     nextPanelImage: null,
     currentBubbleEl: null,
+    bubbleExitTimers: [],
+    startedBgm: false,
     bubbleShown: false,
     typingDone: true,
     typingFullText: "",
@@ -271,6 +273,41 @@ export function createPrologue(ctx) {
     }
   }
 
+  function clearBubbleExitTimers() {
+    while (state.bubbleExitTimers.length) clearTimeout(state.bubbleExitTimers.pop());
+  }
+
+  function dismissCurrentBubble() {
+    const old = state.currentBubbleEl;
+    if (!old) return;
+    state.currentBubbleEl = null;
+    old.classList.remove("pop");
+    old.classList.add("exiting");
+    const timer = setTimeout(() => {
+      const i = state.bubbleExitTimers.indexOf(timer);
+      if (i >= 0) state.bubbleExitTimers.splice(i, 1);
+      old.remove();
+    }, 180);
+    state.bubbleExitTimers.push(timer);
+  }
+
+  function onNextFrame(tok, fn) {
+    requestAnimationFrame(() => {
+      if (!state.active || state.token !== tok) return;
+      requestAnimationFrame(() => {
+        if (!state.active || state.token !== tok) return;
+        fn();
+      });
+    });
+  }
+
+  function stopPrologueBgm(fadeMs = 300) {
+    if (!state.startedBgm) return;
+    state.startedBgm = false;
+    bgm?.setDucked?.(false, fadeMs);
+    bgm?.fadeOutStop?.(fadeMs);
+  }
+
   function stopActiveSfx() {
     while (state.activeSfx.length) {
       const a = state.activeSfx.pop();
@@ -286,13 +323,20 @@ export function createPrologue(ctx) {
     try {
       const a = new Audio(url);
       a.volume = volume;
+      const drop = () => {
+        const idx = state.activeSfx.indexOf(a);
+        if (idx >= 0) state.activeSfx.splice(idx, 1);
+      };
+      a.addEventListener?.("ended", drop, { once: true });
+      a.addEventListener?.("error", drop, { once: true });
       state.activeSfx.push(a);
-      a.play().catch(() => {});
+      a.play().catch(drop);
     } catch (_) {}
   }
 
   function triggerBeatAudio(beat, tok) {
     if (beat.bgm && bgm) {
+      state.startedBgm = true;
       bgm.play("normal", { ducked: true, fadeMs: 800 });
     }
     if (beat.sfxUrl) playSfxFile(beat.sfxUrl, 0.48);
@@ -320,7 +364,6 @@ export function createPrologue(ctx) {
       state.typeTimer = null;
     }
     if (state.typingTextEl) state.typingTextEl.textContent = state.typingFullText;
-    if (state.currentBubbleEl) state.currentBubbleEl.classList.add("ready");
     state.typingDone = true;
   }
 
@@ -347,11 +390,12 @@ export function createPrologue(ctx) {
     return img;
   }
 
-  function appendPanel(pageEl, beat) {
+  function appendPanel(pageEl, beat, tok) {
     const isDiagonal = beat.layout.startsWith("append-") || beat.layout === "sliver-tr-18";
     const panel = document.createElement("div");
     panel.className = `prologue-panel layout-${beat.layout} tone-${beat.tone}${isDiagonal ? " has-diagonal-cut" : ""}`;
     panel.style.setProperty("--cut-deg", `${beat.angle}deg`);
+    if (beat.panelWidth) panel.style.setProperty("--left-panel-w", beat.panelWidth);
 
     const inner = document.createElement("div");
     inner.className = "prologue-panel-inner";
@@ -376,7 +420,7 @@ export function createPrologue(ctx) {
     }
 
     pageEl.appendChild(panel);
-    requestAnimationFrame(() => {
+    onNextFrame(tok, () => {
       panel.classList.add("entered");
       if (beat.splitClass) pageEl.classList.add(beat.splitClass);
     });
@@ -386,9 +430,7 @@ export function createPrologue(ctx) {
   function showBubble(pageEl, beat, tok, immediateText = false) {
     state.bubbleTimer = null;
     state.bubbleShown = true;
-    if (state.currentBubbleEl && state.currentBubbleEl.parentNode) {
-      state.currentBubbleEl.classList.add("fading");
-    }
+    dismissCurrentBubble();
     const bubble = document.createElement("div");
     bubble.className = `prologue-bubble tone-${beat.tone} tail-${beat.tail}${beat.silent ? " is-silent" : ""}`;
     if (beat.bubblePos.left) bubble.style.left = beat.bubblePos.left;
@@ -407,15 +449,10 @@ export function createPrologue(ctx) {
     txt.className = "prologue-bubble-text";
     bubble.appendChild(txt);
 
-    const nextCue = document.createElement("div");
-    nextCue.className = "prologue-bubble-next";
-    nextCue.textContent = state.idx === BEATS.length - 1 ? "点击进入校准 »" : "点击继续 »";
-    bubble.appendChild(nextCue);
-
     pageEl.appendChild(bubble);
     state.currentBubbleEl = bubble;
 
-    requestAnimationFrame(() => bubble.classList.add("pop"));
+    onNextFrame(tok, () => bubble.classList.add("pop"));
 
     if (beat.clip) {
       playScriptVoice("fairy", beat.text, beat.clip);
@@ -452,6 +489,8 @@ export function createPrologue(ctx) {
   function renderBeat(idx) {
     if (!state.active || idx < 0 || idx >= BEATS.length || !dom.stage) return;
     clearBeatTimers();
+    stopActiveSfx();
+    stopAllDialogueAudio?.();
     const tok = state.token;
     state.idx = idx;
     state.bubbleShown = false;
@@ -460,6 +499,7 @@ export function createPrologue(ctx) {
 
     if (beat.transition === "page" || beat.transition === "B" || !state.currentPageEl) {
       const oldPage = state.currentPageEl;
+      state.currentBubbleEl = null;
       const nextPage = createPageEl(beat);
       if (beat.transition === "B" && oldPage) {
         oldPage.classList.add("dimmed-out");
@@ -468,18 +508,19 @@ export function createPrologue(ctx) {
       } else {
         nextPage.classList.add("page-enter-fade");
       }
-      appendPanel(nextPage, beat);
+      appendPanel(nextPage, beat, tok);
       dom.stage.appendChild(nextPage);
       state.currentPageEl = nextPage;
-      requestAnimationFrame(() => nextPage.classList.add("page-entered"));
+      onNextFrame(tok, () => nextPage.classList.add("page-entered"));
 
       if (oldPage) {
         retirePage();
         state.outgoingPage = oldPage;
-        state.retireTimer = setTimeout(retirePage, 420);
+        state.retireTimer = setTimeout(retirePage, 480);
       }
     } else {
-      appendPanel(state.currentPageEl, beat);
+      dismissCurrentBubble();
+      appendPanel(state.currentPageEl, beat, tok);
     }
 
     triggerBeatAudio(beat, tok);
@@ -506,7 +547,9 @@ export function createPrologue(ctx) {
     state.active = false;
     state.closing = false;
     clearBeatTimers();
+    clearBubbleExitTimers();
     stopActiveSfx();
+    stopPrologueBgm(200);
     if (stopAllDialogueAudio) stopAllDialogueAudio();
     retirePage();
     state.currentPageEl = null;
@@ -526,6 +569,7 @@ export function createPrologue(ctx) {
     markDone();
     clearBeatTimers();
     stopActiveSfx();
+    stopPrologueBgm(skipped ? 240 : 350);
     if (stopAllDialogueAudio) stopAllDialogueAudio();
 
     if (skipped || !runBlackFadeTransition) {
@@ -585,9 +629,6 @@ export function createPrologue(ctx) {
     state.replay = Boolean(opts.replay);
     state.onDone = opts.onDone || null;
     game.state = "prologue";
-    if (dom.hint) {
-      dom.hint.textContent = "左键点击 / 空格继续下一格 · Esc 或右上角跳过开场";
-    }
     dom.overlay.classList.remove("hidden");
     renderBeat(0);
   }

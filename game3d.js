@@ -11,7 +11,7 @@ import { ArcaneAudio } from "./audio.js?v=20261209_v11";
 import { DynamicAiEye, LegacyBossEye } from "./ai_eye.js?v=20261214_eye5";
 import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_eye1";
 import { createTutorial, TUTORIAL_DONE_KEY } from "./tutorial.js?v=20261214_full1";
-import { createPrologue, PROLOGUE_DONE_KEY } from "./prologue.js?v=20261215";
+import { createPrologue, PROLOGUE_DONE_KEY } from "./prologue.js?v=20261215_p3";
 import { createStageArtRenderer } from "./stage_art.js?v=20261215";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
@@ -88,6 +88,7 @@ const DARK_SPRITE_VERT = `
   }
 `;
 
+// 仅压低怪物贴图高光，轮廓遮罩、冰冻和受击反馈独立计算。
 const DARK_SPRITE_FRAG = `
   uniform sampler2D uMap;
   uniform float uHitFlash;
@@ -98,7 +99,7 @@ const DARK_SPRITE_FRAG = `
     float lum = max(tex.r, max(tex.g, tex.b));
     float alpha = smoothstep(0.055, 0.20, lum);
     if (alpha < 0.02) discard;
-    vec3 col = tex.rgb * 1.15;
+    vec3 col = tex.rgb * (1.05 - 0.28 * lum);
     if (uFrozen > 0.5) {
       vec2 frost = abs(fract(vec2(vUv.x + vUv.y*0.56, vUv.x - vUv.y*0.56)*7.0) - 0.5);
       float vein = smoothstep(0.44,0.5,max(frost.x,frost.y));
@@ -386,6 +387,7 @@ const ui = {
   chkSetCamFeed: $("chk-set-cam-feed"),
   chkLiteHands: $("chk-set-lite-hands"),
   chkSetVoice: $("chk-set-voice"),
+  cameraPreview: $("camera-preview"),
   cameraChoice: $("set-camera"),
   micChoice: $("set-microphone"),
   deviceNote: $("device-note"),
@@ -1148,7 +1150,7 @@ function perfMark(name, data = null) {
   if (perfProbe) perfProbe.mark(name, data);
 }
 
-// ==================== 双 BGM 互斥播放器（普通关卡顺序歌单 vs Boss 波次专属战斗曲，绝不混播） ====================
+// 普通波次和中段首领共用连续歌单，只有 YouKai 决战切换战斗曲。
 const BGM_PLAYLISTS = {
   normal: [
     "./assets/music/bgm_normal.mp3",
@@ -1305,7 +1307,7 @@ class BgmManager {
       this.opToken += 1;
       this._stopAudioImmediate();
     } else {
-      const key = this.currentKey || (isInBossBattleWave() ? "boss" : "normal");
+      const key = this.currentKey || (game.isFinalBossFight ? "boss" : "normal");
       if (game.state === "playing" || game.state === "dialogue" || game.state === "forging") {
         this.play(key, { ducked: game.state === "dialogue", fadeMs: 450 });
       }
@@ -1324,12 +1326,6 @@ class BgmManager {
 }
 
 const bgm = new BgmManager();
-
-function isInBossBattleWave() {
-  if (game.isFinalBossFight) return true;
-  const stageCfg = getStageConfig(game.stage);
-  return Boolean(stageCfg.bossKind === "mid_boss" && game.wave >= stageCfg.waves);
-}
 
 function hasYoukaiBoss() {
   return game.enemies.some((e) => e.kind === "boss" && e.hp > 0);
@@ -1538,6 +1534,7 @@ function resetGame(startNow = true, opts = {}) {
     ui.cinematicCaption.classList.add("hidden");
     ui.cinematicCaption.classList.remove("show");
   }
+  stopCameraPreview();
   if (ui.settingsScreen) ui.settingsScreen.classList.add("hidden");
   if (ui.stageClearScreen) ui.stageClearScreen.classList.add("hidden");
   if (ui.endingScreen) ui.endingScreen.classList.add("hidden");
@@ -2244,14 +2241,14 @@ function spawnEnemy(kind, customPos = null) {
 
     const yOuterGear = new THREE.Mesh(
       new THREE.TorusGeometry(2.75, 0.08, 12, 64),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xea580c, emissiveIntensity: 1.5, metalness: 0.85, roughness: 0.2 })
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xea580c, emissiveIntensity: 1.05, metalness: 0.85, roughness: 0.2 })
     );
     yOuterGear.position.z = 0.18;
     visualRoot.add(yOuterGear);
 
     const yInnerGear = new THREE.Mesh(
       new THREE.TorusGeometry(2.05, 0.055, 10, 48),
-      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 1.35, metalness: 0.75, roughness: 0.25 })
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.95, metalness: 0.75, roughness: 0.25 })
     );
     yInnerGear.position.z = 0.34;
     visualRoot.add(yInnerGear);
@@ -2260,7 +2257,7 @@ function spawnEnemy(kind, customPos = null) {
 
     const shieldRing = new THREE.Mesh(
       new THREE.TorusGeometry(3.35, 0.085, 10, 48),
-      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9 })
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.68 })
     );
     shieldRing.position.z = 0.4;
     visualRoot.add(shieldRing);
@@ -2813,52 +2810,6 @@ function castGlyphSpell(glyph, strokePts = []) {
   if (game.tutorial) tutorial.onEvent("cast", glyph);
   perfMark("spell", { glyph });
 
-  // 检查 Boss 加密护盾 2 步破译序列（蓝方破译 -> 人类按顺序结印破盾！）
-  if (game.bossShield.active && game.bossShield.decrypted) {
-    const expected = game.bossShield.seq[game.bossShield.step];
-    if (glyph === expected) {
-      game.bossShield.step += 1;
-      if (game.bossShield.step >= game.bossShield.seq.length) {
-        game.bossShield.active = false;
-        game.bossShield.brokenUntil = now + 7.5;
-        game.lockedSkills = {}; // 破盾同时反制清除 YouKai 全部技能黑入封锁！
-        const boss = game.enemies.find((e) => e.kind === "boss" || e.kind === "mid_boss");
-        const brokeUltRush = Boolean(boss && boss.kind === "boss" && game.youkaiUlt && (game.youkaiUlt.phase2Rush || game.youkaiUlt.pendingFireAt > 0 || game.youkaiUlt.charge >= 85));
-        if (boss && boss.kind === "boss" && game.youkaiUlt) {
-          game.youkaiUlt.phase2Rush = false;
-          game.youkaiUlt.rushElapsed = 0;
-          game.youkaiUlt.pendingFireAt = 0;
-          game.youkaiUlt.charge = 0;
-          game.youkaiUlt.cooldownUntil = now + 6.0;
-        }
-        const spBonus = brokeUltRush ? 20 : 10;
-        game.sp = Math.min(game.maxSp, game.sp + spBonus);
-        game.shake = Math.max(game.shake, 1.0);
-        if (boss) {
-          boss.frozenUntil = Math.max(boss.frozenUntil, now + 6.5);
-          spawnShockRing3D(boss.mesh.position, 0x34d399, 9.0, 0.6);
-          spawnParticles3D(boss.mesh.position, 0xfde047, 40, 12.0, 1.25);
-        }
-        showBanner(
-          brokeUltRush ? "💥 终末格式化已被破盾打断！" : "💥 Boss 加密护盾已粉碎！",
-          `人机破译成功 · 眩晕 6.5s、清除黑入封锁且 2.0x 易伤（+${spBonus}% SP）！`,
-          2.8
-        );
-        appendAgentLog(
-          brokeUltRush
-            ? "💥 你在终末蓄力前及时击碎加密盾，强行打断了 YouKai 大招！"
-            : "💥 蓝方破译 + 人类结印配合完美！Boss 加密盾已碎裂并清除技能封锁！",
-          "tool"
-        );
-        playBattleVoice("fairy_boss_shield_broken.mp3");
-      } else {
-        const totalSteps = game.bossShield.seq.length;
-        const nextGlyph = game.bossShield.seq[game.bossShield.step];
-        addFloatText(window.innerWidth / 2, 128, `破盾节点 ${game.bossShield.step}/${totalSteps} 已击穿！请画 [${nextGlyph}]`, "#6ee7b7", 18);
-      }
-    }
-  }
-
   audio.playSpell(glyph);
   flashCard(`card-${glyph}`);
   game.airCastFx = { active: true, glyph, color: cfg.color, t: 0, dur: 0.72 };
@@ -3006,6 +2957,54 @@ function castGlyphSpell(glyph, strokePts = []) {
         }
       }
       game.enemies = survivors;
+    }
+  }
+
+  // 先按护盾减伤结算本次技能伤害，再推进/粉碎加密护盾并开启后续 2.0x 破防易伤，避免破盾这一击享受易伤
+  if (game.bossShield.active && game.bossShield.decrypted) {
+    const boss = game.enemies.find((e) => (e.kind === "boss" || e.kind === "mid_boss") && e.hp > 0);
+    const expected = game.bossShield.seq[game.bossShield.step];
+    if (boss && glyph === expected) {
+      game.bossShield.step += 1;
+      if (game.bossShield.step >= game.bossShield.seq.length) {
+        game.bossShield.active = false;
+        game.bossShield.brokenUntil = now + 7.5;
+        game.lockedSkills = {}; // 破盾同时反制清除 YouKai 全部技能黑入封锁！
+        const brokeUltRush = Boolean(boss.kind === "boss" && game.youkaiUlt && (game.youkaiUlt.phase2Rush || game.youkaiUlt.pendingFireAt > 0 || game.youkaiUlt.charge >= 85));
+        if (boss.kind === "boss" && game.youkaiUlt) {
+          game.youkaiUlt.phase2Rush = false;
+          game.youkaiUlt.rushElapsed = 0;
+          game.youkaiUlt.pendingFireAt = 0;
+          game.youkaiUlt.charge = 0;
+          game.youkaiUlt.cooldownUntil = now + 6.0;
+        }
+        const spBonus = brokeUltRush ? 20 : 10;
+        game.sp = Math.min(game.maxSp, game.sp + spBonus);
+        game.shake = Math.max(game.shake, 1.0);
+        boss.frozenUntil = Math.max(boss.frozenUntil, now + 6.5);
+        spawnShockRing3D(boss.mesh.position, 0x34d399, 9.0, 0.6);
+        spawnParticles3D(boss.mesh.position, 0xfde047, 40, 12.0, 1.25);
+        showBanner(
+          brokeUltRush ? "💥 终末格式化已被破盾打断！" : "💥 Boss 加密护盾已粉碎！",
+          `人机破译成功 · 眩晕 6.5s、清除黑入封锁且 2.0x 易伤（+${spBonus}% SP）！`,
+          2.8
+        );
+        appendAgentLog(
+          brokeUltRush
+            ? "💥 你在终末蓄力前及时击碎加密盾，强行打断了 YouKai 大招！"
+            : "💥 蓝方破译 + 人类结印配合完美！Boss 加密盾已碎裂并清除技能封锁！",
+          "tool"
+        );
+        playBattleVoice("fairy_boss_shield_broken.mp3");
+        if (boss.kind === "boss" && game.isFinalBossFight && game.symbiosisSeedReady && boss.halfHpShieldTriggered &&
+            !game.bossResonanceWindow?.active && !boss.resonanceWindowTriggered && boss.hp / Math.max(1, boss.maxHp) <= 0.24) {
+          enterBossResonanceWindow(boss, now);
+        }
+      } else {
+        const totalSteps = game.bossShield.seq.length;
+        const nextGlyph = game.bossShield.seq[game.bossShield.step];
+        addFloatText(window.innerWidth / 2, 128, `破盾节点 ${game.bossShield.step}/${totalSteps} 已击穿！请画 [${nextGlyph}]`, "#6ee7b7", 18);
+      }
     }
   }
   return true;
@@ -3486,7 +3485,10 @@ for (const device of inputDevices) {
 }
 let deviceListVersion = 0;
 async function refreshInputDevices() {
-  if (!navigator.mediaDevices?.enumerateDevices) return;
+  if (!navigator.mediaDevices?.getUserMedia || !navigator.mediaDevices.enumerateDevices) {
+    if (ui.deviceNote) setText(ui.deviceNote, "当前页面无法访问设备，请用本地启动脚本在 Chrome 或 Edge 中打开。");
+    return;
+  }
   const version = ++deviceListVersion;
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -3506,19 +3508,97 @@ async function refreshInputDevices() {
   }
 }
 
-async function detectInput(device, button) {
+async function captureCamera(current) {
+  const capture = id => navigator.mediaDevices.getUserMedia({
+    video: {width:640, height:360, frameRate:{ideal:30},
+      ...(id ? {deviceId:{exact:id}} : {facingMode:"user"})},
+    audio:false,
+  });
+  const id = cameraInput.id;
+  try {
+    return await capture(id);
+  } catch (err) {
+    // Never retry permission denial or a busy camera on a different device.
+    if (!current() || !id || !["OverconstrainedError", "NotFoundError"].includes(err.name)) throw err;
+    const stream = await capture("");
+    if (current()) {
+      cameraInput.id = "";
+      try { localStorage.removeItem(cameraInput.storage); } catch {}
+      const notice = "原摄像头不可用，已切换到系统默认摄像头。";
+      appendAgentLog(notice, "sys");
+      setText(ui.deviceNote, notice);
+      void refreshInputDevices();
+    }
+    return stream;
+  }
+}
+
+function cameraError(err) {
+  if (err.name === "NotAllowedError") return "摄像头权限被拒绝，请在地址栏的网站设置中允许摄像头。";
+  if (err.name === "NotReadableError") return "摄像头被占用或无法读取，请关闭其他视频应用后重试。";
+  if (err.name === "NotFoundError") return "没有找到摄像头，请检查连接。";
+  return "摄像头启动失败，请检查设备与权限。";
+}
+
+let previewSession = null;
+function stopCameraPreview() {
+  if (!previewSession) return;
+  const {owned, button, track, onEnded} = previewSession;
+  previewSession = null;
+  track?.removeEventListener("ended", onEnded);
+  ui.cameraPreview.srcObject = null;
+  ui.cameraPreview.hidden = true;
+  owned?.getTracks().forEach(track => track.stop());
+  button.textContent = "预览";
+  setText(ui.deviceNote, "预览已关闭。进入关卡时请选择手势模式。");
+}
+
+async function startCameraPreview(button) {
+  stopCameraPreview();
+  const preview = previewSession = {button};
+  const current = () => previewSession === preview;
+  button.textContent = "关闭";
+  setText(ui.deviceNote, "正在打开摄像头，请允许访问…");
+  try {
+    // Borrow the paused game's stream without stopping or reopening it.
+    const shared = webcamSession?.stream;
+    const stream = shared || await captureCamera(current);
+    if (!current()) {
+      if (!shared) stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    if (!shared) preview.owned = stream;
+    const track = stream.getVideoTracks()[0];
+    if (!track || track.readyState === "ended") throw new Error("Camera ended");
+    preview.track = track;
+    preview.onEnded = () => {
+      if (!current()) return;
+      stopCameraPreview();
+      setText(ui.deviceNote, "摄像头已断开，请重新连接后预览。");
+    };
+    track.addEventListener("ended", preview.onEnded, {once:true});
+    ui.cameraPreview.hidden = false;
+    ui.cameraPreview.srcObject = stream;
+    await ui.cameraPreview.play();
+    if (!current()) return;
+    setText(ui.deviceNote, "正在预览 " + (track.label || "摄像头") + "，可切换设备。");
+    await refreshInputDevices();
+  } catch (err) {
+    if (!current()) return;
+    stopCameraPreview();
+    setText(ui.deviceNote, cameraError(err));
+  }
+}
+
+async function detectMicrophone(button) {
   button.disabled = true;
-  setText(ui.deviceNote, "正在检测" + device.title + "…");
   let probe;
   try {
-    const video = device.kind === "videoinput";
-    if (!(video ? webcamSession?.stream : voiceStream)) {
-      probe = await navigator.mediaDevices.getUserMedia({video, audio:!video});
-    }
-    setText(ui.deviceNote, device.title + "检测成功，可在列表中选择。");
+    if (!voiceStream) probe = await navigator.mediaDevices.getUserMedia({video:false, audio:true});
+    setText(ui.deviceNote, "麦克风检测成功，可在列表中选择。");
     await refreshInputDevices();
   } catch {
-    setText(ui.deviceNote, device.title + "不可用，请检查设备连接和浏览器权限。");
+    setText(ui.deviceNote, "麦克风不可用，请检查连接和权限。");
   } finally {
     probe?.getTracks().forEach(track => track.stop());
     button.disabled = false;
@@ -3582,7 +3662,11 @@ function createHandsPipeline(session, options, onResults) {
     },
     async send(input) {
       if (worker && !ready) {
-        ready = Boolean((await request({ options }, [], 20000))?.ready);
+        // Leave time for the main-thread fallback within the 15s startup budget.
+        // The bundled Hands GPU path can report ready in an OffscreenCanvas
+        // yet return only empty detections. Keep CPU inference off the UI thread.
+        const workerOptions = { ...options, useCpuInference: true };
+        ready = Boolean((await request({ options: workerOptions }, [], 5000))?.ready);
         if (!ready) stopWorker();
       }
       if (closed || webcamSession !== session || !canTrackHands()) return;
@@ -3593,7 +3677,7 @@ function createHandsPipeline(session, options, onResults) {
         catch { stopWorker(); }
         if (frame && worker && !closed) {
           // The first frame also initializes the WASM graph and GPU kernels.
-          const result = await request({ frame }, [frame], primed ? 3000 : 15000);
+          const result = await request({ frame }, [frame], primed ? 3000 : 5000);
           primed = true;
           if (result) {
             onResults({ multiHandLandmarks: result.landmarks ? [result.landmarks] : [] });
@@ -3641,7 +3725,7 @@ function syncHandStartupTimer() {
   const timer = setTimeout(() => {
     if (webcamSession !== session || session.ready || session.startTimeout !== timer) return;
     appendAgentLog("手势识别启动超时，已切回鼠标。", "sys");
-    setControlMode("mouse", false);
+    setControlMode("mouse", false, false);
   }, session.startRemainingMs);
   session.startTimeout = timer;
 }
@@ -3654,7 +3738,7 @@ async function startWebcamHands() {
   if (webcamSession) return;
   if (!navigator.mediaDevices?.getUserMedia || typeof window.Hands === "undefined") {
     appendAgentLog("未检测到摄像头，已自动切回纯鼠标模式。", "sys");
-    setControlMode("mouse", false);
+    setControlMode("mouse", false, false);
     return;
   }
   const session = { stream: null, hands: null, cancelFrame: null, sending: false, lastVideoTime: -1,
@@ -3664,11 +3748,7 @@ async function startWebcamHands() {
   setText(ui.camLabel, resumeWebcam ? "正在恢复手势…" : "正在启动识别…");
   syncHandStartupTimer();
   try {
-    const camera = cameraInput.id;
-    const video = {width:640, height:360, frameRate:{ideal:30}};
-    if (camera) video.deviceId = {exact:camera};
-    else video.facingMode = "user";
-    const stream = await navigator.mediaDevices.getUserMedia({video, audio:false});
+    const stream = await captureCamera(() => webcamSession === session);
     if (webcamSession !== session) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -3677,7 +3757,7 @@ async function startWebcamHands() {
     session.onEnded = () => {
       if (webcamSession !== session) return;
       appendAgentLog("摄像头已断开，已切回鼠标。重新连接后可切换至手势模式。", "sys");
-      setControlMode("mouse", false);
+      setControlMode("mouse", false, false);
     };
     for (const track of stream.getTracks()) {
       track.addEventListener?.("ended", session.onEnded);
@@ -3739,8 +3819,9 @@ async function startWebcamHands() {
     void pumpWebcam(session);
   } catch (err) {
     if (webcamSession !== session) return;
-    appendAgentLog("摄像头不可用，已切回鼠标。请在设置中检查所选设备与权限。", "sys");
-    setControlMode("mouse", false);
+    setText(ui.deviceNote, cameraError(err));
+    appendAgentLog(cameraError(err) + " 已临时切回鼠标。", "sys");
+    setControlMode("mouse", false, false);
   }
 }
 
@@ -3778,15 +3859,19 @@ function cancelPendingInput() {
   riftUniforms.uCharge.value = 0;
 }
 
-function setControlMode(mode, notify = true) {
+function setControlMode(mode, notify = true, remember = true) {
   game.controlMode = mode === "mouse" ? "mouse" : "gesture";
-  try { localStorage.setItem("fairy3d_control_mode", game.controlMode); } catch (_) {}
+  // A failed camera session must not overwrite the player's preferred mode.
+  if (remember) {
+    try { localStorage.setItem("fairy3d_control_mode", game.controlMode); } catch (_) {}
+  }
   cancelPendingInput();
 
   if (game.controlMode === "gesture") {
     ui.btnMode.textContent = "纯手势";
     ui.btnMode.classList.add("active");
     if (ui.btnCamFeed) ui.btnCamFeed.classList.remove("hidden");
+    ui.camPip?.classList.toggle("show-cam", game.showCamFeed);
     if (!webcamSession) ui.camLabel.textContent = "手势待命";
     startWebcamHands();
   } else {
@@ -3856,7 +3941,7 @@ async function pumpWebcam(session, mediaTime) {
     } catch (_) {
       if (webcamSession === session) {
         appendAgentLog("摄像头追踪不可用，已自动切回纯鼠标模式。", "sys");
-        setControlMode("mouse", false);
+        setControlMode("mouse", false, false);
       }
     } finally {
       session.sending = false;
@@ -4671,6 +4756,7 @@ function openSettingsModal() {
 
 function closeSettingsModal({ leavingBattle = false } = {}) {
   if (!ui.settingsScreen) return;
+  stopCameraPreview();
   if (leavingBattle) resumeWebcam = false;
   ui.settingsScreen.classList.add("hidden");
   if (!leavingBattle) syncHandStartupTimer();
@@ -4686,6 +4772,7 @@ function syncViewPause() {
   if (viewPaused === suspend) return;
   viewPaused = suspend;
   if (suspend) {
+    stopCameraPreview();
     monitorPacing(0, false);
     cancelPendingInput();
     stopWebcamHands(true);
@@ -4731,18 +4818,23 @@ if (ui.settingsScreen) {
 for (const device of inputDevices) {
   const button = $(device.button);
   button.disabled = !navigator.mediaDevices?.getUserMedia;
-  button.addEventListener("click", () => detectInput(device, button));
+  button.addEventListener("click", () => {
+    if (device === microphoneInput) return detectMicrophone(button);
+    if (previewSession) stopCameraPreview();
+    else void startCameraPreview(button);
+  });
   device.select.addEventListener("change", () => {
     device.id = device.select.value;
     device.select.title = device.select.selectedOptions[0].text;
     setText(ui.deviceNote, "已选择" + device.title + "，" + (device.kind === "videoinput" ? "返回手势模式时生效。" : "语音指挥开启时生效。"));
     try { localStorage.setItem(device.storage, device.id); }
     catch { setText(ui.deviceNote, "浏览器无法保存选择，本次使用有效。"); }
-    if (device.kind === "videoinput" && webcamSession) {
+    if (device === cameraInput && webcamSession) {
       cancelPendingInput();
       stopWebcamHands(true); // Resume through the existing first-frame hold when settings close.
     }
-    if (device.kind === "audioinput" && game.voiceEnabled) void toggleVoiceControl(true);
+    if (device === cameraInput && previewSession) void startCameraPreview(button);
+    if (device === microphoneInput && game.voiceEnabled) void toggleVoiceControl(true);
   });
 }
 navigator.mediaDevices?.addEventListener?.("devicechange", () => {
@@ -4769,13 +4861,15 @@ $("btn-clear-progress").addEventListener("click", () => {
 
 if (ui.btnSetPrologue) {
   ui.btnSetPrologue.addEventListener("click", () => {
-    const fromTitle = game.state === "title";
+    const prevState = game.state;
     const restoreGesture = Boolean(webcamSession || resumeWebcam);
     closeSettingsModal({ leavingBattle: true });
     hideAllMenuScreens();
     resetGame(false, { quiet: true });
     prologue.start({ replay: true, onDone: () => {
-      if (fromTitle) return openTitleScreen();
+      if (prevState === "title") return openTitleScreen();
+      if (prevState === "stage_select") return openStageSelect(game.selectedStage);
+      if (prevState === "mode_select") return openModeSelectForTutorial();
       resetGame(true);
       if (restoreGesture && game.controlMode === "gesture") {
         startWebcamHands();
@@ -5423,10 +5517,6 @@ function applyWavePlan(plan) {
   game.nextSpawnAt = nowSec + 1.1;
   game.telemetry = { spellCounts: { V: 0, Z: 0, W: 0, O: 0 }, hpAtStart: game.hp, waveStartAt: nowSec, riftsThisWave: 0 };
   game.state = "playing";
-
-  if (stageCfg.bossKind === "mid_boss" && game.wave >= stageCfg.waves) {
-    bgm.play("boss", { ducked: false, fadeMs: 650 });
-  }
 
   showDuelBanner(plan, 5.5);
   appendAgentLog(`🔴 S${stageCfg.id} W${game.wave}/${stageCfg.waves} [${plan.detected_habit || "动态采样"}]：${plan.red_brief}`, "sys");

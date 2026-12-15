@@ -138,22 +138,37 @@ class AudioMock {
 const music = vm.createContext({
   Audio: AudioMock,
   localStorage: { getItem: () => null, setItem() {} },
-  BGM_PLAYLISTS: { normal: ["a", "b", "c", "d"], boss: ["boss"] },
+  game: { stage: 2, wave: 2, isFinalBossFight: false, director: { hpMult: 1, speedMult: 1, dmgMult: 1 } },
+  THREE: { MathUtils: { clamp: (x, lo, hi) => Math.min(hi, Math.max(lo, x)) } },
+  cancelAgentOrders() {}, showDuelBanner() {}, appendAgentLog() {},
   performance: { now: () => 0 },
   requestAnimationFrame() { return 1; }, cancelAnimationFrame() {},
 });
-vm.runInContext(section("class BgmManager", "const bgm = new BgmManager();") + "globalThis.bgm = new BgmManager();", music);
+vm.runInContext(section("const BGM_PLAYLISTS", "const bgm = new BgmManager();") + "globalThis.bgm = new BgmManager();", music);
+vm.runInContext(section("const STAGE_CONFIG", "function loadClearedStages"), music);
+vm.runInContext(section("function applyWavePlan(", "function proceedAfterForgeOrContinue"), music);
 const bgm = music.bgm;
 bgm.play("normal");
 const old = bgm.audio;
+assert.equal(old.src, "./assets/music/bgm_normal.mp3");
+music.applyWavePlan({ next_wave: 3, has_boss: true });
+assert.equal(bgm.audio, old, "Stage 2 boss must not restart or switch tracks");
 bgm.setDucked(true);
 bgm.setVolume(.4);
 old.onended();
-assert.equal(bgm.audio.src, "b");
+assert.equal(bgm.audio.src, "./assets/music/bgm_youkai_boss.mp3");
 assert(old.paused);
+for (const track of ["night", "day", "normal"]) {
+  bgm.audio.onended();
+  assert.equal(bgm.audio.src, `./assets/music/bgm_${track}.mp3`);
+}
+bgm.fadeOutStop();
+bgm.setEnabled(false);
+bgm.setEnabled(true);
+assert.equal(bgm.currentKey, "normal", "Re-enabling BGM during the mid-boss uses the normal playlist");
 for (let n = 0; n < 4; n++) bgm.audio.onerror();
 assert.equal(bgm.audio, null);
 bgm.play("boss");
-assert.equal(bgm.audio.src, "boss");
+assert.equal(bgm.audio.src, "./assets/music/bgm_boss_battle.mp3");
 assert(bgm.audio.loop);
 console.log("PASS: pause and restart lifecycle, comic→mode→tutorial, pooled ownership, BGM advance and finite failure recovery");
