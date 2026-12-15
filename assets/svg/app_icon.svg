@@ -1,50 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="152 152 720 720">
   <defs>
-    <linearGradient id="alloy" x1="0%" y1="0%" x2="66%" y2="100%">
-      <stop stop-color="#708a90"/><stop offset=".29" stop-color="#344b56"/><stop offset=".67" stop-color="#182d39"/><stop offset="1" stop-color="#0b1723"/>
-    </linearGradient>
-    <linearGradient id="copper" x1="12%" y1="4%" x2="77%" y2="100%">
-      <stop stop-color="#ffedba"/><stop offset=".42" stop-color="#f5b665"/><stop offset="1" stop-color="#985231"/>
-    </linearGradient>
-    <linearGradient id="cap" x1="0%" y1="7%" x2="100%" y2="42%">
-      <stop stop-color="#799591"/><stop offset=".38" stop-color="#3d5661"/><stop offset=".75" stop-color="#263b48"/><stop offset="1" stop-color="#101f2b"/>
-    </linearGradient>
-    <linearGradient id="lens" x1="22%" y1="0%" x2="52%" y2="100%">
-      <stop stop-color="#e9fff1"/><stop offset=".43" stop-color="#81f8ed"/><stop offset="1" stop-color="#19b8b0"/>
-    </linearGradient>
-    <radialGradient id="cast">
-      <stop stop-color="#53ffeb" stop-opacity=".57"/><stop offset="1" stop-color="#27bcae" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="fa-cobalt" x1=".45" y1="0" x2=".53" y2="1"><stop stop-color="#2e49fb"/><stop offset=".32" stop-color="#2848ef"/><stop offset=".59" stop-color="#2c49ed"/><stop offset=".81" stop-color="#2a49d3"/><stop offset="1" stop-color="#2849b6"/></linearGradient>
+    <radialGradient id="fa-rimhalo"><stop offset=".851" stop-color="#749fff" stop-opacity="0"/><stop offset=".882" stop-color="#8d8fff" stop-opacity=".07"/><stop offset=".897" stop-color="#8a94ff" stop-opacity=".35"/><stop offset=".908" stop-color="#b4caff" stop-opacity=".66"/><stop offset=".92" stop-color="#9fd0ff" stop-opacity=".36"/><stop offset=".944" stop-color="#799cff" stop-opacity=".11"/><stop offset="1" stop-color="#5981f6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="fa-edge" x1=".47" y1="0" x2=".52" y2="1"><stop stop-color="#d6f7ff"/><stop offset=".35" stop-color="#e1f8ff"/><stop offset=".62" stop-color="#d7ecff"/><stop offset=".94" stop-color="#a1c7ff"/><stop offset="1" stop-color="#97bbff"/></linearGradient>
+    <radialGradient id="fa-ink" gradientUnits="userSpaceOnUse" cx="512" cy="512" r="286"><stop offset=".44" stop-color="#242d88"/><stop offset=".70" stop-color="#293488"/><stop offset=".836" stop-color="#1e2d87"/><stop offset=".93" stop-color="#172582"/><stop offset="1" stop-color="#1d328a"/></radialGradient>
+    <radialGradient id="fa-afterlight"><stop offset=".52" stop-color="#dadaff" stop-opacity=".17"/><stop offset=".728" stop-color="#cccfff" stop-opacity=".36"/><stop offset=".77" stop-color="#cbcaff" stop-opacity=".24"/><stop offset=".808" stop-color="#aaaaff" stop-opacity=".115"/><stop offset=".88" stop-color="#8487ef" stop-opacity=".045"/><stop offset="1" stop-color="#8092ef" stop-opacity="0"/></radialGradient>
+    <linearGradient id="fa-bone" x1=".43" y1="0" x2=".54" y2="1"><stop stop-color="#dbd5dc"/><stop offset=".48" stop-color="#d3cfdb"/><stop offset=".78" stop-color="#d0cede"/><stop offset="1" stop-color="#cdcad4"/></linearGradient>
+    <radialGradient id="fa-edgebleed"><stop offset=".87" stop-color="#e2daff" stop-opacity="0"/><stop offset=".94" stop-color="#d2d1ff" stop-opacity=".06"/><stop offset=".979" stop-color="#c0caff" stop-opacity=".28"/><stop offset=".991" stop-color="#c9c8fd" stop-opacity=".17"/><stop offset="1" stop-color="#bfbfff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="fa-periwinkle"><stop offset=".37" stop-color="#738ccc"/><stop offset=".67" stop-color="#7c93d7"/><stop offset=".86" stop-color="#848ec7"/><stop offset=".97" stop-color="#8a90c5"/><stop offset="1" stop-color="#afaed8"/></radialGradient>
+    <radialGradient id="fa-blue"><stop offset=".25" stop-color="#253c94"/><stop offset=".54" stop-color="#304eae"/><stop offset=".7" stop-color="#3164c5"/><stop offset=".87" stop-color="#2e63c6"/><stop offset=".97" stop-color="#3967c0"/><stop offset="1" stop-color="#537bc6"/></radialGradient>
+    <linearGradient id="fa-glint" x1=".18" y1=".1" x2=".9" y2="1"><stop stop-color="#c2dfff" stop-opacity=".88"/><stop offset=".49" stop-color="#bedaff" stop-opacity=".16"/><stop offset=".89" stop-color="#c1ddff" stop-opacity=".72"/></linearGradient>
+    <radialGradient id="fa-navy" cx="46%" cy="45%" r="58%"><stop stop-color="#27378d"/><stop offset=".72" stop-color="#233888"/><stop offset=".89" stop-color="#233d93"/><stop offset="1" stop-color="#2a4fa6"/></radialGradient>
+    <radialGradient id="fa-haze"><stop stop-color="#f0f3ff" stop-opacity=".74"/><stop offset=".44" stop-color="#e1eaff" stop-opacity=".51"/><stop offset=".60" stop-color="#dce8ff" stop-opacity=".34"/><stop offset=".78" stop-color="#b4d4ff" stop-opacity=".12"/><stop offset="1" stop-color="#a4cbff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="fa-reflex" x1=".2" y1=".1" x2=".8" y2=".9"><stop stop-color="#d4d9ee"/><stop offset=".36" stop-color="#d6d8e8"/><stop offset=".78" stop-color="#d3d1df"/><stop offset=".848" stop-color="#d1cede" stop-opacity=".88"/><stop offset="1" stop-color="#d1cddd" stop-opacity="0"/></linearGradient>
+    <clipPath id="expr-clip" clipPathUnits="userSpaceOnUse"><path id="expr-aperture" d="M132 240 Q512 240 892 240 L892 780 Q512 780 132 780 Z"/></clipPath>
   </defs>
-  <!-- Cast shell and two isolated ear couplers. -->
-  <path d="M189 33L302 24 365 47 438 113 462 187 490 219 477 315 435 347 397 424 322 477 190 487 107 431 66 366 27 338 15 244 39 198 61 132 120 71Z" fill="#09121d" stroke="#0a121a" stroke-width="14"/>
-  <path d="M39 198L61 132 120 71 189 33 302 24 365 47 438 113 462 187 490 219 477 315 435 347 397 424 322 477 190 487 107 431 66 366 27 338 15 244Z" fill="url(#alloy)" stroke="#80a5a1" stroke-width="6"/>
-  <path d="M61 132L120 71 189 33 302 24 365 47 438 113 462 187 420 200 283 142 174 164 78 229 39 198Z" fill="url(#cap)"/>
-  <path d="M121 72L190 34 301 26 362 48 331 57 228 59 157 92 96 145Z" fill="#b7c9bc" opacity=".38"/>
-  <path d="M66 153L124 80 188 49 268 41 215 71 155 93 99 173 80 223 49 196Z" fill="#132936"/>
-  <path d="M302 29L368 54 430 115 453 179 427 163 392 115 356 87Z" fill="#122532"/>
-  <path d="M115 193L157 114 225 76 308 74 377 112 406 165 314 137 227 145Z" fill="#658184" opacity=".5"/>
-  <path d="M136 157L168 112 225 81 301 79 M315 81L367 113 386 141 M48 182L72 134 118 84 M343 45L393 84" stroke="#d1e0cc" stroke-width="3" opacity=".84"/>
-  <path d="M184 45L154 64 M175 60L141 82 M170 74L132 97 M420 133L433 164 M411 138L422 164" stroke="#92b6ae" stroke-width="4"/>
-  <path d="M41 213L70 236 73 299 57 344 34 327 23 251Z M450 195L480 224 467 308 442 328 432 306Z" fill="url(#copper)"/>
-  <path d="M25 255L64 278 69 296 28 273Z M480 229L448 250 446 270 478 248Z" fill="#3d3028"/>
-  <path d="M42 313L46 327 M459 299L454 310" stroke="#ffefc4" stroke-width="6"/>
-  <!-- Recessed face, three stepped bezels and the pilot's slanted luminous slit. -->
-  <path d="M61 241L146 175 233 141 323 132 420 164 450 212 425 319 362 413 308 451 208 458 126 402 76 324Z" fill="#030b14" stroke="#09131f" stroke-width="10"/>
-  <path d="M78 228L148 174 235 140 322 130 403 156 M435 184L445 204 431 258" stroke="#8aa9a2" stroke-width="4"/>
-  <ellipse cx="264" cy="240" rx="192" ry="102" fill="url(#cast)"/>
-  <path d="M79 252L181 191 342 164 424 198 392 273 273 313 139 308Z" fill="#152c37" stroke="#75afa9" stroke-width="4"/>
-  <path d="M88 252L188 201 343 175 418 202 372 258 271 288 145 294Z" fill="url(#lens)" stroke="#90f2e6" stroke-width="4"/>
-  <path d="M109 253L196 211 331 189 386 202 278 221 237 241 165 244Z" fill="#f3ffe8"/>
-  <path d="M155 283L272 267 364 234 407 206 369 253 271 283Z" fill="#00b0a7" opacity=".95"/>
-  <path d="M118 252L171 250 M197 262L282 246 359 221" stroke="#d6fff4" stroke-width="2" opacity=".75"/>
-  <path d="M78 283L112 315 180 331 M383 291L405 277 421 240" stroke="#477373" stroke-width="5"/>
-  <path d="M85 314L106 341 M407 301L397 321" stroke="#ff9164" stroke-width="6"/>
-  <!-- Etched jaw plate, warm service catches. -->
-  <path d="M125 337L196 348 280 342 381 309 351 390 300 426 211 435 162 396Z" fill="url(#alloy)" stroke="#37535c" stroke-width="5"/>
-  <path d="M142 347L212 363 283 357 366 329 349 348 286 370 206 375Z" fill="#0a151e"/>
-  <path d="M174 377L214 385 291 380 342 357 M198 402L220 408 291 401 324 385" stroke="#83a9a5" stroke-width="4"/>
-  <path d="M117 369L134 393 M376 374L391 351" stroke="#ffbb68" stroke-width="5"/>
-  <path d="M114 413L187 465 314 456 378 413 317 473 192 483Z" fill="#102432"/>
-  <path d="M169 455L192 472 222 470 M286 464L312 462 334 445" stroke="#84dad1" stroke-width="4"/>
+  <g id="disk"><circle cx="512" cy="512" r="319.6" fill="url(#fa-cobalt)"/><circle cx="512" cy="512" r="351" fill="url(#fa-rimhalo)"/><circle cx="512" cy="512" r="319.4" stroke="url(#fa-edge)" stroke-width="4.2" fill="none"/></g><g id="rotor" transform="rotate(33.5 512 512)"><g transform="rotate(-8 512 512)"><path fill="url(#fa-ink)" d="M512 227
+        Q524 237 535 255 L548 269
+        C597 276 642 299 678 332 C719 371 745 421 755 474
+        Q765 484 779 492 L797 512 Q780 530 755 550
+        C746 607 718 655 680 691 C643 727 599 747 550 755
+        Q534 779 512 797 L492 780 473 755
+        C422 747 372 719 336 683 C300 647 277 597 269 550
+        Q242 530 227 512 Q244 494 269 474
+        C278 422 304 374 338 339 C374 303 424 277 474 269
+        Q493 243 512 227Z"/><path fill="#3444a0" opacity=".19" d="M512 227L524 241 548 269Q524 265 498 266Z
+        M797 512L779 492 755 474 757 507Z
+        M512 797L492 780 473 755 516 757Z
+        M227 512L253 536 269 550 267 510Z"/><path fill="#111c75" opacity=".19" d="M512 227L474 269 486 270 507 253Z
+        M797 512L755 550 753 538 776 515Z
+        M512 797L550 755 534 756 517 774Z
+        M227 512L269 474 268 492 242 509Z"/></g></g><g clip-path="url(#expr-clip)"><g id="gaze" transform="translate(0 0) translate(512 508) scale(1.04) translate(-512 -508)" opacity="1"><g id="iris-light"><circle cx="512" cy="512" r="261" fill="url(#fa-afterlight)"/><circle cx="512" cy="512" r="195.8" fill="url(#fa-bone)"/><circle cx="512" cy="512" r="199" fill="url(#fa-edgebleed)"/></g><g id="core"><circle cx="512" cy="512" r="129.4" fill="url(#fa-periwinkle)"/><path fill="#bfc6ed" opacity=".10" d="M391 468A129 129 0 0 1 535 385L527 425 436 473Z"/><circle cx="512" cy="512" r="89.1" fill="url(#fa-blue)" stroke="url(#fa-glint)" stroke-width="2.05"/><path fill="#1764c3" opacity=".26" d="M432 478A86.8 86.8 0 0 1 566 444L533 468 480 479 458 518Z"/><path fill="#5893da" opacity=".13" d="M474 591A88 88 0 0 1 426 522L461 518 482 555 517 566Z"/><circle id="expr-pupil" cx="512" cy="512" r="50.581" fill="url(#fa-navy)"/><g id="reflex"><circle cx="572" cy="594" r="78" fill="url(#fa-haze)"/><circle cx="572" cy="594" r="43" fill="url(#fa-reflex)"/></g></g></g></g>
 </svg>
