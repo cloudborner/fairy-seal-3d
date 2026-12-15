@@ -368,55 +368,63 @@ body.video-stage-active .sc-rail:hover {
   background: #000000;
 }
 
-/* Stage 03: 核心 Agent 六维放射架构图 */
+/* Stage 03: 核心 Agent 六维放射架构图（投影仪高对比大字全屏版） */
+body.radial-stage-active .sc-viewport {
+  inset: 10px 16px 10px 16px;
+}
+
 .stage-agent-arch {
-  justify-content: center;
+  justify-content: space-between;
+  padding: 2px 0;
 }
 
 .stage-agent-arch .stage-head {
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .stage-agent-arch .stage-head h2 {
-  font-size: clamp(28px, 2.7vw, 40px);
+  font-size: clamp(26px, 2.5vw, 38px);
 }
 
 .radial-stage {
   width: 100%;
-  max-width: 1660px;
-  margin: 0 auto;
+  max-width: none;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
 }
 
 .agent-radial-svg {
   width: 100%;
-  max-height: 78vh;
-  height: auto;
+  height: 100%;
+  max-height: calc(100vh - 112px);
   overflow: visible;
   display: block;
 }
 
 .rad-link-l1 {
-  stroke-width: 3.2;
-  stroke-opacity: 0.72;
+  stroke-width: 4.2;
+  stroke-opacity: 0.88;
   transition: opacity 0.22s ease, stroke-width 0.22s ease, stroke-opacity 0.22s ease;
 }
 
 .rad-flow-l1 {
-  stroke-width: 2.4;
+  stroke-width: 2.8;
   stroke-dasharray: 8 12;
-  stroke-opacity: 0.85;
+  stroke-opacity: 0.95;
   animation: radDashFlow 2.4s linear infinite;
   transition: opacity 0.22s ease;
 }
 
 .rad-link-l2 {
-  stroke-width: 2.4;
-  stroke-opacity: 0.56;
-  stroke-dasharray: 4 4;
+  stroke-width: 3.2;
+  stroke-opacity: 0.78;
+  stroke-dasharray: 6 5;
   transition: opacity 0.22s ease, stroke-width 0.22s ease, stroke-opacity 0.22s ease;
 }
 
@@ -449,7 +457,7 @@ body.video-stage-active .sc-rail:hover {
 }
 
 .rc-title {
-  font-size: 28px;
+  font-size: 35px;
   font-weight: 900;
   fill: #ffffff;
   letter-spacing: 1px;
@@ -457,57 +465,41 @@ body.video-stage-active .sc-rail:hover {
 
 .rc-sub {
   font-family: Consolas, monospace;
-  font-size: 14px;
-  font-weight: 800;
+  font-size: 20px;
+  font-weight: 900;
   fill: #67e8f9;
-  letter-spacing: 1.2px;
-}
-
-.rc-tag {
-  font-family: Consolas, monospace;
-  font-size: 12px;
-  font-weight: 800;
-  fill: #cbd5e1;
-  letter-spacing: 1.4px;
+  letter-spacing: 0.8px;
 }
 
 .rn-en {
   font-family: Consolas, monospace;
-  font-size: 14px;
+  font-size: 19px;
   font-weight: 900;
-  letter-spacing: 1.1px;
+  letter-spacing: 0.6px;
 }
 
 .rn-zh {
+  font-size: 29px;
+  font-weight: 900;
+  fill: #ffffff;
+}
+
+.rn-title {
   font-size: 23px;
   font-weight: 900;
   fill: #ffffff;
 }
 
-.rn-tag {
-  font-family: Consolas, monospace;
-  font-size: 13px;
-  font-weight: 700;
-  opacity: 0.94;
-}
-
-.rn-title {
-  font-size: 19px;
-  font-weight: 900;
-  fill: #ffffff;
-}
-
 .rn-sub {
-  font-family: Consolas, monospace;
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 800;
 }
 
 .agent-radial-svg.has-focus .rad-node,
 .agent-radial-svg.has-focus .rad-link-l1,
 .agent-radial-svg.has-focus .rad-flow-l1,
 .agent-radial-svg.has-focus .rad-link-l2 {
-  opacity: 0.20;
+  opacity: 0.16;
 }
 
 .agent-radial-svg.has-focus .rad-node.is-active,
@@ -518,23 +510,23 @@ body.video-stage-active .sc-rail:hover {
 }
 
 .agent-radial-svg.has-focus .rad-link-l1.is-active {
-  stroke-width: 4.2;
+  stroke-width: 5;
   stroke-opacity: 1;
 }
 
 .agent-radial-svg.has-focus .rad-link-l2.is-active {
-  stroke-width: 3.2;
-  stroke-opacity: 0.95;
+  stroke-width: 3.8;
+  stroke-opacity: 1;
 }
 
 .radial-caption {
   padding: 10px 28px;
   border-radius: 99px;
-  background: rgba(6, 14, 30, 0.92);
-  border: 2px solid rgba(56, 189, 248, 0.45);
-  color: #e0f2fe;
-  font-size: clamp(16px, 1.35vw, 21px);
-  font-weight: 800;
+  background: rgba(4, 10, 24, 0.96);
+  border: 2.5px solid #38bdf8;
+  color: #ffffff;
+  font-size: clamp(19px, 1.7vw, 26px);
+  font-weight: 900;
   text-align: center;
   max-width: 96%;
   white-space: nowrap;

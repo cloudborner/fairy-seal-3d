@@ -43,7 +43,7 @@ function pauseVideoIfPlaying() {
 
 function applyViewportZoom() {
   if (!scViewport) return;
-  if (curIdx === 1 || innerWidth <= 680) {
+  if (curIdx === 1 || curIdx === 2 || innerWidth <= 680) {
     scViewport.style.zoom = "";
     return;
   }
@@ -62,6 +62,7 @@ function goStage(idx) {
   });
   railDots.forEach((d, i) => d.classList.toggle("active", i === curIdx));
   document.body.classList.toggle("video-stage-active", curIdx === 1);
+  document.body.classList.toggle("radial-stage-active", curIdx === 2);
   applyViewportZoom();
 }
 
