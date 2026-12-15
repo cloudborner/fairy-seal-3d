@@ -24,6 +24,7 @@
       "index.html",
       "style.css",
       "game3d.js",
+      "server_session.js",
       "hand_worker.js",
       "agent_runtime.mjs",
       "agent_tools.json",

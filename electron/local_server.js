@@ -55,6 +55,11 @@ function loadEnvFile(filePath) {
   return out;
 }
 
+function modelName(name) {
+  const model = name.trim();
+  return !model || model.toLowerCase() === "deepseek-chat" ? "deepseek-flash" : model;
+}
+
 function buildConfig(rootDir, userDataDir) {
   const candidates = process.env.FAIRY_IGNORE_DOTENV === "1" ? [] : [
     process.env.PORTABLE_EXECUTABLE_DIR ? path.join(process.env.PORTABLE_EXECUTABLE_DIR, ".env") : null,
@@ -84,7 +89,7 @@ function buildConfig(rootDir, userDataDir) {
   return {
     apiKey: apiKey.startsWith("your_") || apiKey.length < 12 ? "" : apiKey,
     baseUrl: getAlias(["DEEPSEEK_BASE_URL", "LLM_BASE_URL"], "https://api.deepseek.com").replace(/\/+$/, ""),
-    model: getAlias(["DEEPSEEK_MODEL", "LLM_MODEL"], "deepseek-flash"),
+    model: modelName(getAlias(["LLM_MODEL", "DEEPSEEK_MODEL"], "deepseek-flash")),
     doubaoApiKey: doubaoKey.startsWith("your_") ? "" : doubaoKey,
     doubaoAccessKey: get("DOUBAO_ACCESS_KEY"),
     doubaoAppId: get("DOUBAO_APP_ID"),
@@ -118,7 +123,7 @@ function effectiveConfig(baseCfg, headers = {}) {
     eff.baseUrl = hBase;
   }
   if (hModel) {
-    eff.model = hModel.slice(0, 80);
+    eff.model = modelName(hModel.slice(0, 80));
   }
   return eff;
 }

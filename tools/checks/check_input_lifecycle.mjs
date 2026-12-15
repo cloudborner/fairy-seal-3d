@@ -431,3 +431,74 @@ inferences.at(-1).resolve();
 await settle();
 setMode("mouse");
 console.log("PASS: worker request/response, termination and automatic local fallback");
+
+// A selected microphone must be passed to every recognition restart.
+// An obsolete permission response must never take over a newer session.
+let lastConstraints;
+context.navigator.mediaDevices.getUserMedia = constraints => {
+  lastConstraints = constraints;
+  return (pendingPermission = deferred()).promise;
+};
+vm.runInContext('cameraInput.id = "rear"; microphoneInput.id = "headset"', context);
+setMode("gesture");
+assert.equal(lastConstraints.video.deviceId.exact, "rear");
+assert.equal(lastConstraints.audio, false);
+setMode("mouse");
+const oldCamera = stream();
+pendingPermission.resolve(oldCamera);
+await settle();
+assert(oldCamera.track.ended);
+
+const listened = [];
+context.ui.chkSetVoice = stubElement();
+context.ui.deviceNote = stubElement();
+context.window.SpeechRecognition = class {
+  start(track) { listened.push(track); this.onstart(); }
+  abort() { this.onend(); }
+};
+vm.runInContext(section("let voiceStream = null;", "// 暴露测试与演示钩子"), context);
+const oldStart = context.toggleVoiceControl(true);
+const oldRequest = pendingPermission;
+assert.equal(lastConstraints.audio.deviceId.exact, "headset");
+assert.equal(lastConstraints.video, false);
+vm.runInContext('microphoneInput.id = "desk"', context);
+const newStart = context.toggleVoiceControl(true);
+assert.equal(lastConstraints.audio.deviceId.exact, "desk");
+const mic = stream();
+mic.track.readyState = "live";
+mic.getAudioTracks = mic.getTracks;
+pendingPermission.resolve(mic);
+await newStart;
+const lateMic = stream();
+oldRequest.resolve(lateMic);
+await oldStart;
+assert(lateMic.track.ended && !mic.track.ended);
+game.voiceRec.onend();
+assert.deepEqual(listened, [mic.track, mic.track]);
+mic.track.endedHandler();
+assert(!game.voiceEnabled && mic.track.ended && !game.voiceRec);
+assert.equal(listened.length, 2);
+console.log("PASS: device selection, stale microphone permissions, speech restart and unplug cleanup");
+
+// Only campaign records are cleared. Launching from the showcase must also
+// return to the title instead of restoring the #stages deep link.
+const removed = [];
+let reloaded = false;
+context.localStorage.removeItem = name => removed.push(name);
+context.$ = id => ({addEventListener(type, cb) { listeners.set(id, cb); }});
+context.location = {hash:"#stages", pathname:"/", search:"", reload() { reloaded = true; }};
+context.window.history = {replaceState(_data, _title, url) { assert.equal(url, "/"); context.location.hash = ""; }};
+context.cancelAgentOrders = noOp;
+context.battleRun.reset = noOp;
+vm.runInContext([
+  ...[["CLEARED_STAGES_KEY", source], ["PLAYER_PROFILE_KEY", source],
+      ["PROLOGUE_DONE_KEY", readFileSync("prologue.js", "utf8")],
+      ["TUTORIAL_DONE_KEY", readFileSync("tutorial.js", "utf8")]]
+    .map(([name, text]) => text.match(new RegExp("const " + name + " = [^;]+;"))[0]),
+  section('$("btn-clear-progress").addEventListener', "if (ui.btnSetPrologue)"),
+].join("\n"), context);
+listeners.get("btn-clear-progress")();
+assert(reloaded && !context.location.hash);
+assert.deepEqual(removed.sort(), ["fairy3d_cleared_stages", "fairy3d_loss_streak", "fairy3d_player_profile",
+  "fairy3d_prologue_done", "fairy3d_tutorial_done"]);
+console.log("PASS: clear only campaign progress and reset showcase entry");

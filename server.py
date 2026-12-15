@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -66,6 +67,11 @@ def _load_env_file(path: pathlib.Path) -> dict[str, str]:
     return data
 
 
+def _model_name(name: str) -> str:
+    name = name.strip()
+    return "deepseek-flash" if name.lower() in ("", "deepseek-chat") else name
+
+
 def _resolve_llm_config() -> dict[str, str]:
     env_merged: dict[str, str] = {}
     if os.environ.get("FAIRY_IGNORE_DOTENV") != "1":
@@ -81,7 +87,7 @@ def _resolve_llm_config() -> dict[str, str]:
     if api_key.startswith("your_") or len(api_key) < 12:
         api_key = ""
     base_url = (env_merged.get("LLM_BASE_URL") or env_merged.get("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/v1").rstrip("/")
-    model = env_merged.get("LLM_MODEL") or env_merged.get("DEEPSEEK_MODEL") or "deepseek-flash"
+    model = _model_name(env_merged.get("LLM_MODEL") or env_merged.get("DEEPSEEK_MODEL") or "")
     doubao_key = env_merged.get("DOUBAO_API_KEY") or ""
     if doubao_key.startswith("your_"):
         doubao_key = ""
@@ -128,7 +134,7 @@ def _effective_llm_cfg(headers: Any = None) -> dict[str, Any]:
     if byok_base and (byok_base.startswith("https://") or byok_base.startswith("http://")):
         eff["base_url"] = byok_base
     if byok_model:
-        eff["model"] = byok_model[:80]
+        eff["model"] = _model_name(byok_model[:80])
     return eff
 
 
@@ -1465,6 +1471,14 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
             except (OSError, ValueError):
                 pass
 
+    def do_HEAD(self) -> None:
+        if self.path == "/index.html" and self.server.quiet_launch:
+            self.send_response(204)
+            self.send_header("X-Fairy-Session", SESSION_ID)
+            self.end_headers()
+            return
+        super().do_HEAD()
+
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Pragma", "no-cache")
@@ -1657,6 +1671,10 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
     # Windows SO_REUSEADDR permits two live servers to bind the same port.
     allow_reuse_address = False
+    quiet_launch = False
+
+    def handle_timeout(self) -> None:
+        self.quiet_launch = False
 
 
 PERF_PORT = 8799
@@ -1700,6 +1718,22 @@ def start_perf_monitor(game_port: int) -> None:
         print(f"[FairySeal 3D] Performance monitor not started: {e}", flush=True)
 
 
+# Reuse this checkout's silent server so a second launch keeps the same
+# browser origin, saved progress and device permissions.
+SESSION_ID = hashlib.sha256(str(ROOT_DIR).encode()).hexdigest()[:16]
+
+
+def _running_session(port: int) -> bool:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.4)
+    try:
+        conn.request("HEAD", "/index.html")
+        return conn.getresponse().getheader("X-Fairy-Session") == SESSION_ID
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
 def main() -> None:
     if sys.stdout is None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
@@ -1709,7 +1743,8 @@ def main() -> None:
     auto_open = False
     open_path = "/"
     args = sys.argv[1:]
-    perf_enabled = "--no-perf" not in args and os.environ.get("FAIRY_PERF", "1") != "0"
+    quiet = "--quiet-launch" in args
+    perf_enabled = not quiet and "--no-perf" not in args and os.environ.get("FAIRY_PERF", "1") != "0"
     for i, arg in enumerate(args):
         if arg == "--open":
             auto_open = True
@@ -1727,12 +1762,16 @@ def main() -> None:
             bound_port = p
             break
         except OSError:
+            if quiet and _running_session(p):
+                webbrowser.open(f"http://127.0.0.1:{p}{open_path}")
+                return
             continue
 
     if server is None:
         print(f"[FairySeal 3D] ERROR: Ports {base_port}-{base_port + 14} are all in use.")
         sys.exit(1)
 
+    server.quiet_launch = quiet
     url = f"http://127.0.0.1:{bound_port}{open_path}"
     mode = f"Dual-DeepSeek ({LLM_CFG['model']})" if LLM_CFG["api_key"] else "Dual-Local Tactical Engine"
     print(f"[FairySeal 3D] Running at {url} | {mode}", flush=True)
@@ -1743,7 +1782,14 @@ def main() -> None:
     if auto_open:
         threading.Timer(0.35, lambda: webbrowser.open(url)).start()
     try:
-        server.serve_forever()
+        if quiet:
+            # Page heartbeats keep an idle game alive. Release the port after
+            # all game, showcase and lab tabs have been closed for 3 minutes.
+            server.timeout = 180
+            while server.quiet_launch:
+                server.handle_request()
+        else:
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:

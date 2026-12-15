@@ -1010,7 +1010,7 @@ body.menu-mode #overlay-canvas {
   position: relative;
   flex: 1;
   width: 100%;
-  background: #0b131c url("./assets/svg/title_plate.svg") center / cover no-repeat;
+  background: #000;
   overflow: hidden;
 }
 
@@ -1022,13 +1022,13 @@ body.menu-mode #overlay-canvas {
 
 .title-col-fairy {
   clip-path: polygon(0 0, 52.6% 0, 46.6% 100%, 0 100%);
-  background: radial-gradient(ellipse at 15% 50%, #2050b347, #122b6029 46%, #06192c61);
+  background: radial-gradient(circle at 25% 48%, #1c5df0 0%, #092c88 46%, #03103b 100%);
   z-index: 2;
 }
 
 .title-col-youkai {
   clip-path: polygon(53.4% 0, 100% 0, 100% 100%, 47.4% 100%);
-  background: radial-gradient(ellipse at 85% 50%, #9e16443d, #69092625 46%, #24091561);
+  background: radial-gradient(circle at 75% 48%, #9e1b4d 0%, #5b0d2c 46%, #220310 100%);
   z-index: 2;
 }
 
@@ -2626,6 +2626,7 @@ body.left-hand #agent-inspector {
 }
 
 .settings-col {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2824,19 +2825,42 @@ body.left-hand #agent-inspector {
   border-top: 1px solid rgba(148, 163, 184, 0.2);
 }
 
-.settings-tip {
-  font-size: 11.5px;
-  color: #94a3b8;
+.device-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 13px;
 }
 
-.settings-tip kbd {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(30, 41, 59, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  color: #e2e8f0;
-  font-family: Consolas, monospace;
-  font-size: 11px;
+.device-row select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.device-row button, .progress-reset button {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #bceeff;
+  white-space: nowrap;
+}
+
+.progress-reset {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.progress-reset button {
+  color: #fecdd3;
+}
+
+.progress-reset .setting-desc {
+  max-width: 30em;
+  margin: 0;
 }
 
 .settings-close-btn {

@@ -1,15 +1,15 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "PY=python"
-echo ============================================================
-echo   FAIRY SEAL 3D - Spatial Rift ^& AI Agent
-echo   Starting local server and opening browser...
-echo   Close this window to stop.
-echo ============================================================
-"%PY%" server.py 8765 --path=/
-if errorlevel 1 (
-  echo [ERROR] Failed to start server. Trying py -3...
-  py -3 server.py 8765 --path=/
+where pythonw.exe >nul 2>&1
+if not errorlevel 1 (
+  start "" pythonw.exe server.py 8765 --quiet-launch --path=/
+  exit /b
 )
+where pyw.exe >nul 2>&1
+if not errorlevel 1 (
+  start "" pyw.exe -3 server.py 8765 --quiet-launch --path=/
+  exit /b
+)
+echo Python 3 with pythonw.exe or pyw.exe is required.
 pause

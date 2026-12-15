@@ -10,8 +10,8 @@ import { HAND_STATE, classifyHand21, isValidHand21, recognizeGlyph } from "./rec
 import { ArcaneAudio } from "./audio.js?v=20261209_v11";
 import { DynamicAiEye, LegacyBossEye } from "./ai_eye.js?v=20261214_eye5";
 import { createPhase2Cutscene } from "./phase2_cutscene.js?v=20261214_eye1";
-import { createTutorial } from "./tutorial.js?v=20261214_full1";
-import { createPrologue } from "./prologue.js?v=20261215";
+import { createTutorial, TUTORIAL_DONE_KEY } from "./tutorial.js?v=20261214_full1";
+import { createPrologue, PROLOGUE_DONE_KEY } from "./prologue.js?v=20261215";
 import { createStageArtRenderer } from "./stage_art.js?v=20261215";
 import { createPerfProbe } from "./perf_probe.js?v=20261210_p7";
 
@@ -386,6 +386,9 @@ const ui = {
   chkSetCamFeed: $("chk-set-cam-feed"),
   chkLiteHands: $("chk-set-lite-hands"),
   chkSetVoice: $("chk-set-voice"),
+  cameraChoice: $("set-camera"),
+  micChoice: $("set-microphone"),
+  deviceNote: $("device-note"),
   cinematicFade: $("cinematic-fade"),
   cinematicCaption: $("cinematic-caption"),
   cinematicCaptionText: $("cinematic-caption-text"),
@@ -3475,6 +3478,53 @@ function handleGestureUpdate(state, sx, sy, now) {
 
 // ==================== 浏览器端 MediaPipe Hands 摄像头追踪 ====================
 let webcamSession = null;
+const cameraInput = {kind:"videoinput", title:"摄像头", select:ui.cameraChoice, button:"btn-list-camera", storage:"fairy3d_camera"};
+const microphoneInput = {kind:"audioinput", title:"麦克风", select:ui.micChoice, button:"btn-list-microphone", storage:"fairy3d_microphone"};
+const inputDevices = [cameraInput, microphoneInput];
+for (const device of inputDevices) {
+  try { device.id = localStorage.getItem(device.storage) || ""; } catch { device.id = ""; }
+}
+let deviceListVersion = 0;
+async function refreshInputDevices() {
+  if (!navigator.mediaDevices?.enumerateDevices) return;
+  const version = ++deviceListVersion;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (version !== deviceListVersion) return;
+    for (const device of inputDevices) {
+      const inputs = devices.filter(d => d.kind === device.kind && d.deviceId && d.deviceId !== "default");
+      const options = inputs.map((d, i) => new Option(d.label || device.title + " " + (i + 1), d.deviceId));
+      if (device.id && !inputs.some(d => d.deviceId === device.id)) {
+        options.push(new Option("已选设备不可见，请检测", device.id));
+      }
+      device.select.replaceChildren(new Option("系统默认", ""), ...options);
+      device.select.value = device.id;
+      device.select.title = device.select.selectedOptions[0].text;
+    }
+  } catch {
+    setText(ui.deviceNote, "无法读取设备列表，请检查浏览器权限。");
+  }
+}
+
+async function detectInput(device, button) {
+  button.disabled = true;
+  setText(ui.deviceNote, "正在检测" + device.title + "…");
+  let probe;
+  try {
+    const video = device.kind === "videoinput";
+    if (!(video ? webcamSession?.stream : voiceStream)) {
+      probe = await navigator.mediaDevices.getUserMedia({video, audio:!video});
+    }
+    setText(ui.deviceNote, device.title + "检测成功，可在列表中选择。");
+    await refreshInputDevices();
+  } catch {
+    setText(ui.deviceNote, device.title + "不可用，请检查设备连接和浏览器权限。");
+  } finally {
+    probe?.getTracks().forEach(track => track.stop());
+    button.disabled = false;
+  }
+}
+
 let resumeWebcam = false;
 let graphicsLost = false;
 let pageAway = false;
@@ -3614,7 +3664,11 @@ async function startWebcamHands() {
   setText(ui.camLabel, resumeWebcam ? "正在恢复手势…" : "正在启动识别…");
   syncHandStartupTimer();
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360, frameRate: { ideal: 30 }, facingMode: "user" }, audio: false });
+    const camera = cameraInput.id;
+    const video = {width:640, height:360, frameRate:{ideal:30}};
+    if (camera) video.deviceId = {exact:camera};
+    else video.facingMode = "user";
+    const stream = await navigator.mediaDevices.getUserMedia({video, audio:false});
     if (webcamSession !== session) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -3685,7 +3739,7 @@ async function startWebcamHands() {
     void pumpWebcam(session);
   } catch (err) {
     if (webcamSession !== session) return;
-    appendAgentLog("摄像头授权失败，已自动切回纯鼠标模式。", "sys");
+    appendAgentLog("摄像头不可用，已切回鼠标。请在设置中检查所选设备与权限。", "sys");
     setControlMode("mouse", false);
   }
 }
@@ -4399,7 +4453,7 @@ function startStage(stageId, opts = {}) {
 (() => {
   const cleared = new Set(loadClearedStages());
   let tutDone = false;
-  try { tutDone = localStorage.getItem("fairy3d_tutorial_done") === "1"; } catch (_) {}
+  try { tutDone = localStorage.getItem(TUTORIAL_DONE_KEY) === "1"; } catch (_) {}
   if (!tutDone || !cleared.has(1)) selectStage(1);
   else if (!cleared.has(2)) selectStage(2);
   else selectStage(3);
@@ -4609,6 +4663,7 @@ function openSettingsModal() {
   if (!ui.settingsScreen || !ui.settingsScreen.classList.contains("hidden")) return;
   syncAudioAndSettingsUI();
   syncByokInputs();
+  void refreshInputDevices();
   pauseBattle();
   ui.settingsScreen.classList.remove("hidden");
   syncHandStartupTimer();
@@ -4673,6 +4728,45 @@ if (ui.settingsScreen) {
     if (e.target === ui.settingsScreen) closeSettingsModal();
   });
 }
+for (const device of inputDevices) {
+  const button = $(device.button);
+  button.disabled = !navigator.mediaDevices?.getUserMedia;
+  button.addEventListener("click", () => detectInput(device, button));
+  device.select.addEventListener("change", () => {
+    device.id = device.select.value;
+    device.select.title = device.select.selectedOptions[0].text;
+    setText(ui.deviceNote, "已选择" + device.title + "，" + (device.kind === "videoinput" ? "返回手势模式时生效。" : "语音指挥开启时生效。"));
+    try { localStorage.setItem(device.storage, device.id); }
+    catch { setText(ui.deviceNote, "浏览器无法保存选择，本次使用有效。"); }
+    if (device.kind === "videoinput" && webcamSession) {
+      cancelPendingInput();
+      stopWebcamHands(true); // Resume through the existing first-frame hold when settings close.
+    }
+    if (device.kind === "audioinput" && game.voiceEnabled) void toggleVoiceControl(true);
+  });
+}
+navigator.mediaDevices?.addEventListener?.("devicechange", () => {
+  if (!ui.settingsScreen.classList.contains("hidden")) void refreshInputDevices();
+});
+
+$("btn-clear-progress").addEventListener("click", () => {
+  // Preserve device preferences and all storage unrelated to campaign progress.
+  try {
+    for (const key of [CLEARED_STAGES_KEY, PROLOGUE_DONE_KEY, TUTORIAL_DONE_KEY, PLAYER_PROFILE_KEY, "fairy3d_loss_streak"]) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    setText($("clear-progress-note"), "无法清除进度，请允许浏览器使用本地存储。");
+    return;
+  }
+  battleRun.reset(); // Abort pending reflections before they can write the profile back.
+  cancelAgentOrders();
+  stopWebcamHands();
+  if (game.voiceEnabled) toggleVoiceControl(false);
+  if (location.hash === "#stages") window.history.replaceState(null, "", location.pathname + location.search);
+  location.reload();
+});
+
 if (ui.btnSetPrologue) {
   ui.btnSetPrologue.addEventListener("click", () => {
     const fromTitle = game.state === "title";
@@ -4776,6 +4870,10 @@ ui.cardUlt.addEventListener("click", () => {
 // ==================== 真实 AI Agent 副官客户端（闭环反馈 + 策略委派 + 透视面板 + BYOK） ====================
 const BYOK_STORAGE_KEY = "fairy3d_byok_cfg";
 const PLAYER_PROFILE_KEY = "fairy3d_player_profile";
+function normalizeModel(value) {
+  const name = String(value || "").trim();
+  return name.toLowerCase() === "deepseek-chat" ? "deepseek-flash" : name;
+}
 const STRATEGY_LABELS = {
   balanced: "自由协同",
   defend: "保核求生",
@@ -4789,7 +4887,7 @@ function loadByokConfig() {
     const parsed = raw ? JSON.parse(raw) : {};
     return {
       baseUrl: String(parsed.baseUrl || "").trim(),
-      model: String(parsed.model || "").trim(),
+      model: normalizeModel(parsed.model),
       apiKey: String(parsed.apiKey || "").trim(),
     };
   } catch (_) {
@@ -4801,7 +4899,7 @@ function saveByokConfig(cfg) {
   try {
     localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify({
       baseUrl: String(cfg.baseUrl || "").trim(),
-      model: String(cfg.model || "").trim(),
+      model: normalizeModel(cfg.model),
       apiKey: String(cfg.apiKey || "").trim(),
     }));
   } catch (_) {}
@@ -6622,63 +6720,102 @@ ui.zzzDebateForm.addEventListener("submit", (e) => {
 });
 
 // ==================== 可选语音控制 Agent（默认关闭，一键开启） ====================
-function toggleVoiceControl(enable) {
+let voiceStream = null;
+let voiceGeneration = 0;
+function stopVoiceInput() {
+  const rec = game.voiceRec;
+  game.voiceRec = null;
+  game.voiceEnabled = false;
+  try { rec?.abort(); } catch {}
+  voiceStream?.getTracks().forEach(track => track.stop());
+  voiceStream = null;
+  ui.chkSetVoice.checked = false;
+  if (ui.btnVoice) {
+    ui.btnVoice.textContent = "语音: 关";
+    ui.btnVoice.classList.remove("active", "listening");
+  }
+}
+
+async function toggleVoiceControl(enable) {
+  const generation = ++voiceGeneration;
+  stopVoiceInput();
+  if (!enable) {
+    appendAgentLog("语音控制已关闭。", "sys");
+    return;
+  }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (enable) {
-    if (!SR) {
-      appendAgentLog("当前浏览器不支持 Web Speech API，请使用 Chrome/Edge 或直接使用右侧快捷指令/打字指挥 Agent。", "sys");
-      if (ui.btnVoice) ui.btnVoice.textContent = "语音: 不支持";
-      if (ui.chkSetVoice) ui.chkSetVoice.checked = false;
-      return;
+  const fail = message => {
+    if (generation !== voiceGeneration) return;
+    ++voiceGeneration;
+    stopVoiceInput();
+    setText(ui.deviceNote, message);
+    appendAgentLog(message, "sys");
+  };
+  if (!SR) {
+    fail("当前浏览器不支持语音识别，请使用文字或快捷指令。");
+    if (ui.btnVoice) ui.btnVoice.textContent = "语音: 不支持";
+    return;
+  }
+  game.voiceEnabled = true;
+  ui.chkSetVoice.checked = true;
+  if (ui.btnVoice) ui.btnVoice.textContent = "语音: 启动中";
+  try {
+    let track;
+    const mic = microphoneInput.id;
+    if (mic) {
+      const stream = await navigator.mediaDevices.getUserMedia({audio:{deviceId:{exact:mic}}, video:false});
+      if (generation !== voiceGeneration) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      voiceStream = stream;
+      track = stream.getAudioTracks()[0];
+      if (track?.readyState !== "live") return fail("所选麦克风不可用，请重新检测。");
+      track.addEventListener("ended", () => fail("麦克风已断开，请重新选择。"), {once:true});
     }
-    try {
-      const rec = new SR();
-      rec.lang = "zh-CN";
-      rec.continuous = true;
-      rec.interimResults = false;
-      rec.onresult = (ev) => {
-        const res = ev.results[ev.results.length - 1];
-        if (game.voiceEnabled && game.voiceRec === rec && res && res.isFinal) {
-          const spoken = (res[0].transcript || "").trim();
-          if (spoken) requestAgentDecision("voice", spoken);
-        }
-      };
-      rec.onerror = e => {
-        if (game.voiceRec !== rec || !["not-allowed","service-not-allowed","audio-capture"].includes(e.error)) return;
-        toggleVoiceControl(false);
-        appendAgentLog("语音输入不可用，请使用文字或快捷指令。", "sys");
-      };
-      rec.onend = () => {
-        if (game.voiceEnabled && game.voiceRec === rec) {
-          try { rec.start(); } catch (_) {}
-        }
-      };
-      rec.start();
-      game.voiceRec = rec;
-      game.voiceEnabled = true;
+    const rec = new SR();
+    game.voiceRec = rec;
+    rec.lang = "zh-CN";
+    rec.continuous = true;
+    rec.interimResults = false;
+    const listen = () => {
+      if (game.voiceRec !== rec) return;
+      try {
+        if (track) rec.start(track);
+        else rec.start();
+      } catch {
+        fail("无法启动语音识别，请检查麦克风或改用系统默认设备。");
+      }
+    };
+    rec.onstart = () => {
+      if (game.voiceRec !== rec) return;
       if (ui.btnVoice) {
         ui.btnVoice.textContent = "语音: 监听中";
         ui.btnVoice.classList.add("active", "listening");
       }
-      if (ui.chkSetVoice) ui.chkSetVoice.checked = true;
-      appendAgentLog("🎤 语音控制 Agent 已开启！可直接说“帮我清怪 / 补蓝 / 冰冻 / 撕裂空间开大”。", "voice");
-    } catch (_) {
-      appendAgentLog("麦克风权限未授予，已保持无语音 Agent 模式。", "sys");
-    }
-  } else {
-    game.voiceEnabled = false;
-    if (game.voiceRec) {
-      try { game.voiceRec.stop(); } catch (_) {}
-      game.voiceRec = null;
-    }
-    if (ui.btnVoice) {
-      ui.btnVoice.textContent = "语音: 关";
-      ui.btnVoice.classList.remove("active", "listening");
-    }
-    if (ui.chkSetVoice) ui.chkSetVoice.checked = false;
-    appendAgentLog("语音控制已关闭，继续使用无语音 AI Agent 协同。", "sys");
+      setText(ui.deviceNote, "语音指挥已开启。");
+    };
+    rec.onresult = ev => {
+      const res = ev.results[ev.results.length - 1];
+      if (game.voiceRec !== rec || !res?.isFinal) return;
+      const spoken = (res[0].transcript || "").trim();
+      if (spoken) requestAgentDecision("voice", spoken);
+    };
+    rec.onerror = event => {
+      if (game.voiceRec === rec && event.error !== "no-speech") {
+        fail("语音识别不可用，请检查麦克风权限和识别服务，或使用文字指令。");
+      }
+    };
+    rec.onend = listen;
+    listen();
+  } catch {
+    fail("未能启用麦克风，请检查所选设备和浏览器权限。");
   }
 }
+window.addEventListener("pagehide", () => {
+  ++voiceGeneration;
+  stopVoiceInput();
+});
 
 // 暴露测试与演示钩子（方便调试）
 window.__FAIRY_3D__ = { game, castGlyphSpell, triggerSpatialRiftUltimate, spawnEnemy, resetGame, requestAgentDecision, executeAgentTool, openForgeModal, advanceWaveWithDirector };

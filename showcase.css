@@ -237,8 +237,11 @@ html, body {
   position: absolute;
   inset: -34px -56px -34px;
   z-index: -1;
-  background: url("./assets/svg/title_plate.svg") center / cover no-repeat;
-  opacity: .48;
+  background:
+    radial-gradient(ellipse 40% 85% at 17% 48%, #1c5df0b0, transparent),
+    radial-gradient(ellipse 40% 85% at 83% 48%, #b71151ad, transparent),
+    linear-gradient(96deg, #03103bd6 49.8%, #91c9ff80 50%, #220310d6 50.2%);
+  mask-image: linear-gradient(#000, #000 30%, #0009 50%, #000 70%);
   pointer-events: none;
 }
 

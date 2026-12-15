@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script defer src="./server_session.js"></script>
   <title>FAIRY 结印防线 · 3D 次元裂隙</title>
   <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg?v=20261215" />
-  <link rel="stylesheet" href="./style.css?v=20261215" />
+  <link rel="stylesheet" href="./style.css?v=20261215_inputs" />
   <script type="importmap">
     {
       "imports": {
@@ -593,6 +594,20 @@
         </div>
 
         <div class="settings-col">
+          <section class="settings-section device-section">
+            <div class="settings-sec-title">输入设备</div>
+            <div class="device-row">
+              <label for="set-camera">摄像头</label>
+              <select id="set-camera" class="quality-choice"><option value="">系统默认</option></select>
+              <button id="btn-list-camera" class="settings-quick-btn" type="button">检测</button>
+            </div>
+            <div class="device-row">
+              <label for="set-microphone">麦克风</label>
+              <select id="set-microphone" class="quality-choice"><option value="">系统默认</option></select>
+              <button id="btn-list-microphone" class="settings-quick-btn" type="button">检测</button>
+            </div>
+            <div id="device-note" class="setting-desc" role="status">检测时会短暂开启对应设备，授权后可查看名称。</div>
+          </section>
           <section id="byok-section" class="settings-section byok-box">
             <div class="byok-head">
               <span class="settings-sec-title no-mb">大模型 API 接入（BYOK）</span>
@@ -601,7 +616,7 @@
             <div class="setting-desc">仅保存在当前浏览器本地，不写入代码或环境变量文件</div>
             <div class="byok-grid">
               <input id="inp-byok-base" type="text" class="byok-input" placeholder="Base URL（如 https://api.deepseek.com/v1）" autocomplete="off" />
-              <input id="inp-byok-model" type="text" class="byok-input" placeholder="模型名（如 deepseek-chat）" autocomplete="off" />
+              <input id="inp-byok-model" type="text" class="byok-input" placeholder="deepseek-flash" aria-label="模型名，默认 deepseek-flash" autocomplete="off" />
             </div>
             <input id="inp-byok-key" type="password" class="byok-input byok-key" placeholder="填入自己的 API Key（仅存本机浏览器）" autocomplete="off" />
             <div class="byok-actions">
@@ -636,7 +651,10 @@
       </div>
 
       <div class="settings-footer">
-        <span class="settings-tip">提示：按 <kbd>Esc</kbd> 可随时打开或关闭设置</span>
+        <div class="progress-reset">
+          <button class="settings-quick-btn danger" id="btn-clear-progress" type="button">清除当前进度</button>
+          <span class="setting-desc" id="clear-progress-note" role="status">立即清除通关、漫画、教程与战绩，保留设置。此操作不可撤销。</span>
+        </div>
         <button id="btn-settings-close" class="btn-primary settings-close-btn" type="button">完成并返回 (Esc)</button>
       </div>
     </div>
@@ -693,6 +711,6 @@
   </div>
   <button id="btn-p2-skip" class="p2-skip-btn hidden" type="button">跳过过场 (Esc)</button>
 
-  <script type="module" src="./game3d.js?v=20261215_show"></script>
+  <script type="module" src="./game3d.js?v=20261215_inputs"></script>
 </body>
 </html>
