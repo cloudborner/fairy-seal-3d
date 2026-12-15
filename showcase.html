@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAIRY 结印防线 · 3D — 投影全景展演</title>
   <link rel="icon" type="image/svg+xml" href="./assets/svg/app_icon.svg?v=20261215" />
-  <link rel="stylesheet" href="./showcase.css?v=20261215" />
+  <link rel="stylesheet" href="./showcase.css?v=20261215_lab1" />
 </head>
 <body>
   <!-- 实时 3D 纵深走廊与星空视差背景 -->
@@ -25,6 +25,7 @@
     <div class="sc-drawer-body">
       <button id="sc-btn-bgm" class="sc-btn" type="button">🎵 BGM: 关</button>
       <button id="sc-btn-fs" class="sc-btn primary" type="button">⛶ 全屏展示 (F)</button>
+      <a class="sc-btn primary" href="./agent_lab.html">Agent 实验室 ↗</a>
       <a class="sc-btn accent" href="./?v=20261209_v11">▶ 进入实机游戏</a>
     </div>
   </div>
@@ -47,10 +48,10 @@
         <div class="hero-core">
           <div class="sc-eyebrow">SKYDESK · 3D GESTURE × DUAL AI GAME</div>
           <h1 class="hero-title">FAIRY 结印防线 <span class="g-3d">3D</span></h1>
-          <p class="hero-lead">隔空单手结印 × 双通道 AI 实时学习与博弈</p>
+          <p class="hero-lead">隔空单手结印 × 双智能体协同与战术博弈</p>
           <div class="hero-tags">
             <span>🎮 游戏 Agent 协同</span>
-            <span>🧠 玩家行为实时学习</span>
+            <span>🧠 玩家行为分析</span>
             <span>🎙 叙事辩论与克隆语音</span>
           </div>
         </div>
@@ -83,7 +84,7 @@
         <div class="pillar-card blue">
           <div class="p-num">01 · 游戏 Agent</div>
           <h3>蓝方副官 Fairy</h3>
-          <p>实时读懂战局快照，自主调用 <b>9 种战术工具</b>，打 QTE、破 Boss 盾、保玩家。</p>
+          <p>实时读懂战局快照，从 <b>9 种战术工具</b> 中按需选择，聚怪、补给、保护核心。</p>
         </div>
         <div class="pillar-card red">
           <div class="p-num">02 · 行为学习导演</div>
@@ -113,8 +114,8 @@
         <div class="flow-arrow">→</div>
         <button class="flow-step" data-flow="think" type="button">
           <span class="f-idx">②</span>
-          <h3>DeepSeek 决策</h3>
-          <p>Function Calling 选定最优动作</p>
+          <h3>模型或本地策略</h3>
+          <p>Function Calling 选择战术工具</p>
         </button>
         <div class="flow-arrow">→</div>
         <button class="flow-step" data-flow="act" type="button">
@@ -130,8 +131,9 @@
         </button>
       </div>
       <div class="flow-spotlight" id="flow-spotlight">
+        <a class="sc-btn primary lab-link" href="./agent_lab.html">打开 Agent 实验室 ↗</a>
         <div class="sp-label" id="flow-sp-label">① 实时战局感知 · PERCEPTION</div>
-        <div class="sp-text" id="flow-sp-text">每 9.5 秒或响应指令时自动打包快照：玩家血蓝 SP、在场怪群类型、最近威胁距离及 Boss 护盾状态。</div>
+        <div class="sp-text" id="flow-sp-text">周期巡检或响应指令时打包快照：玩家血蓝 SP、在场怪群类型、最近威胁距离及 Boss 护盾状态。</div>
       </div>
     </section>
 
@@ -150,7 +152,7 @@
         <div class="duo-card gold">
           <div class="duo-tag">Boss ≤ 50% 血量触发</div>
           <h3>90% 免伤盾 + AI 破译密码</h3>
-          <p>YouKai 半血展开 <b>90% 绝对减伤盾</b>；Fairy 实时破译出 2 步符文（如 <b>V → W</b>），玩家按序结印碎盾打出 <b>2.0×</b> 易伤！</p>
+          <p>YouKai 半血展开 <b>90% 绝对减伤盾</b>；Fairy 破译出 <b>3 步符文序列</b>，玩家按序结印碎盾打出 <b>2.0×</b> 易伤！</p>
         </div>
       </div>
     </section>
@@ -159,7 +161,7 @@
     <section class="sc-stage" data-title="学习玩家行为" data-accent="amber">
       <div class="stage-head">
         <div class="sc-eyebrow">ADAPTIVE BEHAVIOR LEARNING</div>
-        <h2>红方 AI 实时学习玩家打法，动态调整怪物与战斗节奏</h2>
+        <h2>红方 AI 分析玩家打法，动态调整怪物与战斗节奏</h2>
       </div>
       <div class="adapt-list">
         <button class="adapt-row active" data-adapt="w" type="button">
@@ -304,6 +306,6 @@
     <button id="sc-next" class="sc-nav-btn" type="button">下一页 →</button>
   </footer>
 
-  <script type="module" src="./showcase.js?v=20261214_eye5"></script>
+  <script type="module" src="./showcase.js?v=20261215_lab1"></script>
 </body>
 </html>

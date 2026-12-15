@@ -128,7 +128,7 @@ function checkDomIds() {
 
 // ---------- C3: Asset Reference Existence ----------
 function checkAssets() {
-  const filesToScan = ["index.html", "game3d.js", "prologue.js", "showcase.html", "showcase.js", "style.css", "showcase.css"];
+  const filesToScan = ["index.html", "game3d.js", "prologue.js", "showcase.html", "showcase.js", "style.css", "showcase.css", "agent_lab.html", "agent_lab.mjs", "agent_lab.css"];
   const referenced = new Set();
   const re = /(?:\.\/)?(assets\/[A-Za-z0-9_/\-\.]+\.(?:png|jpg|jpeg|svg|mp3|mp4|wav|ico))/g;
   for (const rel of filesToScan) {
@@ -163,6 +163,9 @@ function checkPackagingAndSecrets() {
     ok("C4 Electron Glob", `${buildFiles.length} clean build.files entries`);
   }
 
+  for (const asset of ["agent_tools.json", "agent_runtime.mjs"]) {
+    if (!buildFiles.includes(asset) || !fs.existsSync(path.join(ROOT, asset))) fail("C4 Agent", "Missing " + asset);
+  }
   for (const asset of ["hand_worker.js", "vendor/mediapipe/hands/hand_landmark_lite.tflite",
     "vendor/mediapipe/hands/hands_solution_wasm_bin.js", "vendor/mediapipe/hands/hands_solution_wasm_bin.wasm"]) {
     if (!buildFiles.includes(asset) || !fs.existsSync(path.join(ROOT, asset))) fail("C4 Hands", "Missing " + asset);
@@ -184,7 +187,7 @@ function checkPackagingAndSecrets() {
     } else {
       ok("C5 app.asar Size", `${sizeMb.toFixed(2)} MB (<= 100 MB pure-game bound)`);
     }
-    const freshnessFiles = ["index.html", "style.css", "game3d.js", "hand_worker.js", "battle_look.js", "render_quality.mjs", "battle_runtime.js", "recognizer.js",
+    const freshnessFiles = ["agent_tools.json", "agent_runtime.mjs", "index.html", "style.css", "game3d.js", "hand_worker.js", "battle_look.js", "render_quality.mjs", "battle_runtime.js", "recognizer.js",
       "audio.js", "ai_eye.js", "eye_tracks.mjs", "assets/svg/fairy_eye.svg", "assets/svg/youkai_eye.svg", "prologue.js", "tutorial.js", "stage_art.js", "phase2_cutscene.js",
       "perf_probe.js", "electron/main.js", "electron/local_server.js", "debate_config.json", "package.json"];
     const latestSourceMtime = Math.max(...freshnessFiles.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs));
@@ -695,7 +698,7 @@ async function checkBackendContracts() {
 
 // ---------- C8: Zero-Spoiler Copy Guard ----------
 function checkSpoilers() {
-  const files = ["index.html", "game3d.js", "showcase.html", "showcase.js"];
+  const files = ["index.html", "game3d.js", "showcase.html", "showcase.js", "agent_lab.html", "agent_lab.mjs"];
   const combined = files.map(readUtf8).join("\n");
   const forbidden = [
     "btn-boss-symbiosis",
@@ -719,6 +722,8 @@ function checkSyntaxAndInvariants() {
   const jsFiles = [
     "game3d.js",
     "hand_worker.js",
+    "agent_runtime.mjs",
+    "agent_lab.mjs",
     "battle_look.js",
     "battle_runtime.js",
     "render_quality.mjs",

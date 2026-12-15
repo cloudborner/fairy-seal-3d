@@ -46,8 +46,12 @@ function pauseVideoIfPlaying() {
 function goStage(idx) {
   const next = Math.max(0, Math.min(stages.length - 1, idx));
   if (next !== 1) pauseVideoIfPlaying();
+  if (curIdx === 6 && next !== 6) auditionAudio?.pause();
   curIdx = next;
-  stages.forEach((s, i) => s.classList.toggle("active", i === curIdx));
+  stages.forEach((s, i) => {
+    s.classList.toggle("active", i === curIdx);
+    s.inert = i !== curIdx;
+  });
   railDots.forEach((d, i) => d.classList.toggle("active", i === curIdx));
   const title = stages[curIdx].dataset.title || "";
   chapterPill.textContent = `${String(curIdx + 1).padStart(2, "0")} / ${String(stages.length).padStart(2, "0")} · ${title}`;
@@ -55,7 +59,7 @@ function goStage(idx) {
   btnNext.disabled = curIdx === stages.length - 1;
 }
 
-goStage(0);
+goStage(location.hash === "#agent" ? 3 : 0);
 
 btnPrev.addEventListener("click", () => goStage(curIdx - 1));
 btnNext.addEventListener("click", () => goStage(curIdx + 1));
@@ -123,7 +127,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("wheel", (e) => {
-  if (e.target && e.target.id === "rune-lab-canvas") return;
+  if (innerWidth <= 680 || e.target?.id === "rune-lab-canvas") return;
   const now = performance.now();
   if (now < wheelLock || Math.abs(e.deltaY) < 28) return;
   wheelLock = now + 420;
@@ -154,11 +158,11 @@ btnBgm.addEventListener("click", () => {
 const FLOW_INFO = {
   sense: {
     label: "① 实时战局感知 · PERCEPTION",
-    text: "每 9.5 秒或响应指令时自动打包快照：玩家血蓝 SP、在场怪群类型、最近威胁距离及 Boss 护盾状态。",
+    text: "周期巡检或响应指令时打包快照：玩家血蓝 SP、在场怪群类型、最近威胁距离及 Boss 护盾状态。",
   },
   think: {
-    label: "② DeepSeek 战术决策 · REASONING",
-    text: "通过 Function Calling 自主评估最高威胁：缺血开盾、见干扰塔点杀、见绝缘虫先冻、YouKai 在场主动铺 QTE。",
+    label: "② 战术决策 · MODEL / LOCAL",
+    text: "模型使用 Function Calling 选择行动，离线时由本地策略接手。执行前检查资源、冷却与目标，执行后记录实际效果。",
   },
   act: {
     label: "③ 调用 9 大游戏工具 · TOOL CALLING",
@@ -342,6 +346,9 @@ window.addEventListener("mousemove", (e) => {
 function resizeBg() {
   bgCanvas.width = window.innerWidth;
   bgCanvas.height = window.innerHeight;
+  // Keep the landscape slide and experiment link inside the projection area.
+  const scale = Math.min(1, innerWidth / 1280, innerHeight / 780);
+  document.getElementById("sc-viewport").style.zoom = innerWidth > 680 ? String(scale) : "";
 }
 window.addEventListener("resize", resizeBg);
 resizeBg();
@@ -364,19 +371,22 @@ let prevT = performance.now();
 
 function renderLoop(ts) {
   requestAnimationFrame(renderLoop);
+  if (document.hidden || (curIdx === 1 && !pvVideo.paused) || ts - prevT < 32) return;
   const dt = Math.min(0.05, (ts - prevT) / 1000);
   prevT = ts;
   const now = ts * 0.001;
 
-  eyeFairyHero.setState({ speaking: false, mood: "smug" });
-  eyeYoukaiHero.setState({ speaking: false, mood: "smirk" });
-  eyeFairyHero.render(now, dt);
-  eyeYoukaiHero.render(now, dt);
-
-  eyeFairyStage.setState({ speaking: false, mood: stageMood === "dying" ? "shaken" : "smug" });
-  eyeYoukaiStage.setState({ speaking: stageMood !== "dying", mood: stageMood });
-  eyeFairyStage.render(now, dt);
-  eyeYoukaiStage.render(now, dt);
+  if (curIdx === 0) {
+    eyeFairyHero.setState({ speaking: false, mood: "smug" });
+    eyeYoukaiHero.setState({ speaking: false, mood: "smirk" });
+    eyeFairyHero.render(now, dt);
+    eyeYoukaiHero.render(now, dt);
+  } else if (curIdx === 6) {
+    eyeFairyStage.setState({ speaking: false, mood: stageMood === "dying" ? "shaken" : "smug" });
+    eyeYoukaiStage.setState({ speaking: stageMood !== "dying", mood: stageMood });
+    eyeFairyStage.render(now, dt);
+    eyeYoukaiStage.render(now, dt);
+  }
 
   const accentKey = stages[curIdx]?.dataset.accent || "dual";
   const tgt = ACCENT_RGB[accentKey] || ACCENT_RGB.dual;

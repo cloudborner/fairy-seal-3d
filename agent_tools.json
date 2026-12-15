@@ -1,0 +1,210 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "deploy_gravity_well",
+      "description": "投下引力球聚拢敌人，不触发协同线",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "duration": {
+            "type": "number",
+            "minimum": 4,
+            "maximum": 6.5
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "deploy_drone_strike",
+      "description": "召唤 Fairy 浮游炮发射激光点杀指定类型或最近的怪物（最多3目标）",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target_kind": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "boss",
+              "mid_boss",
+              "disruptor",
+              "phase",
+              "insulator",
+              "tank",
+              "glitch",
+              "splitter",
+              "mini_glitch"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          }
+        },
+        "required": [
+          "target_kind"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "mark_priority_target",
+      "description": "锁定最危险目标套上 Agent 战术准星（2x 易伤，且瘫痪相位幽灵的闪现能力）",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target_kind": {
+            "type": "string",
+            "enum": [
+              "nearest",
+              "boss",
+              "mid_boss",
+              "disruptor",
+              "phase",
+              "insulator",
+              "tank",
+              "glitch",
+              "splitter",
+              "mini_glitch"
+            ]
+          }
+        },
+        "required": [
+          "target_kind"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "supply_mp",
+      "description": "空投奥术充能包，立刻恢复玩家 MP 蓝条",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 12,
+            "maximum": 24
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "overclock_sp",
+      "description": "次元共振过载，小幅充能玩家 SP",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "deploy_aegis_shield",
+      "description": "为核心部署紧急六棱护盾并微量修复核心完整性",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shield": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 45
+          },
+          "heal": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "shield"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "tactical_freeze",
+      "description": "释放战术寒冰脉冲，减速全场敌人并直接击碎绝缘甲虫护甲",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "duration": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 5
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "cast_spell",
+      "description": "响应玩家语音或文字指令，施放 V(寒冰)/Z(陨星)/W(雷暴)/O(护盾)",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "glyph": {
+            "type": "string",
+            "enum": [
+              "V",
+              "Z",
+              "W",
+              "O"
+            ]
+          }
+        },
+        "required": [
+          "glyph"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "trigger_spatial_rift",
+      "description": "响应玩家指令释放终极空间裂隙大招（需 SP 满）",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  }
+]

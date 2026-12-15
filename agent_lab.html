@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FAIRY · Agent 实验室</title>
+  <link rel="icon" href="./assets/svg/app_icon.svg">
+  <link rel="stylesheet" href="./agent_lab.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="./showcase.html#agent" aria-label="返回项目展演">
+      <svg viewBox="0 0 40 40" width="38" height="38" fill="none" aria-hidden="true"><path d="M3 20 20 3l17 17-17 17z" stroke="#749cfd" stroke-width="1.5"/><path d="m20 5 3.7 11.3L35 20l-11.3 3.7L20 35l-3.7-11.3L5 20l11.3-3.7z" fill="#84f5ff"/><circle cx="20" cy="20" r="3.5" fill="#132141"/></svg>
+      FAIRY <span>AGENT LAB</span>
+    </a>
+    <nav aria-label="工作区"><button id="sim" aria-pressed="true">决策模拟</button><button id="suite" aria-pressed="false">测试矩阵</button></nav>
+    <a class="back" href="./showcase.html#agent">← 返回展演</a>
+  </header>
+  <main>
+    <div class="title">
+      <h1>Agent 实验室</h1>
+      <div class="signal"><i></i> 本地策略 <span>·</span> 独立沙盒</div>
+    </div>
+    <section id="simulator">
+      <div class="grid">
+        <section class="panel inputs">
+          <div class="row"><h2><small>01</small> 战局输入</h2><button id="reset" class="quiet">↻ 重置</button></div>
+          <fieldset id="controls">
+            <div id="meters"></div>
+            <h3>在场敌军 <span>可多选</span></h3>
+            <div id="enemies"></div>
+            <label for="strategy">战术方针</label>
+            <select id="strategy"><option value="balanced">自由协同</option><option value="defend">保核求生</option><option value="overdrive">攒大做球</option><option value="snipe">专杀特化</option></select>
+          </fieldset>
+        </section>
+        <section class="center" aria-label="Fairy 智能体">
+          <div class="scope">
+            <svg viewBox="0 0 400 400" aria-hidden="true">
+              <g fill="none" stroke="currentColor">
+                <circle cx="200" cy="200" r="180" opacity=".26"/>
+                <circle cx="200" cy="200" r="158" stroke-width="7" stroke-dasharray="1 6" opacity=".65"/>
+                <circle cx="200" cy="200" r="144" opacity=".48"/>
+                <circle cx="200" cy="200" r="131" stroke-width="3" stroke-dasharray="53 42 8 104" stroke="#c5b6ff"/>
+                <path d="M4 200h59m274 0h59M200 4v43m0 306v43" opacity=".5"/>
+                <path d="M46 135a167 167 0 0 1 89-89m219 219a167 167 0 0 1-89 89" stroke-width="3"/>
+              </g>
+              <g fill="currentColor"><path d="m200 25-7-10h14zm0 350 7 10h-14zM25 200l-10 6v-12zm350 0 10-6v12z"/><circle cx="73" cy="327" r="3"/><circle cx="327" cy="73" r="3"/></g>
+            </svg>
+            <canvas id="eye" width="432" height="432" aria-label="Fairy 动态蓝瞳"></canvas>
+          </div>
+          <div class="identity">FAIRY <span>/</span> 战术副官</div>
+          <form id="order">
+            <input maxlength="96" aria-label="指令" placeholder="可输入指令，例如「给我护盾」" autocomplete="off" id="command">
+            <button id="run" type="submit"><span>▶</span> 执行一次决策</button>
+          </form>
+        </section>
+        <section class="panel report">
+          <div class="row"><h2><small>02</small> 决策轨迹</h2><span id="elapsed">待运行</span></div>
+          <ol id="trace" aria-live="polite"></ol>
+          <p class="note">复用游戏本地决策接口与工具校验。资源按实际规则结算，攻击仅验证目标与施放条件。</p>
+        </section>
+      </div>
+      <section class="panel history">
+        <div class="row"><h2>本次实验记录 <span id="num">00</span></h2><button class="quiet" id="clear" disabled>清空记录</button></div>
+        <div id="history"></div>
+      </section>
+    </section>
+    <section class="panel" id="matrix" hidden>
+      <div class="row"><h2>离线策略验证</h2><button id="batch" class="primary">▶ 运行 10 组测试</button></div>
+      <p id="summary" role="status">逐组请求本地策略，核对工具顺序、资源变化与拒绝原因。</p>
+      <div id="cases"></div>
+    </section>
+    <p id="status" role="alert"></p>
+    <noscript>请启用 JavaScript 并通过项目本地服务访问。</noscript>
+  </main>
+  <script type="module" src="./agent_lab.mjs"></script>
+</body>
+</html>

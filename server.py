@@ -178,124 +178,7 @@ def _post_deepseek(payload: dict[str, Any], timeout: float = 5.0, cfg: dict[str,
 
 
 # ==================== 通道 A：蓝方 Fairy 战中协同工具定义 ====================
-ALLY_TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "deploy_gravity_well",
-            "description": "投下 3D 引力聚怪黑洞将敌人聚拢成团（仅 YouKai 终极 Boss 战期间附带金色协同 QTE 线）",
-            "parameters": {
-                "type": "object",
-                "properties": {"duration": {"type": "number", "minimum": 4.0, "maximum": 6.5}},
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "deploy_drone_strike",
-            "description": "召唤 Fairy 浮游炮发射激光点杀指定类型或最近的怪物（最多3目标）",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "target_kind": {
-                        "type": "string",
-                        "enum": ["nearest", "boss", "disruptor", "phase", "insulator", "tank", "glitch"],
-                    },
-                    "count": {"type": "integer", "minimum": 1, "maximum": 3},
-                },
-                "required": ["target_kind"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "mark_priority_target",
-            "description": "锁定最危险目标套上 Agent 战术准星（2x 易伤，且瘫痪相位幽灵的闪现能力）",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "target_kind": {
-                        "type": "string",
-                        "enum": ["nearest", "boss", "phase", "disruptor", "insulator", "tank"],
-                    }
-                },
-                "required": ["target_kind"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "supply_mp",
-            "description": "空投奥术充能包，立刻恢复玩家 MP 蓝条",
-            "parameters": {
-                "type": "object",
-                "properties": {"amount": {"type": "integer", "minimum": 20, "maximum": 45}},
-                "required": ["amount"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "overclock_sp",
-            "description": "次元共振过载，小幅充能玩家 SP 大招条（10~18%）",
-            "parameters": {
-                "type": "object",
-                "properties": {"amount": {"type": "integer", "minimum": 10, "maximum": 18}},
-                "required": ["amount"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "deploy_aegis_shield",
-            "description": "为核心部署紧急六棱护盾并微量修复核心完整性",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "shield": {"type": "integer", "minimum": 20, "maximum": 40},
-                    "heal": {"type": "integer", "minimum": 5, "maximum": 16},
-                },
-                "required": ["shield"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "tactical_freeze",
-            "description": "释放战术寒冰脉冲，减速全场敌人并直接击碎绝缘甲虫护甲",
-            "parameters": {
-                "type": "object",
-                "properties": {"duration": {"type": "number", "minimum": 2.0, "maximum": 4.5}},
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "cast_spell",
-            "description": "响应玩家语音或文字指令，施放 V(寒冰)/Z(陨星)/W(雷暴)/O(护盾)",
-            "parameters": {
-                "type": "object",
-                "properties": {"glyph": {"type": "string", "enum": ["V", "Z", "W", "O"]}},
-                "required": ["glyph"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "trigger_spatial_rift",
-            "description": "响应玩家指令释放终极空间裂隙大招（需 SP 满）",
-            "parameters": {"type": "object", "properties": {}},
-        },
-    },
-]
+ALLY_TOOLS = json.loads((ROOT_DIR / "agent_tools.json").read_text(encoding="utf-8"))
 
 ALLY_SYSTEM_PROMPT = (
     "你是《FAIRY 结印防线 · 3D》的蓝方 AI 战术副官 Fairy，正与人类玩家联手对抗红方 AI 导演 OVERLORD。"
@@ -303,7 +186,7 @@ ALLY_SYSTEM_PROMPT = (
     "0) 若战术方针为 defend（保核求生），血/盾偏低优先 deploy_aegis_shield，其次 tactical_freeze；"
     "   若为 overdrive（攒大做球），优先 deploy_gravity_well 聚怪 + overclock_sp / supply_mp；"
     "   若为 snipe（专杀特化），优先 deploy_drone_strike 点杀干扰塔/高危怪 + mark_priority_target；"
-    "1) 若 boss_alive 为 True（YouKai Boss 战），优先 deploy_gravity_well 触发金色协同 QTE 线；"
+    "1) 若 boss_alive 为 True（YouKai Boss 战），可用 deploy_gravity_well 聚怪，协同线由战斗系统独立调度；"
     "2) 若有 disruptor(SP干扰塔) 优先 deploy_drone_strike 点杀；若有 phase(相位幽灵) 优先 mark_priority_target 瘫痪闪现；"
     "3) 若有 insulator(绝缘甲虫) 优先 tactical_freeze 破甲；HP<55 优先护盾，MP<32 优先补蓝。"
 )
@@ -324,7 +207,7 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
         if any(k in t for k in ("引力", "聚怪", "做球", "划线", "连携", "配合")):
             return {
                 "source": "local",
-                "thought": "引力黑洞 + YouKai 战金色 QTE 线已就绪！" if boss_alive else "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+                "thought": "计划部署引力场，聚集后可用群攻技能。",
                 "tool_calls": [{"name": "deploy_gravity_well", "args": {"duration": 5.5}}],
             }
         # 复合指令必须先处理，避免“补蓝并加速大招”被大招分支吞掉。
@@ -333,8 +216,8 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
                 "source": "local",
                 "thought": "空投奥术蓝包并同步加速 SP 共振！",
                 "tool_calls": [
-                    {"name": "supply_mp", "args": {"amount": 34}},
-                    {"name": "overclock_sp", "args": {"amount": 12}},
+                    {"name": "supply_mp", "args": {"amount": 24}},
+                    {"name": "overclock_sp", "args": {"amount": 10}},
                 ],
             }
         if any(k in t for k in ("大招", "裂隙", "全屏", "斩杀", "撕裂", "开大")):
@@ -347,7 +230,7 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
             return {
                 "source": "local",
                 "thought": f"SP 当前 {int(sp)}%，强行共振过载充能！",
-                "tool_calls": [{"name": "overclock_sp", "args": {"amount": 16}}],
+                "tool_calls": [{"name": "overclock_sp", "args": {"amount": 10}}],
             }
         if any(k in t for k in ("冰", "冻", "破甲", "绝缘")):
             return {
@@ -358,19 +241,19 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
         if any(k in t for k in ("陨星", "火", "爆", "轰", "z")):
             return {
                 "source": "local",
-                "thought": "赤金陨星锁定高威胁目标！",
+                "thought": "按指令尝试施放烈焰火球。",
                 "tool_calls": [{"name": "cast_spell", "args": {"glyph": "Z"}}],
             }
         if any(k in t for k in ("雷", "电", "w")):
             return {
                 "source": "local",
-                "thought": "超载雷暴链路接通！",
+                "thought": "按指令尝试施放连锁雷暴。",
                 "tool_calls": [{"name": "cast_spell", "args": {"glyph": "W"}}],
             }
         if any(k in t for k in ("盾", "血", "奶", "修", "保护", "救")):
             return {
                 "source": "local",
-                "thought": "紧急护盾与核心修复已部署！",
+                "thought": "优先加固护盾并修复核心。",
                 "tool_calls": [{"name": "deploy_aegis_shield", "args": {"shield": 35, "heal": 14}}],
             }
         if any(k in t for k in ("蓝", "mp", "能量", "充能")):
@@ -378,15 +261,15 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
                 "source": "local",
                 "thought": "空投奥术蓝包 + SP 共振同步注入！",
                 "tool_calls": [
-                    {"name": "supply_mp", "args": {"amount": 34}},
-                    {"name": "overclock_sp", "args": {"amount": 12}},
+                    {"name": "supply_mp", "args": {"amount": 24}},
+                    {"name": "overclock_sp", "args": {"amount": 10}},
                 ],
             }
         if any(k in t for k in ("锁定", "幽灵", "弱点", "boss", "集火")):
             tk = "boss" if boss_alive else ("phase" if "phase" in kinds else "nearest")
             return {
                 "source": "local",
-                "thought": "已锁定高危目标 2x 易伤并出动浮游炮！",
+                "thought": "先标记高危目标，再调动浮游炮。",
                 "tool_calls": [
                     {"name": "mark_priority_target", "args": {"target_kind": tk}},
                     {"name": "deploy_drone_strike", "args": {"target_kind": tk, "count": 2}},
@@ -421,7 +304,7 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
                 "thought": "执行【攒大做球】方针，引力黑洞聚怪 + SP 共振充能！",
                 "tool_calls": [
                     {"name": "deploy_gravity_well", "args": {"duration": 6.0}},
-                    {"name": "overclock_sp", "args": {"amount": 14}},
+                    {"name": "overclock_sp", "args": {"amount": 10}},
                 ],
             }
         if mp < 55:
@@ -429,8 +312,8 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
                 "source": "local",
                 "thought": "执行【攒大做球】方针，提前补蓝并推高 SP！",
                 "tool_calls": [
-                    {"name": "supply_mp", "args": {"amount": 36}},
-                    {"name": "overclock_sp", "args": {"amount": 12}},
+                    {"name": "supply_mp", "args": {"amount": 24}},
+                    {"name": "overclock_sp", "args": {"amount": 10}},
                 ],
             }
     elif strat == "snipe":
@@ -472,14 +355,14 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
     if enemy_count >= 3 and sp >= 60:
         return {
             "source": "local",
-            "thought": "引力黑洞 + YouKai 战金色 QTE 线已就绪！" if boss_alive else "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+            "thought": "计划部署引力场，聚集后可用群攻技能。",
             "tool_calls": [{"name": "deploy_gravity_well", "args": {"duration": 5.8}}],
         }
     if mp < 34:
         return {
             "source": "local",
             "thought": "蓝条偏低，空投奥术充能核心支援！",
-            "tool_calls": [{"name": "supply_mp", "args": {"amount": 36}}],
+            "tool_calls": [{"name": "supply_mp", "args": {"amount": 24}}],
         }
     if "insulator" in kinds:
         return {
@@ -490,7 +373,7 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
     if boss_alive:
         return {
             "source": "local",
-            "thought": "YouKai 在场！已部署引力球与金色 QTE 协同线，快切入破防！",
+            "thought": "优先控制敌群并标记高威胁目标。",
             "tool_calls": [
                 {"name": "deploy_gravity_well", "args": {"duration": 6.0}},
                 {"name": "mark_priority_target", "args": {"target_kind": "boss"}},
@@ -498,7 +381,7 @@ def _local_ally_fallback(trigger: str, text: str, st: dict[str, Any], strategy: 
         }
     return {
         "source": "local",
-        "thought": "引力黑洞 + YouKai 战金色 QTE 线已就绪！" if boss_alive else "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+        "thought": "计划部署引力场，聚集后可用群攻技能。",
         "tool_calls": [
             {"name": "deploy_gravity_well", "args": {"duration": 5.0}},
             {"name": "mark_priority_target", "args": {"target_kind": "nearest"}},
@@ -514,10 +397,11 @@ def call_ally_agent(
     memory: list[dict[str, Any]] | None = None,
     prev_profile: str = "",
     cfg: dict[str, Any] | None = None,
+    local_only: bool = False,
 ) -> dict[str, Any]:
     eff = cfg or _effective_llm_cfg()
     strat = strategy if strategy in ("balanced", "defend", "overdrive", "snipe") else "balanced"
-    if not eff.get("api_key"):
+    if local_only or not eff.get("api_key"):
         res = _local_ally_fallback(trigger, text, st, strat)
         res["key_source"] = eff.get("key_source", "local")
         res["strategy"] = strat
@@ -577,8 +461,7 @@ def call_ally_agent(
             parsed.append({"name": name, "args": args})
         if not parsed:
             fb = _local_ally_fallback(trigger, text, st, strat)
-            parsed = fb["tool_calls"]
-            thought = thought or fb["thought"]
+            return {**fb, "strategy": strat, "usage": _extract_usage(raw), "latency_ms": lat_ms}
         return {
             "source": "llm",
             "key_source": eff.get("key_source", "env"),
@@ -1713,6 +1596,7 @@ class FairyServerHandler(SimpleHTTPRequestHandler):
                 body.get("memory") if isinstance(body.get("memory"), list) else [],
                 str(body.get("prev_profile") or ""),
                 cfg=eff,
+                local_only=body.get("local_only") is True,
             )
             res["ok"] = True
             self._send_json(res, 200)

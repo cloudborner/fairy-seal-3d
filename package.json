@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "check": "node tools/checks/check_all.mjs",
-    "check:extended": "node tools/checks/check_quality.mjs && node tools/checks/check_battle_runtime.mjs && node tools/checks/check_input.mjs && node tools/checks/check_input_lifecycle.mjs && node tools/checks/check_hands.mjs && node tools/checks/check_offline_parity.mjs && node tools/checks/check_backend_recovery.mjs && node tools/checks/check_render.mjs && node tools/checks/check_hud_geometry.mjs",
+    "check:extended": "node tools/checks/check_quality.mjs && node tools/checks/check_battle_runtime.mjs && node tools/checks/check_input.mjs && node tools/checks/check_input_lifecycle.mjs && node tools/checks/check_hands.mjs && node tools/checks/check_agent_runtime.mjs && node tools/checks/check_offline_parity.mjs && node tools/checks/check_backend_recovery.mjs && node tools/checks/check_render.mjs && node tools/checks/check_hud_geometry.mjs",
     "test": "npm run check",
     "dist:win": "electron-builder --win portable",
     "dist:win:zip": "electron-builder --win zip"
@@ -25,6 +25,8 @@
       "style.css",
       "game3d.js",
       "hand_worker.js",
+      "agent_runtime.mjs",
+      "agent_tools.json",
       "battle_look.js",
       "battle_runtime.js",
       "render_quality.mjs",

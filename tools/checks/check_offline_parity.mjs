@@ -1,4 +1,5 @@
 /* Run from project root: node tools/checks/check_offline_parity.mjs. Local generated HTTP fixtures only. */
+import { checkAction } from '../../agent_runtime.mjs';
 import { createRequire } from 'node:module';
 import { mkdtempSync, copyFileSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -11,7 +12,7 @@ process.env.FAIRY_IGNORE_DOTENV = "1";
 for (const key of ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "DOUBAO_API_KEY", "DOUBAO_ACCESS_KEY"]) process.env[key] = "";
 const root = path.resolve(process.argv[2] || '.');
 const dir = mkdtempSync(path.join(os.tmpdir(),'fairy-offline-'));
-for (const name of ['server.py', 'debate_config.json']) copyFileSync(path.join(root,name),path.join(dir,name));
+for (const name of ['server.py', 'debate_config.json', 'agent_tools.json']) copyFileSync(path.join(root,name),path.join(dir,name));
 writeFileSync(path.join(dir,'mime.wasm'),Buffer.from([0,97,115,109,1,0,0,0]));
 for (const k of ['OPENAI_API_KEY','DEEPSEEK_API_KEY','DOUBAO_ACCESS_KEY','DOUBAO_API_KEY','DOUBAO_APP_ID','LLM_BASE_URL','DEEPSEEK_BASE_URL']) process.env[k]='';
 const {startLocalServer} = createRequire(import.meta.url)(path.join(root,'electron','local_server.js'));
@@ -59,7 +60,11 @@ try {
   for(const state of [{},{hp:0,mp:0,sp:30,enemy_count:3},{enemy_count:3,sp:59},{enemy_count:3,sp:60,mp:5,boss_alive:true},{enemy_count:2,mp:10,boss_alive:true},{enemy_count:5,mp:100,sp:100,enemy_kinds:['insulator']},{hp:96,shield:45,enemy_count:3,enemy_kinds:['phase','disruptor']},{hp:95,shield:28,enemy_count:1,enemy_kinds:['phase']}]){
     for(const strategy of ['balanced','defend','overdrive','snipe']){
       for(const text of ['','补蓝并加速大招','引力','聚怪配合充能补蓝','开大','冻结','陨星','雷电','盾','补蓝','锁定','浮游炮','浮游','集火打boss','W','Z']){
-        await check('/api/agent/decide',{trigger:text?'voice':'auto',text,strategy,state});
+        const d = await check('/api/agent/decide',{trigger:text?'voice':'auto',text,strategy,state});
+        if (d?.source !== 'local' || !d.tool_calls?.length || d.tool_calls.some(call =>
+          checkAction(call,{...state, costs:{}, enemy_kinds:state.enemy_kinds || []})?.reason === 'INVALID_CALL')) {
+          throw new Error('Offline decision violates the shared tool contract');
+        }
       }
     }
   }

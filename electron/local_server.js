@@ -132,93 +132,7 @@ function extractUsage(raw) {
   return { prompt_tokens: pt, completion_tokens: ct, total_tokens: tt };
 }
 
-const ALLY_TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "deploy_gravity_well",
-      description: "投下 3D 引力聚怪黑洞将敌人聚拢成团（仅 YouKai 终极 Boss 战期间附带金色协同 QTE 线）",
-      parameters: { type: "object", properties: { duration: { type: "number", minimum: 4.0, maximum: 6.5 } } },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "deploy_drone_strike",
-      description: "召唤 Fairy 浮游炮发射激光点杀指定类型或最近的怪物（最多3目标）",
-      parameters: {
-        type: "object",
-        properties: {
-          target_kind: { type: "string", enum: ["nearest", "boss", "disruptor", "phase", "insulator", "tank", "glitch"] },
-          count: { type: "integer", minimum: 1, maximum: 3 },
-        },
-        required: ["target_kind"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "mark_priority_target",
-      description: "锁定最危险目标套上 Agent 战术准星（2x 易伤，且瘫痪相位幽灵的闪现能力）",
-      parameters: {
-        type: "object",
-        properties: {
-          target_kind: { type: "string", enum: ["nearest", "boss", "phase", "disruptor", "insulator", "tank"] },
-        },
-        required: ["target_kind"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "supply_mp",
-      description: "空投奥术充能包，立刻恢复玩家 MP 蓝条",
-      parameters: { type: "object", properties: { amount: { type: "integer", minimum: 20, maximum: 45 } }, required: ["amount"] },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "overclock_sp",
-      description: "次元共振过载，小幅充能玩家 SP 大招条（10~18%）",
-      parameters: { type: "object", properties: { amount: { type: "integer", minimum: 10, maximum: 18 } }, required: ["amount"] },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "deploy_aegis_shield",
-      description: "为核心部署紧急六棱护盾并微量修复核心完整性",
-      parameters: {
-        type: "object",
-        properties: { shield: { type: "integer", minimum: 20, maximum: 40 }, heal: { type: "integer", minimum: 5, maximum: 16 } },
-        required: ["shield"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "tactical_freeze",
-      description: "释放战术寒冰脉冲，减速全场敌人并直接击碎绝缘甲虫护甲",
-      parameters: { type: "object", properties: { duration: { type: "number", minimum: 2.0, maximum: 4.5 } } },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "cast_spell",
-      description: "响应玩家语音或文字指令，施放 V(寒冰)/Z(陨星)/W(雷暴)/O(护盾)",
-      parameters: { type: "object", properties: { glyph: { type: "string", enum: ["V", "Z", "W", "O"] } }, required: ["glyph"] },
-    },
-  },
-  {
-    type: "function",
-    function: { name: "trigger_spatial_rift", description: "响应玩家指令释放终极空间裂隙大招（需 SP 满）", parameters: { type: "object", properties: {} } },
-  },
-];
+const ALLY_TOOLS = require("../agent_tools.json");
 
 const ALLY_SYSTEM_PROMPT =
   "你是《FAIRY 结印防线 · 3D》的蓝方 AI 战术副官 Fairy，正与人类玩家联手对抗红方 AI 导演 OVERLORD。" +
@@ -226,7 +140,7 @@ const ALLY_SYSTEM_PROMPT =
   "0) 若战术方针为 defend（保核求生），血/盾偏低优先 deploy_aegis_shield，其次 tactical_freeze；" +
   "   若为 overdrive（攒大做球），优先 deploy_gravity_well 聚怪 + overclock_sp / supply_mp；" +
   "   若为 snipe（专杀特化），优先 deploy_drone_strike 点杀干扰塔/高危怪 + mark_priority_target；" +
-  "1) 若 boss_alive 为 True（YouKai Boss 战），优先 deploy_gravity_well 触发金色协同 QTE 线；" +
+  "1) 若 boss_alive 为 True（YouKai Boss 战），可用 deploy_gravity_well 聚怪，协同线由战斗系统独立调度；" +
   "2) 若有 disruptor 优先 deploy_drone_strike 点杀；若有 phase 优先 mark_priority_target；" +
   "3) 若有 insulator 优先 tactical_freeze 破甲；HP<55 优先护盾，MP<32 优先补蓝。";
 
@@ -268,9 +182,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
     if (/(引力|聚怪|做球|划线|连携|配合)/.test(t)) {
       return {
         source: "local",
-        thought: bossAlive
-          ? "引力黑洞 + YouKai 战金色 QTE 线已就绪！"
-          : "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+        thought: "计划部署引力场，聚集后可用群攻技能。",
         tool_calls: [{ name: "deploy_gravity_well", args: { duration: 5.5 } }],
       };
     }
@@ -279,8 +191,8 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         source: "local",
         thought: "空投奥术蓝包并同步加速 SP 共振！",
         tool_calls: [
-          { name: "supply_mp", args: { amount: 34 } },
-          { name: "overclock_sp", args: { amount: 12 } },
+          { name: "supply_mp", args: { amount: 24 } },
+          { name: "overclock_sp", args: { amount: 10 } },
         ],
       };
     }
@@ -295,7 +207,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
       return {
         source: "local",
         thought: `SP 当前 ${Math.floor(sp)}%，强行共振过载充能！`,
-        tool_calls: [{ name: "overclock_sp", args: { amount: 16 } }],
+        tool_calls: [{ name: "overclock_sp", args: { amount: 10 } }],
       };
     }
     if (/(冰|冻|破甲|绝缘)/.test(t)) {
@@ -308,21 +220,21 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
     if (/(陨星|火|爆|轰|z)/.test(t)) {
       return {
         source: "local",
-        thought: "赤金陨星锁定高威胁目标！",
+        thought: "按指令尝试施放烈焰火球。",
         tool_calls: [{ name: "cast_spell", args: { glyph: "Z" } }],
       };
     }
     if (/(雷|电|w)/.test(t)) {
       return {
         source: "local",
-        thought: "超载雷暴链路接通！",
+        thought: "按指令尝试施放连锁雷暴。",
         tool_calls: [{ name: "cast_spell", args: { glyph: "W" } }],
       };
     }
     if (/(盾|血|奶|修|保护|救)/.test(t)) {
       return {
         source: "local",
-        thought: "紧急护盾与核心修复已部署！",
+        thought: "优先加固护盾并修复核心。",
         tool_calls: [{ name: "deploy_aegis_shield", args: { shield: 35, heal: 14 } }],
       };
     }
@@ -331,8 +243,8 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         source: "local",
         thought: "空投奥术蓝包 + SP 共振同步注入！",
         tool_calls: [
-          { name: "supply_mp", args: { amount: 34 } },
-          { name: "overclock_sp", args: { amount: 12 } },
+          { name: "supply_mp", args: { amount: 24 } },
+          { name: "overclock_sp", args: { amount: 10 } },
         ],
       };
     }
@@ -340,7 +252,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
       const tk = bossAlive ? "boss" : (kinds.has("phase") ? "phase" : "nearest");
       return {
         source: "local",
-        thought: "已锁定高危目标 2x 易伤并出动浮游炮！",
+        thought: "先标记高危目标，再调动浮游炮。",
         tool_calls: [
           { name: "mark_priority_target", args: { target_kind: tk } },
           { name: "deploy_drone_strike", args: { target_kind: tk, count: 2 } },
@@ -379,7 +291,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         thought: "执行【攒大做球】方针，引力黑洞聚怪 + SP 共振充能！",
         tool_calls: [
           { name: "deploy_gravity_well", args: { duration: 6.0 } },
-          { name: "overclock_sp", args: { amount: 14 } },
+          { name: "overclock_sp", args: { amount: 10 } },
         ],
       };
     }
@@ -388,8 +300,8 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
         source: "local",
         thought: "执行【攒大做球】方针，提前补蓝并推高 SP！",
         tool_calls: [
-          { name: "supply_mp", args: { amount: 36 } },
-          { name: "overclock_sp", args: { amount: 12 } },
+          { name: "supply_mp", args: { amount: 24 } },
+          { name: "overclock_sp", args: { amount: 10 } },
         ],
       };
     }
@@ -437,9 +349,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
   if (enemyCount >= 3 && sp >= 60) {
     return {
       source: "local",
-      thought: bossAlive
-        ? "引力黑洞 + YouKai 战金色 QTE 线已就绪！"
-        : "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+      thought: "计划部署引力场，聚集后可用群攻技能。",
       tool_calls: [{ name: "deploy_gravity_well", args: { duration: 5.8 } }],
     };
   }
@@ -447,7 +357,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
     return {
       source: "local",
       thought: "蓝条偏低，空投奥术充能核心支援！",
-      tool_calls: [{ name: "supply_mp", args: { amount: 36 } }],
+      tool_calls: [{ name: "supply_mp", args: { amount: 24 } }],
     };
   }
   if (kinds.has("insulator")) {
@@ -460,7 +370,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
   if (bossAlive) {
     return {
       source: "local",
-      thought: "YouKai 在场！已部署引力球与金色 QTE 协同线，快切入破防！",
+      thought: "优先控制敌群并标记高威胁目标。",
       tool_calls: [
         { name: "deploy_gravity_well", args: { duration: 6.0 } },
         { name: "mark_priority_target", args: { target_kind: "boss" } },
@@ -469,7 +379,7 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
   }
   return {
     source: "local",
-    thought: "引力聚怪黑洞已部署，快用 V/Z/W 群攻收割！",
+    thought: "计划部署引力场，聚集后可用群攻技能。",
     tool_calls: [
       { name: "deploy_gravity_well", args: { duration: 5.0 } },
       { name: "mark_priority_target", args: { target_kind: "nearest" } },
@@ -477,9 +387,9 @@ function localAllyFallback(trigger, text, st = {}, strategy = "balanced") {
   };
 }
 
-async function callAllyAgent(cfg, trigger, text, st = {}, strategy = "balanced", memory = [], prevProfile = "") {
+async function callAllyAgent(cfg, trigger, text, st = {}, strategy = "balanced", memory = [], prevProfile = "", localOnly = false) {
   const strat = ["balanced", "defend", "overdrive", "snipe"].includes(strategy) ? strategy : "balanced";
-  if (!cfg.apiKey) {
+  if (localOnly || !cfg.apiKey) {
     const res = localAllyFallback(trigger, text, st, strat);
     return { ...res, key_source: cfg.keySource || "local", strategy: strat, usage: null, latency_ms: 0 };
   }
@@ -524,8 +434,7 @@ async function callAllyAgent(cfg, trigger, text, st = {}, strategy = "balanced",
     }
     if (parsed.length === 0) {
       const fb = localAllyFallback(trigger, text, st, strat);
-      parsed.push(...fb.tool_calls);
-      if (!thought) thought = fb.thought;
+      return { ...fb, strategy: strat, usage: extractUsage(raw), latency_ms: latMs };
     }
     return {
       source: "llm",
@@ -1322,7 +1231,8 @@ async function handleApi(req, res, cleanPath, rawBody, cfg, userDataDir) {
       st,
       String(body.strategy || "balanced"),
       Array.isArray(body.memory) ? body.memory : [],
-      String(body.prev_profile || "")
+      String(body.prev_profile || ""),
+      body.local_only === true
     );
     result.ok = true;
     sendJson(result);

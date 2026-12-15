@@ -1,3 +1,4 @@
+import { applied, denied, checkAction, applySupport, resolveActions, createOrderQueue, BASE_SKILLS } from "./agent_runtime.mjs";
 import { initialQuality, detectGraphics, qualityPlan, createPacingCheck, createFrameClock, createRenderProfile } from "./render_quality.mjs?v=20261214_auto3";
 import { createBattleLook } from "./battle_look.js?v=20261214_b1";
 import * as THREE from "three";
@@ -19,12 +20,6 @@ let detachCaptionInput = null;
 const DEBUG_MODE = new URLSearchParams(window.location.search).get("debug") === "1";
 
 // ==================== 技能与资源数值表（三伤害技能清晰分化 + 可受蓝方受限锻造） ====================
-const BASE_SKILLS = {
-  V: { name: "寒冰穿刺", mp: 15, color: "#38bdf8", hex: 0x38bdf8, sub: "低耗小圈控场 · 僵直 2s" },
-  Z: { name: "赤金烈焰火球", mp: 50, color: "#fb923c", hex: 0xfb923c, sub: "高耗单发巨型火球" },
-  W: { name: "连锁雷暴", mp: 32, color: "#facc15", hex: 0xfacc15, sub: "中耗大范围群伤" },
-  O: { name: "六棱护盾", mp: 30, color: "#34d399", hex: 0x34d399, sub: "核心护盾 + 修复" },
-};
 let SKILLS = JSON.parse(JSON.stringify(BASE_SKILLS));
 
 // 模式差异化平衡：纯手势小削弱，纯鼠标大削弱；空间裂隙改为高伤重斩而非无脑全屏秒杀
@@ -1363,7 +1358,7 @@ function rollBossQte(now, force = false) {
   }
   game.bossQteCount += 1;
   game.nextBossQteAt = now + BOSS_QTE.durSec + BOSS_QTE.minGapSec;
-  executeAgentTool({ name: "deploy_gravity_well", args: { duration: BOSS_QTE.durSec, qte: true } });
+  performAgentAction({ name: "deploy_gravity_well", args: { duration: BOSS_QTE.durSec, qte: true } });
   appendAgentLog(`⚡ Fairy 投下引力球并标出金色协同 QTE 线！（本场第 ${game.bossQteCount}/${BOSS_QTE.maxPerFight} 次）`, "tool");
   perfMark("qte_deploy", { n: game.bossQteCount, hp: Math.round(hpFrac * 100), p: Math.round(p * 100), force });
   return true;
@@ -1483,6 +1478,7 @@ function pinchReleaseRatio() { return game.controlMode === "mouse" ? PINCH_RELEA
 
 function resetGame(startNow = true, opts = {}) {
   if (!startNow) stopWebcamHands();
+  agentOrders.cancel();
   battleRun.reset();
   battleLook.reset();
   detachCaptionInput?.();
@@ -2785,7 +2781,7 @@ function castGlyphSpell(glyph, strokePts = []) {
   const now = performance.now() * 0.001;
   if (glyph === "O" && game.bossResonanceWindow?.active) {
     triggerResonanceBridgeSuccess();
-    return;
+    return true;
   }
   if (now - game.lastCastAt < 0.35) return;
 
@@ -3009,6 +3005,7 @@ function castGlyphSpell(glyph, strokePts = []) {
       game.enemies = survivors;
     }
   }
+  return true;
 }
 
 // ==================== 终极大招：单手捏指平移 -> 真实 3D+2D 宇宙空间裂隙撕开全屏 ====================
@@ -3181,6 +3178,7 @@ function triggerSpatialRiftUltimate(p0Norm, p1Norm) {
   if (executedCount > 0) {
     addFloatText(w / 2, h / 2 - 115, `空间裂隙击破 x${executedCount}`, "#f5d0fe", 24);
   }
+  return true;
 }
 
 // ==================== QTE 协同触发系统（严格限定仅在 YouKai 终极 Boss 战期间激活！） ====================
@@ -4337,6 +4335,7 @@ function handleStageClear(stageId) {
   bgm.fadeOutStop(900);
   stopBattleVoice();
   stopWebcamHands();
+  cancelAgentOrders();
   game.state = "gameover";
   if (ui.stageClearScreen) {
     setText(ui.stageClearBadge, `STAGE 0${s} CLEAR`);
@@ -4578,6 +4577,7 @@ function thawMedia() {
 function pauseBattle() {
   if (game.state !== "playing") return;
   game.pausedPrevState = game.state;
+  if (game.agentBusy) cancelAgentOrders();
   game.state = "paused";
   game.pauseStartNow = performance.now() * 0.001;
   cancelPendingInput();
@@ -4836,11 +4836,12 @@ function syncByokInputs() {
 function renderAgentInspector() {
   if (!ui.agentInspector) return;
   const st = game.tokenStats || {};
-  const srcText = st.lastSource === "llm"
+  const source = game.lastTrace?.source || st.lastSource;
+  const srcText = source === "llm"
     ? (st.keySource === "byok" ? `BYOK · ${st.lastModel}` : `LLM · ${st.lastModel}`)
-    : "离线规则";
+    : source === "client" ? "本机应急" : "离线规则";
   setText(ui.inspSourceBadge, srcText);
-  if (ui.inspSourceBadge) ui.inspSourceBadge.classList.toggle("llm", st.lastSource === "llm");
+  if (ui.inspSourceBadge) ui.inspSourceBadge.classList.toggle("llm", source === "llm");
   setText(ui.inspCalls, `${st.calls || 0} 次`);
   setText(ui.inspTokensIn, `${st.prompt || 0} tok`);
   setText(ui.inspTokensOut, `${st.completion || 0} tok`);
@@ -4889,6 +4890,7 @@ function showAgentActionToast(text, dur = 2.6) {
 
 function setAgentStrategy(strategy, notify = true) {
   const valid = ["balanced", "defend", "overdrive", "snipe"].includes(strategy) ? strategy : "balanced";
+  if (game.agentBusy && valid !== game.agentStrategy) cancelAgentOrders();
   game.agentStrategy = valid;
   try { localStorage.setItem("fairy3d_agent_strategy", valid); } catch (_) {}
   if (ui.agentStrategyBar) {
@@ -5010,11 +5012,15 @@ if (ui.btnByokTest) {
 }
 
 function buildBattleSnapshot() {
+  const now = performance.now() / 1000;
   let nearest = 99;
   let bossAlive = false;
   const kindSet = new Set();
+  let living = 0;
   for (const e of game.enemies) {
-    const d = e.mesh.position.length();
+    if (e.hp <= 0) continue;
+    living++;
+    const d = e.mesh.position.distanceTo(CORE_POS);
     if (d < nearest) nearest = d;
     if (e.kind === "boss") bossAlive = true;
     kindSet.add(e.kind);
@@ -5025,23 +5031,44 @@ function buildBattleSnapshot() {
     mp: Math.floor(game.mp),
     sp: Math.floor(game.sp),
     wave: game.wave,
-    enemy_count: game.enemies.length,
+    enemy_count: living,
     enemy_kinds: Array.from(kindSet),
     boss_alive: bossAlive,
     boss_shield_active: Boolean(game.bossShield.active),
     nearest_dist: nearest,
+    costs: Object.fromEntries(Object.keys(SKILLS).map(k => [k, getEffectiveMp(k)])),
+    locked: Object.keys(game.lockedSkills).filter(k => game.lockedSkills[k] > now),
+    on_cooldown: now - game.lastCastAt < 0.35,
+    qte_active: game.gravityWell.active && qteGateOpen(),
   };
 }
 
 function executeAgentTool(call) {
+  if (game.state !== "playing") return denied("NOT_PLAYING", "战斗已暂停");
+  return checkAction(call, buildBattleSnapshot()) || performAgentAction(call);
+}
+
+function performAgentAction(call) {
   const name = call.name;
   const args = call.args || {};
   const now = performance.now() * 0.001;
   const cx = window.innerWidth / 2;
   const cy = window.innerHeight / 2;
 
+  const support = applySupport(call, game);
+  if (support) {
+    if (!support.success) return support;
+    const color = name === "supply_mp" ? 0x38bdf8 : name === "overclock_sp" ? 0xe879f9 : 0x34d399;
+    if (name === "deploy_aegis_shield") spawnShockRing3D(CORE_POS, color, 6.5, 0.45);
+    spawnParticles3D(CORE_POS, color, 22, 6.5, 1.0);
+    addFloatText(cx, cy - 60, "Fairy · " + support.message, "#" + color.toString(16), 17);
+    if (support.changes.sp && game.sp >= game.maxSp) {
+      showBanner("⚡ Agent 助推 SP 100%！", "单手捏指平移（或按空格）立刻撕开空间裂隙！", 2.4);
+    }
+    return support;
+  }
   if (name === "deploy_gravity_well") {
-    const dur = Math.min(6.5, Math.max(4.0, Number(args.duration || 5.5)));
+    const dur = args.duration ?? 5.5;
     // 计算纵深战线敌群重心投下 3D 引力聚怪黑洞，并标出推荐裂隙虚线
     let gx = 0;
     let gz = -11.0;
@@ -5073,12 +5100,12 @@ function executeAgentTool(call) {
     } else if (!game.tutorial) {
       addFloatText(scr.x, scr.y - 40, "FAIRY 引力聚怪 · 快放群攻技能!", "#e879f9", 17);
     }
-    return allowQte ? `投下引力QTE(牵引${pulledCount}敌)` : `聚拢${pulledCount}敌(${dur.toFixed(1)}s)`;
+    return applied("已部署引力场，范围内 " + pulledCount + " 敌", {pulledCount});
   } else if (name === "deploy_drone_strike") {
-    const count = Math.min(3, Math.max(1, Number(args.count || 2)));
+    const count = args.count ?? 2;
     const kind = args.target_kind || "nearest";
     const distXZ = (p) => Math.hypot(p.x - CORE_POS.x, p.z - CORE_POS.z);
-    const sorted = [...game.enemies].sort((a, b) => {
+    const sorted = game.enemies.filter(e => e.hp > 0).sort((a, b) => {
       if (kind !== "nearest") {
         const am = a.kind === kind ? 0 : 1;
         const bm = b.kind === kind ? 0 : 1;
@@ -5106,33 +5133,9 @@ function executeAgentTool(call) {
     }
     game.enemies = survivors;
     if (targets.length > 0) addFloatText(cx, cy - 82, `Agent 浮游炮点杀 x${targets.length}`, "#67e8f9", 17);
-    return `浮游炮命中${targets.length}目标/击杀${kills}`;
-  } else if (name === "supply_mp") {
-    const amt = Math.min(24, Math.max(12, Number(args.amount || 18)));
-    game.mp = Math.min(game.maxMp, game.mp + amt);
-    spawnParticles3D(CORE_POS, 0x38bdf8, 22, 6.5, 0.9);
-    addFloatText(cx - 80, cy - 60, `Agent 空投 +${amt} MP`, "#38bdf8", 18);
-    return `空投+${amt}MP(现${Math.floor(game.mp)})`;
-  } else if (name === "overclock_sp") {
-    const amt = Math.min(10, Math.max(5, Number(args.amount || 8)));
-    const wasFull = game.sp >= game.maxSp;
-    game.sp = Math.min(game.maxSp, game.sp + amt);
-    spawnParticles3D(CORE_POS, 0xe879f9, 26, 7.5, 1.0);
-    addFloatText(cx + 80, cy - 60, `Agent SP 过载 +${amt}%`, "#f0abfc", 18);
-    if (!wasFull && game.sp >= game.maxSp) {
-      showBanner("⚡ Agent 助推 SP 100%！", "单手捏指平移（或按空格）立刻撕开空间裂隙！", 2.4);
-    }
-    return `SP充能+${amt}%(现${Math.floor(game.sp)}%)`;
-  } else if (name === "deploy_aegis_shield") {
-    const sh = Math.min(45, Math.max(20, Number(args.shield || 35)));
-    const heal = Math.min(20, Math.max(5, Number(args.heal || 12)));
-    game.shield = Math.min(80, game.shield + sh);
-    game.hp = Math.min(game.maxHp, game.hp + heal);
-    spawnShockRing3D(CORE_POS, 0x34d399, 6.5, 0.45);
-    addFloatText(cx, cy - 54, `Agent 紧急盾 +${sh} / +${heal} HP`, "#6ee7b7", 17);
-    return `部署护盾+${sh}/回血+${heal}`;
+    return applied("浮游炮命中 " + targets.length + "，击杀 " + kills, {hits:targets.length, kills});
   } else if (name === "tactical_freeze") {
-    const dur = Math.min(5.0, Math.max(2.0, Number(args.duration || 3.2)));
+    const dur = args.duration ?? 3.2;
     let frozenCnt = 0;
     let shatteredCnt = 0;
     for (const e of game.enemies) {
@@ -5146,34 +5149,48 @@ function executeAgentTool(call) {
       spawnParticles3D(e.mesh.position, 0x67e8f9, 8, 4.5, 0.7);
     }
     addFloatText(cx, cy - 72, `Agent 寒冰脉冲 ${dur.toFixed(1)}s（碎甲）`, "#67e8f9", 17);
-    return `冻结${frozenCnt}敌/碎甲${shatteredCnt}`;
+    return applied("冻结 " + frozenCnt + "，碎甲 " + shatteredCnt, {frozenCnt, shatteredCnt});
   } else if (name === "mark_priority_target") {
     const kind = args.target_kind || "nearest";
     const distXZ = (p) => Math.hypot(p.x - CORE_POS.x, p.z - CORE_POS.z);
-    const target =
-      game.enemies.find((e) => e.kind === kind) ||
-      [...game.enemies].sort((a, b) => distXZ(a.mesh.position) - distXZ(b.mesh.position))[0];
+    const target = game.enemies.filter(e => e.hp > 0 && (kind === "nearest" || e.kind === kind))
+      .sort((a, b) => distXZ(a.mesh.position) - distXZ(b.mesh.position))[0];
     if (target) {
       target.markedUntil = now + 8.0;
       const scr = worldToScreen(target.mesh.position);
       addFloatText(scr.x, scr.y - 36, "AGENT 锁定 · 2x 易伤!", "#fb7185", 16);
-      return `锁定${target.kind}为2x易伤`;
+      return applied("已锁定 " + target.kind + " · 2× 易伤");
     }
-    return "暂无锁定目标";
-  } else if (name === "cast_spell" && SKILLS[args.glyph]) {
-    castGlyphSpell(args.glyph);
-    return `代放符文${args.glyph}`;
+    return denied("TARGET_GONE", "暂无锁定目标");
+  } else if (name === "cast_spell") {
+    const before = game.mp;
+    return castGlyphSpell(args.glyph) ? applied("已施放 " + args.glyph, {mpCost:before-game.mp})
+      : denied("CAST_REJECTED", "技能未施放");
   } else if (name === "trigger_spatial_rift") {
-    triggerSpatialRiftUltimate({ x: 0.08, y: 0.64 }, { x: 0.92, y: 0.34 });
-    return "协同触发空间裂隙";
+    return triggerSpatialRiftUltimate({ x: 0.08, y: 0.64 }, { x: 0.92, y: 0.34 })
+      ? applied("已释放空间裂隙") : denied("RIFT_REJECTED", "裂隙未触发");
   }
-  return "已执行";
+  return denied("INVALID_CALL", "未知工具");
 }
 
-async function requestAgentDecision(trigger = "auto", text = "") {
-  if (game.agentBusy || game.state !== "playing" || game.tutorial) return;
-  const signal = battleRun.signal;
-  const wave = game.wave;
+const agentOrders = createOrderQueue(runAgentOrder, msg => appendAgentLog(msg, "sys"));
+
+function cancelAgentOrders() {
+  agentOrders.cancel();
+  game.agentBusy = false;
+  ui.agentLed?.classList.remove("thinking");
+}
+
+function requestAgentDecision(trigger = "auto", text = "") {
+  if (game.state !== "playing" || game.tutorial) return;
+  if (game.director.busy) return appendAgentLog("正在切换波次，请稍后下达指令。", "sys");
+  agentOrders.submit({trigger, text, wave:game.wave, run:battleRun.signal});
+}
+
+async function runAgentOrder({trigger, text, wave, run, at}, signal) {
+  const current = () => !signal.aborted && !run.aborted && game.state === "playing" && !game.director.busy &&
+    wave === game.wave && performance.now() - at <= 6500;
+  if (!current()) return;
   game.agentBusy = true;
   if (ui.agentLed) ui.agentLed.classList.add("thinking");
   spawnShockRing3D(CORE_POS, 0x38bdf8, 3.6, 0.32);
@@ -5183,62 +5200,50 @@ async function requestAgentDecision(trigger = "auto", text = "") {
   const snap = buildBattleSnapshot();
   const senseTxt = `W${snap.wave} HP${snap.hp} MP${snap.mp} SP${snap.sp}% 敌${snap.enemy_count}(${snap.enemy_kinds.join(",") || "无"})`;
   const t0 = performance.now();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener("abort", abort, {once:true});
+  const timer = setTimeout(abort, Math.min(5700, 6500 - (t0 - at)));
   try {
-    const resp = await fetch("/api/agent/decide", {
-      method: "POST",
-      signal,
-      headers: getApiHeaders(true),
-      body: JSON.stringify({
-        trigger,
-        text,
-        strategy: game.agentStrategy,
-        memory: game.agentMemory.slice(-6),
-        prev_profile: game.playerProfile,
-        state: snap,
-      }),
-    });
-    const data = await resp.json();
-    if (signal.aborted || wave !== game.wave || game.state !== "playing") return;
-    recordApiTelemetry("decide", data, Math.round(performance.now() - t0));
-    const calls = Array.isArray(data.tool_calls) ? data.tool_calls : [];
-    const feedbackParts = [];
-    // 请求返回时若已进入过场/对话等非战斗状态，丢弃本次工具调用，避免在过场中改动战场
-    if (game.state === "playing") {
-      game.runAgentCalls += 1;
-      for (const c of calls) {
-        const resTxt = executeAgentTool(c);
-        game.runAgentTools += 1;
-        feedbackParts.push(`${c.name}→${resTxt}`);
-        game.agentMemory.push({ wave: game.wave, tool: c.name, outcome: resTxt });
-      }
-      if (game.agentMemory.length > 6) game.agentMemory = game.agentMemory.slice(-6);
+    let data;
+    try {
+      const resp = await fetch("/api/agent/decide", {
+        method: "POST", signal:controller.signal, headers:getApiHeaders(true),
+        body: JSON.stringify({trigger, text, strategy:game.agentStrategy,
+          memory:game.agentMemory.slice(-6), prev_profile:game.playerProfile, state:snap}),
+      });
+      data = await resp.json();
+      if (!resp.ok || !data?.ok || !["local", "llm"].includes(data.source) || !Array.isArray(data.tool_calls) || !data.tool_calls.length) data = null;
+    } catch { data = null; }
+    if (!current()) {
+      if (!signal.aborted && text && game.state === "playing") appendAgentLog("战况已变化，旧指令已撤销", "sys");
+      return;
     }
-    const fbSummary = feedbackParts.join("；") || "非战斗窗口未执行";
+    const source = data?.source || "client";
+    recordApiTelemetry("decide", data || {source}, Math.round(performance.now() - t0));
+    const results = resolveActions(data?.tool_calls || [], buildBattleSnapshot, performAgentAction, current, !data);
+    game.runAgentCalls++;
+    for (const r of results) {
+      if (r.success) game.runAgentTools++;
+      game.agentMemory.push({wave, tool:r.name, success:r.success, reason:r.reason,
+        outcome:(r.success ? "成功 " : "未执行 ") + r.message, source:r.recovery ? "client" : source});
+    }
+    game.agentMemory = game.agentMemory.slice(-6);
+    const feedback = results.map(r => (r.recovery ? "本机补救 · " : "") +
+      (r.success ? "" : "未执行 · ") + r.message).join("；") || "暂无合适的支援";
     game.lastTrace = {
-      sense: senseTxt,
-      thought: data.thought || "战术支援已执行",
-      tools: calls.map((c) => `${c.name}(${JSON.stringify(c.args || {})})`).join(" + ") || "无",
-      feedback: fbSummary,
+      source, sense:senseTxt, thought:data?.thought || "服务暂不可用，检查本机支援",
+      tools:results.map(r => r.name).join(" + ") || "无", feedback,
     };
     renderAgentInspector();
-    if (feedbackParts.length > 0 && game.state === "playing") {
-      showAgentActionToast(`🔵 Fairy：${feedbackParts.join(" · ")}`, 2.6);
-    }
-    appendAgentLog(`🧠 Fairy：${data.thought || "战术支援已执行"}`, "tool", calls);
-  } catch (_) {
-    if (signal.aborted || wave !== game.wave || game.state !== "playing") return;
-    const fallbackCall = game.mp < 40 ? { name: "supply_mp", args: { amount: 38 } } : { name: "overclock_sp", args: { amount: 30 } };
-    const fbTxt = executeAgentTool(fallbackCall);
-    game.runAgentCalls += 1;
-    game.runAgentTools += 1;
-    game.agentMemory.push({ wave: game.wave, tool: fallbackCall.name, outcome: fbTxt });
-    if (game.agentMemory.length > 6) game.agentMemory = game.agentMemory.slice(-6);
-    game.lastTrace = { sense: senseTxt, thought: "离线战术充能支援", tools: fallbackCall.name, feedback: fbTxt };
-    renderAgentInspector();
-    showAgentActionToast(`🔵 Fairy：${fbTxt}`, 2.4);
-    appendAgentLog("🧠 Fairy：已为你执行离线战术充能支援。", "tool", [fallbackCall]);
+    if (game.state === "playing") showAgentActionToast("🔵 Fairy：" + feedback, 2.6);
+    appendAgentLog("🔵 Fairy：" + feedback, "tool", results);
+  } catch {
+    if (current()) appendAgentLog("本次支援中断，未重复执行。", "sys");
   } finally {
-    if (!signal.aborted) {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+    if (!signal.aborted && !run.aborted) {
       game.agentBusy = false;
       ui.agentLed?.classList.remove("thinking");
       const t = game.state === "paused" ? game.pauseStartNow : performance.now() * 0.001;
@@ -5296,6 +5301,7 @@ function showDuelBanner(plan, durSec = 4.6) {
 function applyWavePlan(plan) {
   const nowSec = performance.now() * 0.001;
   const stageCfg = getStageConfig(game.stage);
+  cancelAgentOrders();
   game.wave = plan.next_wave || (game.wave + 1);
   game.waveKills = 0;
   game.waveSpawned = 0;
@@ -5366,6 +5372,7 @@ async function openForgeModal(nextPlan) {
     return;
   }
   const signal = battleRun.signal;
+  cancelAgentOrders();
   game.state = "forging";
   game.pendingWavePlan = nextPlan;
   try {
@@ -5432,6 +5439,7 @@ async function advanceWaveWithDirector() {
   }
   const signal = battleRun.signal;
   const director = game.director;
+  cancelAgentOrders();
   director.busy = true;
   const nextWave = clearedWave + 1;
   const nowSec = performance.now() * 0.001;
@@ -6047,6 +6055,7 @@ function triggerDefeatIfCoreDead() {
   }
   if (game.hp > 0 || game.state === "gameover") return false;
   stopWebcamHands();
+  cancelAgentOrders();
   game.state = "gameover";
   bgm.fadeOutStop(1000);
   game.lossStreak += 1;
@@ -6547,6 +6556,7 @@ function showEndingCard(endingKey) {
   stopAllDialogueAudio();
   ui.zzzDialogue.classList.add("hidden");
   stopWebcamHands();
+  cancelAgentOrders();
   game.state = "gameover";
   markStageCleared(3);
   const cfg = {
@@ -6622,14 +6632,18 @@ function toggleVoiceControl(enable) {
       rec.interimResults = false;
       rec.onresult = (ev) => {
         const res = ev.results[ev.results.length - 1];
-        if (res && res.isFinal) {
+        if (game.voiceEnabled && game.voiceRec === rec && res && res.isFinal) {
           const spoken = (res[0].transcript || "").trim();
           if (spoken) requestAgentDecision("voice", spoken);
         }
       };
-      rec.onerror = () => {};
+      rec.onerror = e => {
+        if (game.voiceRec !== rec || !["not-allowed","service-not-allowed","audio-capture"].includes(e.error)) return;
+        toggleVoiceControl(false);
+        appendAgentLog("语音输入不可用，请使用文字或快捷指令。", "sys");
+      };
       rec.onend = () => {
-        if (game.voiceEnabled) {
+        if (game.voiceEnabled && game.voiceRec === rec) {
           try { rec.start(); } catch (_) {}
         }
       };
@@ -6643,7 +6657,6 @@ function toggleVoiceControl(enable) {
       if (ui.chkSetVoice) ui.chkSetVoice.checked = true;
       appendAgentLog("🎤 语音控制 Agent 已开启！可直接说“帮我清怪 / 补蓝 / 冰冻 / 撕裂空间开大”。", "voice");
     } catch (_) {
-    if (signal.aborted) return;
       appendAgentLog("麦克风权限未授予，已保持无语音 Agent 模式。", "sys");
     }
   } else {
@@ -6674,7 +6687,8 @@ const phase2Cutscene = createPhase2Cutscene({
   hooks: { playScriptVoice, stopAllDialogueAudio, stopBattleVoice, showBanner, appendAgentLog },
 });
 const tutorial = createTutorial({
-  scene, camera, game, CORE_POS, HAND_STATE, spawnEnemy, enemiesGroup, executeAgentTool, damageEnemy,
+  // The scripted aiming lesson deliberately deploys a well on an empty field.
+  scene, camera, game, CORE_POS, HAND_STATE, spawnEnemy, enemiesGroup, executeAgentTool: performAgentAction, damageEnemy,
   resetGame, showBanner, setControlMode, playScriptVoice, stopAllDialogueAudio, stopBattleVoice,
   audio, worldToScreen, addFloatText,
   fx: { spawnShockRing3D, spawnParticles3D, spawnLightning3D },

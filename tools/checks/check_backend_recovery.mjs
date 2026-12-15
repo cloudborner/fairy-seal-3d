@@ -60,15 +60,16 @@ function cancelStream(port, resource) {
 }
 
 try {
-  for (const file of ["server.py", "debate_config.json", "electron/local_server.js"]) {
-    copyFileSync(path.join(root, file), path.join(dir, path.basename(file)));
+  mkdirSync(path.join(dir, "electron"), { recursive: true });
+  for (const file of ["server.py", "debate_config.json", "agent_tools.json", "electron/local_server.js"]) {
+    copyFileSync(path.join(root, file), path.join(dir, file));
   }
   writeFileSync(path.join(dir, "clip.mp4"), Buffer.alloc(1024 * 1024, 1));
   const cache = path.join(dir, "assets", "youkai", "tts_cache");
   const ports = await Promise.all([
     launch(process.execPath, ["-e", `
       globalThis.fetch = async () => { throw Error("Offline"); };
-      const { startLocalServer } = require("./local_server.js");
+      const { startLocalServer } = require("./electron/local_server.js");
       startLocalServer({ rootDir: process.cwd() }).then(({port}) => console.log(port));
     `]),
     launch(py, ["-B", "-c", `

@@ -912,7 +912,9 @@ html, body {
   color: #cbd5e1;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 680px) {
+  .sc-stage { overflow-y: auto; justify-content: safe center; }
+  .sc-viewport { inset-inline: 28px; }
   .hero-layout { grid-template-columns: 1fr; }
   .hero-eye-col { display: none; }
   .pillars-3, .duo-cards, .zzz-proj-grid, .lab-grid, .showcase-triad, .mob-gallery-4 {
@@ -921,3 +923,5 @@ html, body {
   .agent-flow { grid-template-columns: 1fr; }
   .flow-arrow { display: none; }
 }
+
+.lab-link { float: right; margin: -8px 0 8px 16px; }
