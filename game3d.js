@@ -573,7 +573,7 @@ scene.add(rimLight);
 
 // 纹理加载（全套 7 种 Nano Banana 怪物立绘 + 战场底图 + 核心法阵 SVG）
 const texLoader = new THREE.TextureLoader();
-const arenaTex = texLoader.load("./assets/svg/arena_bg.svg?v=20261215");
+const arenaTex = texLoader.load("./assets/img/arena_bg.png");
 arenaTex.colorSpace = THREE.SRGBColorSpace;
 const glitchTex = texLoader.load(ENEMY_META.glitch.icon);
 glitchTex.colorSpace = THREE.SRGBColorSpace;
@@ -589,7 +589,7 @@ const splitterTex = texLoader.load(ENEMY_META.splitter.icon);
 splitterTex.colorSpace = THREE.SRGBColorSpace;
 const midBossTex = texLoader.load(ENEMY_META.boss.icon);
 midBossTex.colorSpace = THREE.SRGBColorSpace;
-const coreRuneTex = texLoader.load("./assets/svg/core_rune.svg?v=20261215");
+const coreRuneTex = texLoader.load("./assets/svg/core_rune.svg?v=20261215_floor");
 
 const handAimIcon = new Image();
 handAimIcon.src = "./assets/svg/crosshair_laser.svg?v=20261215";
@@ -689,7 +689,18 @@ arenaDeckGroup.add(pylonBodies, pylonHalos);
 // 远端地平线赛博穹门与柔光星雾光晕（用径向渐变贴图消除矩形硬边）
 const horizonGroup = new THREE.Group();
 horizonGroup.position.set(0, 0, -35.5);
-const auroraTex = texLoader.load("./assets/svg/horizon_relay.svg?v=20261215");
+const auroraCanvas = document.createElement("canvas");
+auroraCanvas.width = 512;
+auroraCanvas.height = 256;
+const aCtx = auroraCanvas.getContext("2d");
+const aGrad = aCtx.createRadialGradient(256, 238, 16, 256, 238, 250);
+aGrad.addColorStop(0.0, "rgba(56, 189, 248, 0.55)");
+aGrad.addColorStop(0.38, "rgba(99, 102, 241, 0.30)");
+aGrad.addColorStop(0.72, "rgba(30, 58, 138, 0.10)");
+aGrad.addColorStop(1.0, "rgba(3, 7, 20, 0.0)");
+aCtx.fillStyle = aGrad;
+aCtx.fillRect(0, 0, 512, 256);
+const auroraTex = new THREE.CanvasTexture(auroraCanvas);
 auroraTex.colorSpace = THREE.SRGBColorSpace;
 
 const horizonGlow = new THREE.Mesh(
