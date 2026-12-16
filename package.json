@@ -12,7 +12,7 @@
     "dist:win:zip": "electron-builder --win zip"
   },
   "author": "云生",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "build": {
     "appId": "com.skydesk.fairyseal3d",
     "productName": "FAIRY 结印防线 3D",
@@ -20,6 +20,7 @@
       "output": "dist_electron"
     },
     "files": [
+      "LICENSE",
       "electron/**/*",
       "index.html",
       "style.css",
